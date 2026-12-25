@@ -83,6 +83,9 @@ void applyCommonHeaders(HTTPClient& http, const HttpRequest& req) {
   if (!req.hwTypeHeader.empty()) http.addHeader("X-HW-Type", req.hwTypeHeader.c_str());
   if (!req.timestampHeader.empty()) http.addHeader("X-Timestamp", req.timestampHeader.c_str());
   if (!req.signatureHeader.empty()) http.addHeader("X-Signature", req.signatureHeader.c_str());
+  if (!req.updateAvailableHeader.empty()) {
+    http.addHeader("X-Update-Available", req.updateAvailableHeader.c_str());
+  }
 }
 
 }  // namespace

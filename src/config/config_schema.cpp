@@ -31,6 +31,8 @@ void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg.deviceName = std::string(defaults::kDefaultDeviceNamePrefix) + "-" + chipId;
   cfg.sensorType = "ds18b20";
   cfg.oneWirePin = defaults::kDefaultOneWirePin;
+  cfg.i2cSdaPin = defaults::kDefaultSdaPin;
+  cfg.i2cSclPin = defaults::kDefaultSclPin;
   cfg.apiEnabled = false;
   cfg.apiUseHttps = true;
   cfg.apiHost = "";
@@ -43,6 +45,10 @@ void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg.adminUser = "admin";
   cfg.adminPassword = "";
   cfg.otaManifestUrl = "";
+  cfg.otaCheckEnabled = defaults::kDefaultOtaCheckEnabled;
+  cfg.otaCheckDays = defaults::kDefaultOtaCheckDays;
+  cfg.otaChannel = defaults::kDefaultOtaChannel;
+  cfg.otaReportHeader = defaults::kDefaultOtaReportHeader;
   cfg.ntpServer1 = defaults::kDefaultNtp1;
   cfg.ntpServer2 = defaults::kDefaultNtp2;
 }
@@ -64,7 +70,22 @@ void sanitizeConfig(DeviceConfig& cfg) {
   std::string st = trimCopy(cfg.sensorType);
   std::transform(st.begin(), st.end(), st.begin(),
                  [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-  cfg.sensorType = (st == "dht22") ? "dht22" : "ds18b20";
+  if (st == "dht22" || st == "bmp280") {
+    cfg.sensorType = st;
+  } else {
+    cfg.sensorType = "ds18b20";
+  }
+
+  std::string ch = trimCopy(cfg.otaChannel);
+  std::transform(ch.begin(), ch.end(), ch.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  cfg.otaChannel = (ch == "beta") ? "beta" : "stable";
+
+  if (cfg.otaCheckDays < defaults::kMinOtaCheckDays) {
+    cfg.otaCheckDays = defaults::kMinOtaCheckDays;
+  } else if (cfg.otaCheckDays > defaults::kMaxOtaCheckDays) {
+    cfg.otaCheckDays = defaults::kMaxOtaCheckDays;
+  }
   cfg.wifiSsid = clampLen(cfg.wifiSsid, 32);
   cfg.wifiPassword = clampLen(cfg.wifiPassword, 64);
   cfg.apiHost = clampLen(trimCopy(cfg.apiHost), 128);
@@ -109,6 +130,8 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
   doc["device_id"] = cfg.deviceId;
   doc["sensor_type"] = cfg.sensorType;
   doc["onewire_pin"] = cfg.oneWirePin;
+  doc["i2c_sda_pin"] = cfg.i2cSdaPin;
+  doc["i2c_scl_pin"] = cfg.i2cSclPin;
 
   doc["wifi_ssid"] = cfg.wifiSsid;
   doc["wifi_password_set"] = !cfg.wifiPassword.empty();
@@ -136,6 +159,10 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
   }
 
   doc["ota_manifest_url"] = cfg.otaManifestUrl;
+  doc["ota_check_enabled"] = cfg.otaCheckEnabled;
+  doc["ota_check_days"] = cfg.otaCheckDays;
+  doc["ota_channel"] = cfg.otaChannel;
+  doc["ota_report_header"] = cfg.otaReportHeader;
   doc["ntp_server_1"] = cfg.ntpServer1;
   doc["ntp_server_2"] = cfg.ntpServer2;
 
@@ -175,6 +202,8 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if (doc["device_id"].is<const char*>()) cfg.deviceId = doc["device_id"].as<const char*>();
   if (doc["sensor_type"].is<const char*>()) cfg.sensorType = doc["sensor_type"].as<const char*>();
   if (doc["onewire_pin"].is<uint8_t>()) cfg.oneWirePin = doc["onewire_pin"].as<uint8_t>();
+  if (doc["i2c_sda_pin"].is<uint8_t>()) cfg.i2cSdaPin = doc["i2c_sda_pin"].as<uint8_t>();
+  if (doc["i2c_scl_pin"].is<uint8_t>()) cfg.i2cSclPin = doc["i2c_scl_pin"].as<uint8_t>();
 
   if (doc["wifi_ssid"].is<const char*>()) cfg.wifiSsid = doc["wifi_ssid"].as<const char*>();
   if (doc["wifi_password"].is<const char*>()) {
@@ -208,6 +237,19 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if (doc["clear_admin_password"].is<bool>() && doc["clear_admin_password"].as<bool>()) {
     cfg.adminPassword.clear();
   }
+
+  if (doc["ota_check_enabled"].is<bool>()) cfg.otaCheckEnabled = doc["ota_check_enabled"].as<bool>();
+  if (doc["ota_check_days"].is<int>()) {
+    const int d = doc["ota_check_days"].as<int>();
+    if (d < static_cast<int>(defaults::kMinOtaCheckDays) ||
+        d > static_cast<int>(defaults::kMaxOtaCheckDays)) {
+      outError = "Controle-interval moet tussen 1 en 93 dagen liggen";
+      return false;
+    }
+    cfg.otaCheckDays = static_cast<uint8_t>(d);
+  }
+  if (doc["ota_channel"].is<const char*>()) cfg.otaChannel = doc["ota_channel"].as<const char*>();
+  if (doc["ota_report_header"].is<bool>()) cfg.otaReportHeader = doc["ota_report_header"].as<bool>();
 
   if (doc["ntp_server_1"].is<const char*>()) cfg.ntpServer1 = doc["ntp_server_1"].as<const char*>();
   if (doc["ntp_server_2"].is<const char*>()) cfg.ntpServer2 = doc["ntp_server_2"].as<const char*>();

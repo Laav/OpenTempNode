@@ -39,9 +39,11 @@ uint32_t currentEpochIfValid() {
 
 }  // namespace
 
-void TempService::begin(SensorType type, uint8_t pin) {
+void TempService::begin(SensorType type, uint8_t pin, uint8_t sdaPin, uint8_t sclPin) {
   type_ = type;
   pin_ = pin;
+  sdaPin_ = sdaPin;
+  sclPin_ = sclPin;
   stats_ = TempStats{};
   sensorAddrHex_.clear();
   lastDhtReadMs_ = 0;
@@ -49,6 +51,13 @@ void TempService::begin(SensorType type, uint8_t pin) {
   if (type_ == SensorType::Dht22) {
     g_dht.setup(pin_, DHTesp::DHT22);
     sensorAddrHex_ = "DHT22";
+  } else if (type_ == SensorType::Bmp280) {
+    if (bmp280_.begin(sdaPin_, sclPin_)) {
+      char buf[24];
+      snprintf(buf, sizeof(buf), "%s@0x%02X",
+               bmp280_.isBme280() ? "BME280" : "BMP280", bmp280_.address());
+      sensorAddrHex_ = buf;
+    }
   } else {
     new (&g_ow) OneWireNg_CurrentPlatform(pin_, false);
   }
@@ -57,15 +66,17 @@ void TempService::begin(SensorType type, uint8_t pin) {
 
 bool TempService::readNow() {
   if (!initialized_) return false;
-  return (type_ == SensorType::Dht22) ? readDht22() : readDs18b20();
+  switch (type_) {
+    case SensorType::Dht22: return readDht22();
+    case SensorType::Bmp280: return readBmp280();
+    default: return readDs18b20();
+  }
 }
 
 bool TempService::readDs18b20() {
   hal::feedWatchdog();
   OneWireNg& ow = static_cast<OneWireNg&>(g_ow);
   DSTherm drv(ow);
-
-  // Set 12-bit resolution (0.0625 °C) and run conversion (non-parasitic power).
   drv.writeScratchpadAll(0, 0, DSTherm::RES_12_BIT);
   drv.convertTempAll(DSTherm::SCAN_BUS, false);
 
@@ -80,14 +91,11 @@ bool TempService::readDs18b20() {
     sensorAddrHex_ = formatRomId(id);
 
     Placeholder<DSTherm::Scratchpad> scrpd;
-    OneWireNg::ErrorCode ec = drv.readScratchpad(id, scrpd);
-    if (ec != OneWireNg::EC_SUCCESS) {
+    if (drv.readScratchpad(id, scrpd) != OneWireNg::EC_SUCCESS) {
       crcFailed = true;
       continue;
     }
-
     const long milliC = static_cast<DSTherm::Scratchpad&>(scrpd).getTemp();
-    // Skip duplicate 85.0 °C power-on-reset if a second read clears it.
     if (milliC == 85000L && !stats_.hasValidReading) {
       delay(50);
       hal::feedWatchdog();
@@ -123,7 +131,6 @@ bool TempService::readDs18b20() {
 
 bool TempService::readDht22() {
   hal::feedWatchdog();
-  // DHT22 requires at least ~2 seconds between reads.
   const uint32_t nowMs = millis();
   if (lastDhtReadMs_ != 0 && (nowMs - lastDhtReadMs_) < 2200UL) {
     return stats_.hasValidReading;
@@ -132,7 +139,6 @@ bool TempService::readDht22() {
   TempAndHumidity data = g_dht.getTempAndHumidity();
   lastDhtReadMs_ = millis();
 
-  // Retry once on transient timeout/CRC glitch.
   if (g_dht.getStatus() != DHTesp::ERROR_NONE) {
     delay(2100);
     hal::feedWatchdog();
@@ -155,6 +161,34 @@ bool TempService::readDht22() {
 
   const TempSensorStatus status = validateDht22(data.temperature, data.humidity);
   recordDht22Result(stats_, status, data.temperature, data.humidity, uptimeSec, epochSec);
+  return status == TempSensorStatus::Ok;
+}
+
+bool TempService::readBmp280() {
+  hal::feedWatchdog();
+  const uint32_t uptimeSec = millis() / 1000UL;
+  const uint32_t epochSec = currentEpochIfValid();
+
+  if (!bmp280_.initialized()) {
+    if (!bmp280_.begin(sdaPin_, sclPin_)) {
+      sensorAddrHex_.clear();
+      recordBmp280Result(stats_, TempSensorStatus::NotFound, 0.0f, 0.0f, uptimeSec, epochSec);
+      return false;
+    }
+    char buf[24];
+    snprintf(buf, sizeof(buf), "%s@0x%02X",
+             bmp280_.isBme280() ? "BME280" : "BMP280", bmp280_.address());
+    sensorAddrHex_ = buf;
+  }
+
+  const Bmp280Reading r = bmp280_.read();
+  if (!r.ok) {
+    recordBmp280Result(stats_, TempSensorStatus::CrcError, 0.0f, 0.0f, uptimeSec, epochSec);
+    return false;
+  }
+
+  const TempSensorStatus status = validateBmp280(r.temperatureC, r.pressurePa);
+  recordBmp280Result(stats_, status, r.temperatureC, r.pressurePa, uptimeSec, epochSec);
   return status == TempSensorStatus::Ok;
 }
 

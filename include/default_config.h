@@ -7,6 +7,14 @@
 #define OTN_DEFAULT_OW_PIN 13
 #endif
 
+#ifndef OTN_DEFAULT_SDA_PIN
+#define OTN_DEFAULT_SDA_PIN 4
+#endif
+
+#ifndef OTN_DEFAULT_SCL_PIN
+#define OTN_DEFAULT_SCL_PIN 5
+#endif
+
 namespace otn {
 namespace defaults {
 
@@ -27,10 +35,21 @@ constexpr uint16_t kDefaultTimeoutSec = 15;
 constexpr uint16_t kMinTimeoutSec = 3;
 constexpr uint16_t kMaxTimeoutSec = 60;
 constexpr uint8_t kDefaultOneWirePin = OTN_DEFAULT_OW_PIN;
+constexpr uint8_t kDefaultSdaPin = OTN_DEFAULT_SDA_PIN;
+constexpr uint8_t kDefaultSclPin = OTN_DEFAULT_SCL_PIN;
 
 // Legacy Sensor.Community compatibility pin numbers sent in X-PIN header.
 constexpr const char* kCompatXPin = "13";       // DS18B20
 constexpr const char* kCompatXPinDht22 = "7";   // DHT22 / AM2302
+constexpr const char* kCompatXPinBmp280 = "3";  // BMP280 / BMP180
+
+// OTA update check defaults (check & notify only — never auto-install).
+constexpr bool kDefaultOtaCheckEnabled = true;
+constexpr uint8_t kDefaultOtaCheckDays = 21;
+constexpr uint8_t kMinOtaCheckDays = 1;
+constexpr uint8_t kMaxOtaCheckDays = 93;
+constexpr const char* kDefaultOtaChannel = "stable";
+constexpr bool kDefaultOtaReportHeader = false;
 
 // WiFi recovery & AP portal behavior
 constexpr uint32_t kWifiConnectTimeoutMs = 20000;

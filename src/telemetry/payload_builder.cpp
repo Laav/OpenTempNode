@@ -28,6 +28,14 @@ bool buildCompatV1Payload(const CompatMeasurement& m, std::string& outJson) {
       std::snprintf(humBuf, sizeof(humBuf), "%.1f", static_cast<double>(m.humidityPct));
       addValue("humidity", humBuf);
     }
+  } else if (m.sensorType == "bmp280") {
+    addValue("BMP280_temperature", tempBuf);
+    addValue("temperature", tempBuf);  // Direct compatibility with legacy PHP checks
+    if (m.hasPressure) {
+      char presBuf[24];
+      std::snprintf(presBuf, sizeof(presBuf), "%.0f", static_cast<double>(m.pressurePa));
+      addValue("BMP280_pressure", presBuf);
+    }
   } else {
     addValue("DS18B20_temperature", tempBuf);
   }

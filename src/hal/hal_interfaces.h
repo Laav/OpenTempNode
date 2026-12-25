@@ -33,6 +33,7 @@ struct HttpRequest {
   std::string hwTypeHeader;
   std::string timestampHeader;
   std::string signatureHeader;
+  std::string updateAvailableHeader;  // Optional X-Update-Available (opt-in, default OFF)
 };
 
 namespace hal {

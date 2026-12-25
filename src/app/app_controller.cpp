@@ -1,10 +1,14 @@
 #include "app/app_controller.h"
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
+#include <cstdlib>
+#include <time.h>
 
 #include "app_version.h"
 #include "default_config.h"
 #include "hal/hal_interfaces.h"
+#include "ota/semver.h"
 
 namespace otn {
 
@@ -30,29 +34,45 @@ void AppController::begin() {
     diag_.add(LogLevel::Warn, "OTA pending verify actief; wacht op health check");
   }
 
-  tempService_.begin(parseSensorType(configStore_.config().sensorType),
-                     configStore_.config().oneWirePin);
-  network_.begin(configStore_.config(), chipId);
+  const auto& cfg = configStore_.config();
+  tempService_.begin(parseSensorType(cfg.sensorType), cfg.oneWirePin, cfg.i2cSdaPin, cfg.i2cSclPin);
+  network_.begin(cfg, chipId);
 
   web_.setOnConfigChanged([this]() { applyRuntimeConfig(); });
   web_.setOnManualRead([this]() { tempService_.readNow(); });
   web_.setOnTestSend([this]() { performMeasurementAndMaybeSend(true); });
+  web_.setOnOtaCheck([this]() { return runUpdateCheck(); });
+  web_.setOtaInfoProvider([this]() { return otaInfo_; });
   web_.begin();
 
   resetLoopStats();
   lastIntervalStartMs_ = millis();
-  nextSendMs_ = millis() + 15000UL;  // First cycle shortly after boot
+  nextSendMs_ = millis() + 15000UL;
   lastLoopStartUs_ = micros();
+
+  // Spread initial update check across devices using chip-id jitter (30s..120s after boot).
+  const uint32_t jitterMs = 30000UL + ((std::strtoul(chipId.c_str(), nullptr, 10) % 90UL) * 1000UL);
+  nextOtaCheckMs_ = millis() + jitterMs;
+  nextOtaCheckEpoch_ = 0;
 }
 
 void AppController::applyRuntimeConfig() {
   const auto& cfg = configStore_.config();
   const SensorType desiredType = parseSensorType(cfg.sensorType);
-  if (cfg.oneWirePin != tempService_.pin() || desiredType != tempService_.sensorType()) {
-    tempService_.begin(desiredType, cfg.oneWirePin);
+  if (cfg.oneWirePin != tempService_.pin() ||
+      cfg.i2cSdaPin != tempService_.sdaPin() ||
+      cfg.i2cSclPin != tempService_.sclPin() ||
+      desiredType != tempService_.sensorType()) {
+    tempService_.begin(desiredType, cfg.oneWirePin, cfg.i2cSdaPin, cfg.i2cSclPin);
   }
   network_.applyConfig(cfg);
   nextSendMs_ = millis() + 5000UL;
+  // Reset cached update info when channel/URL changes.
+  otaInfo_ = OtaUpdateInfo{};
+  if (cfg.otaCheckEnabled && !cfg.otaManifestUrl.empty()) {
+    nextOtaCheckEpoch_ = 0;
+    nextOtaCheckMs_ = millis() + 15000UL;
+  }
 }
 
 void AppController::resetLoopStats() {
@@ -60,6 +80,85 @@ void AppController::resetLoopStats() {
   minLoopMicros_ = 0xFFFFFFFFUL;
   maxLoopMicros_ = 0;
   lastIntervalStartMs_ = millis();
+}
+
+OtaUpdateInfo AppController::runUpdateCheck() {
+  const auto& cfg = configStore_.config();
+  OtaUpdateInfo info;
+  info.channel = cfg.otaChannel;
+
+  if (cfg.otaManifestUrl.empty()) {
+    info.message = "Geen OTA manifest URL ingesteld";
+    otaInfo_ = info;
+    return info;
+  }
+  if (!network_.isConnected()) {
+    info.message = "Geen WiFi-verbinding";
+    otaInfo_ = info;
+    return info;
+  }
+
+  const std::string manifestUrl = ota::resolveManifestUrl(cfg.otaManifestUrl, cfg.otaChannel);
+  HttpResponse res = hal::httpGet(true, manifestUrl, cfg.timeoutSec);
+  const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
+  info.lastCheckEpoch = (nowEpoch >= defaults::kMinValidEpoch) ? nowEpoch : 0;
+
+  if (!res.ok) {
+    info.message = res.error.empty()
+                       ? ("Manifest ophalen mislukt (HTTP " + std::to_string(res.statusCode) + ")")
+                       : res.error;
+    diag_.add(LogLevel::Warn, std::string("Updatecheck fout: ") + info.message);
+    otaInfo_ = info;
+    return info;
+  }
+
+  JsonDocument manifest;
+  if (deserializeJson(manifest, res.body)) {
+    info.message = "Ongeldige manifest JSON";
+    otaInfo_ = info;
+    return info;
+  }
+
+  const std::string latest = manifest["version"] | "";
+  info.latestVersion = latest;
+  info.channel = manifest["channel"] | cfg.otaChannel.c_str();
+  info.updateAvailable = ota::isNewerVersion(kFirmwareVersion, latest);
+
+  const std::string hwKey = hal::getHardwareType();
+  if (manifest[hwKey].is<JsonObject>()) {
+    info.downloadUrl = manifest[hwKey]["url"] | "";
+    info.sha256Hex = manifest[hwKey]["sha256"] | "";
+  }
+
+  if (info.updateAvailable) {
+    info.message = "Nieuwe versie beschikbaar (" + latest + ")";
+    diag_.add(LogLevel::Info, info.message + " - wacht op handmatige bevestiging");
+  } else {
+    info.message = "Up-to-date";
+  }
+
+  otaInfo_ = info;
+  return info;
+}
+
+void AppController::maybeCheckForUpdate() {
+  const auto& cfg = configStore_.config();
+  if (!cfg.otaCheckEnabled || cfg.otaManifestUrl.empty()) return;
+  if (!network_.isConnected() || !network_.isTimeSynced()) return;
+
+  const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
+  if (nextOtaCheckEpoch_ > 0) {
+    if (nowEpoch < nextOtaCheckEpoch_) return;
+  } else if (static_cast<int32_t>(millis() - nextOtaCheckMs_) < 0) {
+    return;
+  }
+
+  runUpdateCheck();
+  // Exact 1..93 day interval via Unix epoch (no 49-day millis() overflow).
+  const uint32_t days = cfg.otaCheckDays < defaults::kMinOtaCheckDays
+                            ? defaults::kDefaultOtaCheckDays
+                            : cfg.otaCheckDays;
+  nextOtaCheckEpoch_ = nowEpoch + (days * 86400UL);
 }
 
 void AppController::performMeasurementAndMaybeSend(bool forceSend) {
@@ -102,13 +201,16 @@ void AppController::performMeasurementAndMaybeSend(bool forceSend) {
   m.temperatureC = ts.currentC;
   m.hasHumidity = ts.hasHumidity;
   m.humidityPct = ts.humidityPct;
+  m.hasPressure = ts.hasPressure;
+  m.pressurePa = ts.pressurePa;
   m.loopSamples = loopSamples_;
   m.minLoopMicros = (minLoopMicros_ == 0xFFFFFFFFUL) ? 0 : minLoopMicros_;
   m.maxLoopMicros = maxLoopMicros_;
   m.intervalMs = cfg.intervalSec * 1000UL;
   m.rssiDbm = network_.rssi();
 
-  HttpResponse res = telemetry_.sendMeasurement(cfg, m, forceSend);
+  const std::string updHeader = otaInfo_.updateAvailable ? otaInfo_.latestVersion : "";
+  HttpResponse res = telemetry_.sendMeasurement(cfg, m, forceSend, updHeader);
   if (res.ok) {
     diag_.add(LogLevel::Info, "API OK (HTTP " + std::to_string(res.statusCode) + ")");
     nextSendMs_ = millis() + (cfg.intervalSec * 1000UL);
@@ -139,7 +241,6 @@ void AppController::checkEsp32OtaHealth() {
       diag_.add(LogLevel::Info, "OTA image bevestigd als VALID (rollback geannuleerd)");
     }
   } else if (elapsedMs >= 300000UL) {
-    // 5 minutes without passing health checks -> automatic rollback to previous slot.
     diag_.add(LogLevel::Error, "OTA health check mislukt na 5 min; rollback gestart");
     hal::rejectOtaAndRollback();
   }
@@ -166,6 +267,7 @@ void AppController::loop() {
     performMeasurementAndMaybeSend(false);
   }
 
+  maybeCheckForUpdate();
   checkEsp32OtaHealth();
 }
 

@@ -12,9 +12,11 @@ struct DeviceConfig {
 
   // Device settings
   std::string deviceName;
-  std::string deviceId;           // Configurable ID (defaults to numeric chip ID)
-  std::string sensorType = "ds18b20";  // "ds18b20" or "dht22"
+  std::string deviceId;                // Configurable ID (defaults to numeric chip ID)
+  std::string sensorType = "ds18b20";  // "ds18b20", "dht22", or "bmp280"
   uint8_t oneWirePin = defaults::kDefaultOneWirePin;
+  uint8_t i2cSdaPin = defaults::kDefaultSdaPin;
+  uint8_t i2cSclPin = defaults::kDefaultSclPin;
 
   // WiFi settings
   std::string wifiSsid;
@@ -35,8 +37,12 @@ struct DeviceConfig {
   std::string adminUser = "admin";
   std::string adminPassword;  // Empty = open local UI (e.g. initial AP setup)
 
-  // Optional self-hosted firmware manifest URL (HTTPS JSON)
-  std::string otaManifestUrl;
+  // Self-hosted OTA update check settings (never auto-installs!)
+  std::string otaManifestUrl;  // Base URL (e.g. https://domein.nl/ota) or direct .json URL
+  bool otaCheckEnabled = defaults::kDefaultOtaCheckEnabled;
+  uint8_t otaCheckDays = defaults::kDefaultOtaCheckDays;  // Strictly 1..93
+  std::string otaChannel = defaults::kDefaultOtaChannel;  // "stable" or "beta"
+  bool otaReportHeader = defaults::kDefaultOtaReportHeader;  // Send X-Update-Available (default OFF)
 
   // NTP servers
   std::string ntpServer1 = defaults::kDefaultNtp1;

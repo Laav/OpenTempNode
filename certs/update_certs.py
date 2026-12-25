@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Download official Let's Encrypt Root CA PEM certificates and generate include/trust_anchors.h.
+"""Download official Root CA certificates and generate include/trust_anchors.h.
 
-Includes both Generation X (ISRG Root X1, X2) and Generation Y (ISRG Root YR, YE)
-so ESP8266 (BearSSL) and ESP32 (mbedTLS) validate TLS chains smoothly through
-Let's Encrypt's 2026+ root hierarchy transition.
+Includes:
+- Let's Encrypt Generation X & Y (ISRG Root X1, X2, YR, YE) for user APIs.
+- DigiCert Global Root G2 + USERTrust RSA + Sectigo R46 for GitHub Pages OTA.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import pathlib
 import sys
@@ -18,6 +19,9 @@ ROOT_URLS = [
     ("ISRG Root X2 (ECDSA P-384)", "https://letsencrypt.org/certs/isrg-root-x2.pem"),
     ("ISRG Root YR (RSA 4096, Gen Y)", "https://letsencrypt.org/certs/gen-y/root-yr.pem"),
     ("ISRG Root YE (ECDSA P-384, Gen Y)", "https://letsencrypt.org/certs/gen-y/root-ye.pem"),
+    ("DigiCert Global Root G2", "https://cacerts.digicert.com/DigiCertGlobalRootG2.crt.pem"),
+    ("USERTrust RSA Certification Authority", "https://crt.sectigo.com/USERTrustRSACertificationAuthority.crt"),
+    ("Sectigo Public Server Auth Root R46", "https://crt.sectigo.com/SectigoPublicServerAuthenticationRootR46.crt"),
 ]
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -25,10 +29,21 @@ OUT_HEADER = REPO_ROOT / "include" / "trust_anchors.h"
 OUT_PEM = REPO_ROOT / "certs" / "ca_bundle.pem"
 
 
+def der_to_pem(der_bytes: bytes) -> str:
+    b64 = base64.encodebytes(der_bytes).decode("ascii")
+    return "-----BEGIN CERTIFICATE-----\n" + b64 + "-----END CERTIFICATE-----"
+
+
 def fetch_pem(url: str) -> str:
-    req = urllib.request.Request(url, headers={"User-Agent": "open-temp-node-cert-updater/1.0"})
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        data = resp.read().decode("ascii").strip()
+    req = urllib.request.Request(url, headers={"User-Agent": "open-temp-node-cert-updater/1.1"})
+    with urllib.request.urlopen(req, timeout=25) as resp:
+        raw = resp.read()
+    if b"-----BEGIN CERTIFICATE-----" in raw:
+        data = raw.decode("ascii").strip()
+    elif len(raw) > 100 and raw[0] == 0x30:
+        data = der_to_pem(raw).strip()
+    else:
+        raise ValueError(f"Unrecognized certificate format returned from {url}")
     if "-----BEGIN CERTIFICATE-----" not in data or "-----END CERTIFICATE-----" not in data:
         raise ValueError(f"Invalid PEM certificate returned from {url}")
     return data
@@ -47,7 +62,7 @@ def main() -> int:
         manifest_lines.append(f"// - {label}: {url}\n//   PEM SHA-256: {digest}")
 
     bundle = "\n".join(blocks) + "\n"
-    OUT_PEM.write_text(bundle, encoding="ascii")
+    OUT_PEM.write_text(bundle, encoding="utf-8")
 
     header = (
         "#pragma once\n\n"

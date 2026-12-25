@@ -5,23 +5,25 @@
 namespace otn {
 
 SensorType parseSensorType(const std::string& name) {
-  return (name == "dht22" || name == "DHT22") ? SensorType::Dht22 : SensorType::Ds18b20;
+  if (name == "dht22" || name == "DHT22") return SensorType::Dht22;
+  if (name == "bmp280" || name == "BMP280") return SensorType::Bmp280;
+  return SensorType::Ds18b20;
 }
 
 const char* sensorTypeToString(SensorType type) {
-  return (type == SensorType::Dht22) ? "dht22" : "ds18b20";
+  switch (type) {
+    case SensorType::Dht22: return "dht22";
+    case SensorType::Bmp280: return "bmp280";
+    default: return "ds18b20";
+  }
 }
 
 TempSensorStatus validateDs18b20MilliC(long tempMilliC, bool hasPreviousValidReading) {
-  // Exact -127.000 °C or out-of-range indicates disconnected / shorted sensor.
-  if (tempMilliC <= -126900L) {
-    return TempSensorStatus::InvalidValue;
-  }
+  if (tempMilliC <= -126900L) return TempSensorStatus::InvalidValue;
   if (tempMilliC < static_cast<long>(kDs18b20MinC * 1000.0f) ||
       tempMilliC > static_cast<long>(kDs18b20MaxC * 1000.0f)) {
     return TempSensorStatus::InvalidValue;
   }
-  // DS18B20 scratchpad initializes to 85.000 °C on power-on reset.
   if (!hasPreviousValidReading && tempMilliC == 85000L) {
     return TempSensorStatus::PowerOnResetValue;
   }
@@ -33,24 +35,22 @@ TempSensorStatus validateDht22(float tempC, float humidityPct) {
       std::isinf(tempC) || std::isinf(humidityPct)) {
     return TempSensorStatus::InvalidValue;
   }
-  if (tempC < kDht22MinC || tempC > kDht22MaxC) {
-    return TempSensorStatus::InvalidValue;
-  }
-  if (humidityPct < 0.0f || humidityPct > 100.0f) {
-    return TempSensorStatus::InvalidValue;
-  }
+  if (tempC < kDht22MinC || tempC > kDht22MaxC) return TempSensorStatus::InvalidValue;
+  if (humidityPct < 0.0f || humidityPct > 100.0f) return TempSensorStatus::InvalidValue;
   return TempSensorStatus::Ok;
 }
 
-void recordTempResult(TempStats& stats, TempSensorStatus status, long tempMilliC,
-                      uint32_t uptimeSec, uint32_t epochSec) {
-  stats.status = status;
-  if (status != TempSensorStatus::Ok) {
-    ++stats.errorCount;
-    return;
+TempSensorStatus validateBmp280(float tempC, float pressurePa) {
+  if (std::isnan(tempC) || std::isnan(pressurePa) ||
+      std::isinf(tempC) || std::isinf(pressurePa)) {
+    return TempSensorStatus::InvalidValue;
   }
+  if (tempC < kBmp280MinC || tempC > kBmp280MaxC) return TempSensorStatus::InvalidValue;
+  if (pressurePa < kBmp280MinPa || pressurePa > kBmp280MaxPa) return TempSensorStatus::InvalidValue;
+  return TempSensorStatus::Ok;
+}
 
-  const float c = static_cast<float>(tempMilliC) / 1000.0f;
+static void recordCommonTemp(TempStats& stats, float c, uint32_t uptimeSec, uint32_t epochSec) {
   stats.currentC = c;
   if (!stats.hasValidReading) {
     stats.hasValidReading = true;
@@ -62,9 +62,17 @@ void recordTempResult(TempStats& stats, TempSensorStatus status, long tempMilliC
   }
   ++stats.validReadCount;
   stats.lastValidUptimeSec = uptimeSec;
-  if (epochSec > 0) {
-    stats.lastValidEpoch = epochSec;
+  if (epochSec > 0) stats.lastValidEpoch = epochSec;
+}
+
+void recordTempResult(TempStats& stats, TempSensorStatus status, long tempMilliC,
+                      uint32_t uptimeSec, uint32_t epochSec) {
+  stats.status = status;
+  if (status != TempSensorStatus::Ok) {
+    ++stats.errorCount;
+    return;
   }
+  recordCommonTemp(stats, static_cast<float>(tempMilliC) / 1000.0f, uptimeSec, epochSec);
 }
 
 void recordDht22Result(TempStats& stats, TempSensorStatus status, float tempC, float humidityPct,
@@ -74,17 +82,7 @@ void recordDht22Result(TempStats& stats, TempSensorStatus status, float tempC, f
     ++stats.errorCount;
     return;
   }
-
-  stats.currentC = tempC;
-  if (!stats.hasValidReading) {
-    stats.hasValidReading = true;
-    stats.minC = tempC;
-    stats.maxC = tempC;
-  } else {
-    if (tempC < stats.minC) stats.minC = tempC;
-    if (tempC > stats.maxC) stats.maxC = tempC;
-  }
-
+  recordCommonTemp(stats, tempC, uptimeSec, epochSec);
   stats.humidityPct = humidityPct;
   if (!stats.hasHumidity) {
     stats.hasHumidity = true;
@@ -94,11 +92,24 @@ void recordDht22Result(TempStats& stats, TempSensorStatus status, float tempC, f
     if (humidityPct < stats.humidityMinPct) stats.humidityMinPct = humidityPct;
     if (humidityPct > stats.humidityMaxPct) stats.humidityMaxPct = humidityPct;
   }
+}
 
-  ++stats.validReadCount;
-  stats.lastValidUptimeSec = uptimeSec;
-  if (epochSec > 0) {
-    stats.lastValidEpoch = epochSec;
+void recordBmp280Result(TempStats& stats, TempSensorStatus status, float tempC, float pressurePa,
+                        uint32_t uptimeSec, uint32_t epochSec) {
+  stats.status = status;
+  if (status != TempSensorStatus::Ok) {
+    ++stats.errorCount;
+    return;
+  }
+  recordCommonTemp(stats, tempC, uptimeSec, epochSec);
+  stats.pressurePa = pressurePa;
+  if (!stats.hasPressure) {
+    stats.hasPressure = true;
+    stats.pressureMinPa = pressurePa;
+    stats.pressureMaxPa = pressurePa;
+  } else {
+    if (pressurePa < stats.pressureMinPa) stats.pressureMinPa = pressurePa;
+    if (pressurePa > stats.pressureMaxPa) stats.pressureMaxPa = pressurePa;
   }
 }
 

@@ -26,7 +26,7 @@ jobs:
           python-version: '3.12'
       - name: Install PlatformIO & esptool
         run: pip install --upgrade platformio esptool
-      - name: Fetch Let's Encrypt Root CAs (ISRG X1, X2, YR, YE)
+      - name: Fetch Root CAs (Let's Encrypt X1/X2/YR/YE + DigiCert/USERTrust/Sectigo)
         run: python certs/update_certs.py
       - name: Run native unit tests
         run: pio test -e native
@@ -36,11 +36,18 @@ jobs:
           pio run -e esp8266_1m
           pio run -e esp32dev
           pio run -e esp32s3
-      - name: Prepare release binaries, manifest & checksums
+      - name: Prepare release binaries, OTA manifests & Pages site
         run: |
-          mkdir -p dist pages
+          set -e
+          mkdir -p dist pages/ota pages/stable pages/beta
+
+          # App images (safe for pull-OTA)
           cp .pio/build/esp8266_nodemcu/firmware.bin dist/opentempnode-esp8266-nodemcu.bin
           cp .pio/build/esp8266_1m/firmware.bin dist/opentempnode-esp8266-1m.bin
+          cp .pio/build/esp32dev/firmware.bin dist/opentempnode-esp32dev.bin
+          cp .pio/build/esp32s3/firmware.bin dist/opentempnode-esp32s3.bin
+
+          # Merged images (USB / ESP Web Tools first-time install)
           python -m esptool --chip esp32 merge_bin -o dist/opentempnode-esp32dev-merged.bin \
             0x1000 .pio/build/esp32dev/bootloader.bin \
             0x8000 .pio/build/esp32dev/partitions.bin \
@@ -49,12 +56,67 @@ jobs:
             0x0 .pio/build/esp32s3/bootloader.bin \
             0x8000 .pio/build/esp32s3/partitions.bin \
             0x10000 .pio/build/esp32s3/firmware.bin
+
           cp flasher/manifest.json dist/manifest.json
           sed -i "s/\"version\": \".*\"/\"version\": \"${GITHUB_REF_NAME}\"/" dist/manifest.json
-          cd dist && sha256sum *.bin > SHA256SUMS.txt
-          cd ..
-          cp flasher/index.html pages/index.html
-          cp dist/*.bin dist/manifest.json dist/SHA256SUMS.txt pages/
+          (cd dist && sha256sum *.bin > SHA256SUMS.txt)
+
+          # Detect channel from tag (e.g. OTN-1.2.0-beta.1 -> beta, OTN-1.1.0 -> stable)
+          CHANNEL="stable"
+          IS_PRERELEASE="false"
+          if echo "${GITHUB_REF_NAME}" | grep -Eq '-(alpha|beta|rc)'; then
+            CHANNEL="beta"
+            IS_PRERELEASE="true"
+          fi
+          echo "CHANNEL=${CHANNEL}" >> "$GITHUB_ENV"
+          echo "IS_PRERELEASE=${IS_PRERELEASE}" >> "$GITHUB_ENV"
+
+          # Preserve the opposite channel from existing GitHub Pages deployment
+          BASE_PAGES_URL="https://laav.github.io/OpenTempNode"
+          if [ "${CHANNEL}" = "stable" ]; then
+            cp flasher/index.html pages/index.html
+            cp dist/*.bin dist/manifest.json dist/SHA256SUMS.txt pages/
+            cp dist/opentempnode-esp8266-nodemcu.bin dist/opentempnode-esp8266-1m.bin \
+               dist/opentempnode-esp32dev.bin dist/opentempnode-esp32s3.bin pages/stable/
+            # Try to preserve existing beta manifest & binaries
+            if curl -fsSL "${BASE_PAGES_URL}/ota/beta.json" -o pages/ota/beta.json; then
+              for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp8266-1m.bin opentempnode-esp32dev.bin opentempnode-esp32s3.bin; do
+                curl -fsSL "${BASE_PAGES_URL}/beta/${b}" -o "pages/beta/${b}" || true
+              done
+            fi
+          else
+            # Keep existing stable root flasher + stable OTA channel intact
+            curl -fsSL "${BASE_PAGES_URL}/index.html" -o pages/index.html || cp flasher/index.html pages/index.html
+            curl -fsSL "${BASE_PAGES_URL}/manifest.json" -o pages/manifest.json || cp dist/manifest.json pages/manifest.json
+            curl -fsSL "${BASE_PAGES_URL}/ota/stable.json" -o pages/ota/stable.json || true
+            for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp8266-1m.bin opentempnode-esp32dev-merged.bin opentempnode-esp32s3-merged.bin; do
+              curl -fsSL "${BASE_PAGES_URL}/${b}" -o "pages/${b}" || true
+            done
+            for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp8266-1m.bin opentempnode-esp32dev.bin opentempnode-esp32s3.bin; do
+              curl -fsSL "${BASE_PAGES_URL}/stable/${b}" -o "pages/stable/${b}" || true
+            done
+            cp dist/opentempnode-esp8266-nodemcu.bin dist/opentempnode-esp8266-1m.bin \
+               dist/opentempnode-esp32dev.bin dist/opentempnode-esp32s3.bin pages/beta/
+          fi
+
+          # Generate compact OTA channel manifest with SHA-256 checksums for pull-OTA
+          python - <<EOF
+          import hashlib, json, os, pathlib
+          channel = os.environ["CHANNEL"]
+          version = os.environ["GITHUB_REF_NAME"]
+          base = f"${BASE_PAGES_URL}/{channel}"
+          def sha(p): return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+          manifest = {
+              "version": version,
+              "channel": channel,
+              "esp8266-nodemcu": {"url": f"{base}/opentempnode-esp8266-nodemcu.bin", "sha256": sha("dist/opentempnode-esp8266-nodemcu.bin")},
+              "esp8266-1m": {"url": f"{base}/opentempnode-esp8266-1m.bin", "sha256": sha("dist/opentempnode-esp8266-1m.bin")},
+              "esp32": {"url": f"{base}/opentempnode-esp32dev.bin", "sha256": sha("dist/opentempnode-esp32dev.bin")},
+              "esp32-s3": {"url": f"{base}/opentempnode-esp32s3.bin", "sha256": sha("dist/opentempnode-esp32s3.bin")},
+          }
+          pathlib.Path(f"pages/ota/{channel}.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          pathlib.Path(f"dist/ota-{channel}.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          EOF
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
@@ -63,6 +125,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ env.IS_PRERELEASE == 'true' }}
           files: dist/*
 
   deploy-pages:
@@ -72,6 +135,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy ESP Web Tools flasher to GitHub Pages
+      - name: Deploy ESP Web Tools flasher & OTA manifests to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

@@ -25,7 +25,8 @@ struct TelemetryStatus {
 class TelemetryClient {
  public:
   HttpResponse sendMeasurement(const DeviceConfig& cfg, const CompatMeasurement& m,
-                               bool allowWhenDisabled = false);
+                               bool allowWhenDisabled = false,
+                               const std::string& updateAvailableVersion = "");
   const TelemetryStatus& status() const { return status_; }
   uint32_t nextRetryDelayMs() const;
 

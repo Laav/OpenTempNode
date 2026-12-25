@@ -53,7 +53,6 @@ bool WebServerApp::checkAuth() {
 }
 
 bool WebServerApp::checkSameOrigin() {
-  // Basic CSRF mitigation for state-changing POST requests from browsers.
   if (!server_.hasHeader("Origin")) return true;
   String origin = server_.header("Origin");
   String host = server_.header("Host");
@@ -89,12 +88,12 @@ void WebServerApp::registerRoutes() {
   server_.on("/api/reboot", HTTP_POST, [this]() { handleReboot(); });
   server_.on("/api/factory-reset", HTTP_POST, [this]() { handleFactoryReset(); });
   server_.on("/api/ota/check", HTTP_GET, [this]() { handleOtaCheck(); });
+  server_.on("/api/ota/install", HTTP_POST, [this]() { handleOtaInstall(); });
   server_.on(
       "/api/ota/upload", HTTP_POST,
       [this]() { handleOtaUploadResult(); },
       [this]() { handleOtaUploadChunk(); });
 
-  // Captive portal catch-all redirect when AP is active.
   server_.onNotFound([this]() {
     if (network_.isApActive()) {
       server_.sendHeader("Location", std::string("http://" + network_.apIp() + "/").c_str(), true);
@@ -117,6 +116,7 @@ void WebServerApp::handleGetStatus() {
   const auto& cfg = configStore_.config();
   const auto& ts = tempService_.stats();
   const auto& tx = telemetry_.status();
+  const OtaUpdateInfo ota = otaInfoProvider_ ? otaInfoProvider_() : OtaUpdateInfo{};
 
   JsonDocument doc;
   doc["device_name"] = cfg.deviceName;
@@ -151,12 +151,18 @@ void WebServerApp::handleGetStatus() {
   doc["humidity_pct"] = ts.humidityPct;
   doc["humidity_min"] = ts.humidityMinPct;
   doc["humidity_max"] = ts.humidityMaxPct;
+  doc["has_pressure"] = ts.hasPressure;
+  doc["pressure_hpa"] = ts.pressurePa / 100.0f;
+  doc["pressure_min_hpa"] = ts.pressureMinPa / 100.0f;
+  doc["pressure_max_hpa"] = ts.pressureMaxPa / 100.0f;
   doc["valid_reads"] = ts.validReadCount;
   doc["temp_errors"] = ts.errorCount;
   doc["sensor_ok"] = (ts.status == TempSensorStatus::Ok);
   doc["sensor_status"] = tempStatusToString(ts.status);
   doc["sensor_addr"] = tempService_.sensorAddressHex();
   doc["onewire_pin"] = tempService_.pin();
+  doc["i2c_sda_pin"] = tempService_.sdaPin();
+  doc["i2c_scl_pin"] = tempService_.sclPin();
   doc["last_read_epoch"] = ts.lastValidEpoch;
   doc["last_read_uptime"] = ts.lastValidUptimeSec;
 
@@ -168,6 +174,13 @@ void WebServerApp::handleGetStatus() {
   doc["tx_ok"] = tx.successCount;
   doc["tx_fail"] = tx.failureCount;
   doc["last_tx_error"] = tx.lastError;
+
+  doc["ota_update_available"] = ota.updateAvailable;
+  doc["ota_latest_version"] = ota.latestVersion;
+  doc["ota_channel"] = ota.channel.empty() ? cfg.otaChannel : ota.channel;
+  doc["ota_can_install"] = (ota.updateAvailable && !ota.downloadUrl.empty() && ota.sha256Hex.size() == 64);
+  doc["ota_message"] = ota.message;
+  doc["ota_last_check_epoch"] = ota.lastCheckEpoch;
 
   const LogEntry* le = diag_.lastError();
   doc["last_log_error"] = le ? le->message : "";
@@ -193,7 +206,6 @@ void WebServerApp::handleGetStatus() {
 void WebServerApp::handleGetConfig() {
   if (!checkAuth()) return;
   std::string out;
-  // Never expose secrets (WiFi password, API key, admin password) over GET.
   serializeConfigJson(configStore_.config(), out, false);
   sendJson(200, out);
 }
@@ -279,38 +291,54 @@ void WebServerApp::handleFactoryReset() {
 
 void WebServerApp::handleOtaCheck() {
   if (!checkAuth()) return;
-  const auto& cfg = configStore_.config();
+  const OtaUpdateInfo info = onOtaCheck_ ? onOtaCheck_() : OtaUpdateInfo{};
+
   JsonDocument doc;
   doc["current_version"] = kFirmwareVersion;
+  doc["latest_version"] = info.latestVersion;
+  doc["channel"] = info.channel;
+  doc["update_available"] = info.updateAvailable;
+  doc["can_install"] = (info.updateAvailable && !info.downloadUrl.empty() && info.sha256Hex.size() == 64);
+  doc["message"] = info.message;
 
-  if (cfg.otaManifestUrl.empty()) {
-    doc["latest_version"] = "";
-    doc["message"] = "Geen OTA manifest URL ingesteld";
-    std::string out;
-    serializeJson(doc, out);
-    sendJson(200, out);
-    return;
-  }
-
-  HttpResponse res = hal::httpGet(true, cfg.otaManifestUrl, cfg.timeoutSec);
-  if (!res.ok) {
-    sendMessage(502, false, res.error.empty() ? "Manifest ophalen mislukt" : res.error);
-    return;
-  }
-
-  JsonDocument manifest;
-  if (deserializeJson(manifest, res.body)) {
-    sendMessage(502, false, "Ongeldige manifest JSON");
-    return;
-  }
-
-  const char* latest = manifest["version"] | "";
-  doc["latest_version"] = latest;
-  doc["update_available"] = (std::strlen(latest) > 0 && std::strcmp(latest, kFirmwareVersion) != 0);
-  doc["message"] = doc["update_available"].as<bool>() ? "Nieuwe versie beschikbaar" : "Up-to-date";
   std::string out;
   serializeJson(doc, out);
   sendJson(200, out);
+}
+
+void WebServerApp::handleOtaInstall() {
+  if (!checkAuth() || !checkSameOrigin()) {
+    sendMessage(403, false, "Niet toegestaan");
+    return;
+  }
+  if (!onOtaCheck_) {
+    sendMessage(500, false, "OTA handler niet beschikbaar");
+    return;
+  }
+
+  // Always refresh manifest directly before installing to guarantee fresh URL + SHA-256.
+  const OtaUpdateInfo info = onOtaCheck_();
+  if (!info.updateAvailable) {
+    sendMessage(400, false, "Geen nieuwere versie beschikbaar");
+    return;
+  }
+  if (info.downloadUrl.empty() || info.sha256Hex.size() != 64) {
+    sendMessage(400, false, "Manifest bevat geen geldige download-URL of SHA-256 voor dit hardwaretype");
+    return;
+  }
+
+  diag_.add(LogLevel::Info, "Start pull-OTA naar " + info.latestVersion);
+  std::string err;
+  if (!hal::performPullOta(info.downloadUrl, info.sha256Hex, configStore_.config().timeoutSec, err)) {
+    diag_.add(LogLevel::Error, std::string("Pull-OTA mislukt: ") + err);
+    sendMessage(502, false, err);
+    return;
+  }
+
+  diag_.add(LogLevel::Info, "Pull-OTA voltooid; herstart volgt");
+  pendingReboot_ = true;
+  rebootAtMs_ = millis() + 800;
+  sendMessage(200, true, "Update naar " + info.latestVersion + " geïnstalleerd; apparaat herstart...");
 }
 
 void WebServerApp::handleOtaUploadChunk() {

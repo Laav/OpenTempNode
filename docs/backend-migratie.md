@@ -25,7 +25,8 @@
 | `X-API-Key` | `<api_key>` (fallback als webserver `Authorization` stript) |
 | `X-Sensor` | `esp8266-12345678` (geen dubbele prefix als `device_id` al met `esp8266-` of `esp32-` begint) |
 | `X-MAC-ID` | `AA:BB:CC:DD:EE:FF` |
-| `X-PIN` | `13` (DS18B20) of `7` (DHT22) |
+| `X-PIN` | `13` (DS18B20), `7` (DHT22) of `3` (BMP280) |
+| `X-Update-Available` | `OTN-1.2.0` (optioneel, standaard uit in web-GUI) |
 | `X-FW-Version` | `OTN-1.0.0` |
 | `X-HW-Type` | `esp8266-nodemcu` |
 | `X-Timestamp` / `X-Signature` | Optioneel (HMAC-SHA256) |

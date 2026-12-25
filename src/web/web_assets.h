@@ -5,9 +5,6 @@
 namespace otn {
 namespace web {
 
-// Compact, offline-first Dutch web interface stored in PROGMEM.
-// Zero external frameworks or CDN dependencies so it works smoothly on ESP8266
-// and inside the isolated AP configuration portal.
 static const char kIndexHtml[] PROGMEM = R"HTML(<!DOCTYPE html>
 <html lang="nl">
 <head>
@@ -31,6 +28,7 @@ main{max-width:860px;margin:0 auto 36px;padding:14px 16px}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:600px){.row{grid-template-columns:1fr}}
 label.f{display:block;margin:10px 0 4px;font-size:.85rem;font-weight:600}
 input,select{width:100%;padding:8px 10px;border:1px solid var(--bdr);border-radius:6px;background:var(--card);color:var(--fg);font-size:.95rem}
+input:disabled{opacity:.5;cursor:not-allowed}
 input[type=checkbox]{width:auto;margin-right:6px}
 .chk{display:flex;align-items:center;margin:10px 0;font-size:.9rem}
 .btn{background:var(--pri);color:#fff;border:0;border-radius:6px;padding:9px 15px;font-weight:600;cursor:pointer;margin-right:6px;margin-top:8px}
@@ -38,7 +36,7 @@ input[type=checkbox]{width:auto;margin-right:6px}
 .badge{display:inline-block;padding:2px 8px;border-radius:12px;font-size:.78rem;font-weight:600;color:#fff}
 .b-ok{background:var(--ok)}.b-bad{background:var(--bad)}.b-warn{background:var(--warn)}
 .hide{display:none}.msg{padding:10px 12px;border-radius:6px;margin-bottom:12px;font-size:.9rem}
-.msg.ok{background:#d1e7dd;color:#0f5132}.msg.bad{background:#f8d7da;color:#842029}
+.msg.ok{background:#d1e7dd;color:#0f5132}.msg.bad{background:#f8d7da;color:#842029}.msg.info{background:#cff4fc;color:#055160}
 pre{background:rgba(127,127,127,.1);padding:10px;border-radius:6px;overflow:auto;font-size:.8rem;max-height:240px}
 table{width:100%;border-collapse:collapse;font-size:.88rem}td{padding:6px 4px;border-bottom:1px solid var(--bdr)}
 td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut);margin-top:2px}
@@ -58,6 +56,10 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
 </nav>
 <main>
   <div id="msg" class="msg hide"></div>
+  <div id="updBanner" class="msg info hide">
+    <span id="updBannerTxt"></span>
+    <button class="btn ok" style="margin:0 0 0 10px;padding:5px 10px" onclick="installOta()">OK &ndash; installeer</button>
+  </div>
 
   <section id="tab-status">
     <div class="card">
@@ -72,12 +74,14 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
       <h3>Sensor &amp; Verzendstatus</h3>
       <table>
         <tr><td>Sensorstatus</td><td id="sSensor">-</td></tr>
-        <tr><td>Sensortype / pin</td><td id="sOw">-</td></tr>
+        <tr><td>Sensortype / adres</td><td id="sOw">-</td></tr>
         <tr><td>Luchtvochtigheid (DHT22)</td><td id="sHum">-</td></tr>
+        <tr><td>Luchtdruk (BMP280)</td><td id="sPres">-</td></tr>
         <tr><td>Laatste geldige meting</td><td id="sLastRead">-</td></tr>
         <tr><td>Laatste succesvolle verzending</td><td id="sLastSend">-</td></tr>
         <tr><td>Laatste API HTTP-code</td><td id="sHttp">-</td></tr>
         <tr><td>Verzonden / Mislukt</td><td id="sTxStats">-</td></tr>
+        <tr><td>Firmware-update</td><td id="sOta">-</td></tr>
         <tr><td>Laatste foutmelding</td><td id="sErr">-</td></tr>
       </table>
       <button class="btn" onclick="doPost('/api/sensor/read','Meting uitgevoerd')">Nu meten</button>
@@ -107,21 +111,29 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
 
   <section id="tab-api" class="hide">
     <div class="card">
-      <h3>Apparaat &amp; API-instellingen</h3>
+      <h3>Apparaat, Sensor &amp; API-instellingen</h3>
       <div class="row">
         <div><label class="f" for="device_name">Apparaatnaam</label><input id="device_name" maxlength="64"></div>
         <div><label class="f" for="device_id">Unieke Identifier (device_id)</label><input id="device_id" maxlength="48"></div>
       </div>
       <div class="row">
         <div><label class="f" for="sensor_type">Sensortype</label>
-          <select id="sensor_type">
-            <option value="ds18b20">DS18B20 (temperatuur)</option>
+          <select id="sensor_type" onchange="toggleSensorPins()">
+            <option value="ds18b20">DS18B20 (temperatuur, 1-Wire)</option>
             <option value="dht22">DHT22 / AM2302 (temp + luchtvochtigheid)</option>
+            <option value="bmp280">BMP280 (temp + luchtdruk, I2C)</option>
           </select>
         </div>
-        <div><label class="f" for="onewire_pin">Sensor GPIO-pin</label><input id="onewire_pin" type="number" min="0" max="48"></div>
+        <div><label class="f" for="interval_sec">Meetinterval (seconden)</label><input id="interval_sec" type="number" min="30" max="86400"></div>
       </div>
-      <label class="f" for="interval_sec">Meetinterval (seconden)</label><input id="interval_sec" type="number" min="30" max="86400">
+      <div id="pinRowOw">
+        <label class="f" for="onewire_pin">Sensor GPIO-pin (DS18B20 / DHT22)</label>
+        <input id="onewire_pin" type="number" min="0" max="48">
+      </div>
+      <div id="pinRowI2c" class="row hide">
+        <div><label class="f" for="i2c_sda_pin">I2C SDA-pin (BMP280)</label><input id="i2c_sda_pin" type="number" min="0" max="48"></div>
+        <div><label class="f" for="i2c_scl_pin">I2C SCL-pin (BMP280)</label><input id="i2c_scl_pin" type="number" min="0" max="48"></div>
+      </div>
       <label class="chk"><input type="checkbox" id="api_enabled"> API-verzending inschakelen</label>
       <div class="row">
         <div><label class="f" for="api_https">Protocol</label>
@@ -142,8 +154,6 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
       </div>
       <div class="hint" id="apiKeyHint"></div>
       <label class="chk"><input type="checkbox" id="api_hmac"> Verzend extra HMAC-SHA256 handtekening (X-Signature)</label>
-      <label class="f" for="ota_manifest_url">OTA manifest URL (optioneel, https://...)</label>
-      <input id="ota_manifest_url" maxlength="192" placeholder="https://.../manifest.json">
       <button class="btn" onclick="saveApi()">Instellingen opslaan</button>
       <button class="btn bad" onclick="if(confirm('API-key wissen?'))saveCfg({clear_api_key:true})">API-key wissen</button>
     </div>
@@ -168,9 +178,47 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
       <h3>Recente meldingen &amp; foutlog</h3>
       <pre id="yLog">Laden...</pre>
     </div>
+    <div class="card">
+      <h3>Over OpenTempNode</h3>
+      <p class="hint" style="font-size:.88rem;line-height:1.5">
+        Compacte open-source firmware (MIT) voor DS18B20-, DHT22- en BMP280-sensoren op ESP8266, ESP32 en ESP32-S3.
+        Ontwikkeld voor betrouwbare, zelfstandige werking met strikte HTTPS/TLS-validatie en handmatig bevestigde OTA-updates.
+        Met dank aan Sensor.Community, OneWireNg, DHTesp, ArduinoJson en ESP Web Tools.
+      </p>
+    </div>
   </section>
 
   <section id="tab-maint" class="hide">
+    <div class="card">
+      <h3>Updatecontrole (nooit automatisch installeren)</h3>
+      <label class="chk"><input type="checkbox" id="ota_check_enabled" onchange="toggleOtaDays()"> Automatisch zoeken naar nieuwe firmware (alleen melden)</label>
+      <div class="row">
+        <div><label class="f" for="ota_check_days">Controle-interval (1&ndash;93 dagen)</label><input id="ota_check_days" type="number" min="1" max="93"></div>
+        <div><label class="f" for="ota_channel">Updatekanaal</label>
+          <select id="ota_channel">
+            <option value="stable">Stable (aanbevolen)</option>
+            <option value="beta">Beta (testversies)</option>
+          </select>
+        </div>
+      </div>
+      <label class="f" for="ota_manifest_url">OTA manifest basis-URL (https://...)</label>
+      <input id="ota_manifest_url" maxlength="192" placeholder="bijv. https://domein.nl/ota">
+      <div class="hint">Bij een basis-URL wordt automatisch <code>/stable.json</code> of <code>/beta.json</code> gebruikt.</div>
+      <label class="chk"><input type="checkbox" id="ota_report_header"> Stuur header <code>X-Update-Available</code> mee naar API (standaard uit)</label>
+      <button class="btn" onclick="saveOta()">Update-instellingen opslaan</button>
+      <button class="btn sec" onclick="checkUpdate()">Nu controleren</button>
+      <button class="btn ok hide" id="btnInstallOta" onclick="installOta()">Installeer update</button>
+      <div id="updOut" class="hint" style="margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <h3>Handmatige firmware-upload (.bin)</h3>
+      <form id="otaForm" onsubmit="return uploadOta(event)">
+        <label class="f" for="otaFile">Upload firmwarebestand (.bin)</label>
+        <input type="file" id="otaFile" accept=".bin" required>
+        <button class="btn" type="submit">Firmware uploaden &amp; bijwerken</button>
+      </form>
+      <div id="otaPct" class="hint"></div>
+    </div>
     <div class="card">
       <h3>Webinterface beveiliging</h3>
       <div class="row">
@@ -181,17 +229,6 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
       <button class="btn" onclick="saveCfg({admin_user:val('admin_user'),admin_password:val('admin_password')})">Beveiliging opslaan</button>
     </div>
     <div class="card">
-      <h3>Firmware-update (OTA)</h3>
-      <button class="btn sec" onclick="checkUpdate()">Controleer op nieuwe versie</button>
-      <div id="updOut" class="hint" style="margin:8px 0"></div>
-      <form id="otaForm" onsubmit="return uploadOta(event)">
-        <label class="f" for="otaFile">Upload firmwarebestand (.bin)</label>
-        <input type="file" id="otaFile" accept=".bin" required>
-        <button class="btn" type="submit">Firmware uploaden &amp; bijwerken</button>
-      </form>
-      <div id="otaPct" class="hint"></div>
-    </div>
-    <div class="card">
       <h3>Apparaatbeheer</h3>
       <button class="btn sec" onclick="if(confirm('Apparaat herstarten?'))doPost('/api/reboot','Herstarten gestart')">Herstart apparaat</button>
       <button class="btn bad" onclick="if(confirm('Alle instellingen wissen en terug naar fabrieksinstellingen?'))doPost('/api/factory-reset','Fabrieksinstellingen hersteld')">Fabrieksinstellingen herstellen</button>
@@ -200,7 +237,7 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
 </main>
 <script>
 const $=id=>document.getElementById(id),val=id=>$(id).value;
-function msg(t,ok=true){const m=$('msg');m.textContent=t;m.className='msg '+(ok?'ok':'bad');setTimeout(()=>m.classList.add('hide'),6000);}
+function msg(t,cls='ok'){const m=$('msg');m.textContent=t;m.className='msg '+cls;setTimeout(()=>m.classList.add('hide'),7000);}
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('#tabs button').forEach(x=>x.classList.remove('act'));
   b.classList.add('act');
@@ -210,6 +247,12 @@ document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{
 function fmtUp(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return `${d}d ${h}u ${m}m ${s%60}s`;}
 function fmtTime(ep,up){if(ep>0)return new Date(ep*1000).toLocaleString('nl-NL');return up>0?`uptime ${fmtUp(up)}`:'Nog niet';}
 function syncPort(){$('api_port').value=$('api_https').value==='true'?443:80;}
+function toggleOtaDays(){$('ota_check_days').disabled=!$('ota_check_enabled').checked;}
+function toggleSensorPins(){
+  const isI2c=val('sensor_type')==='bmp280';
+  $('pinRowOw').classList.toggle('hide',isI2c);
+  $('pinRowI2c').classList.toggle('hide',!isI2c);
+}
 async function loadStatus(){
   const r=await fetch('/api/status');if(!r.ok)return;const d=await r.json();
   $('hdrName').textContent=d.device_name||'OpenTempNode';
@@ -222,13 +265,19 @@ async function loadStatus(){
   $('sCount').textContent=`${d.valid_reads} (${d.temp_errors} fouten)`;
   $('sRssi').textContent=d.wifi_connected?d.rssi+' dBm':'-';
   $('sSensor').textContent=d.sensor_status;
-  $('sOw').textContent=`${(d.sensor_type||'ds18b20').toUpperCase()} • ${d.sensor_addr||'-'} (GPIO${d.onewire_pin})`;
+  const st=(d.sensor_type||'ds18b20').toUpperCase();
+  $('sOw').textContent=st==='BMP280'?`${st} • ${d.sensor_addr||'-'} (SDA ${d.i2c_sda_pin}/SCL ${d.i2c_scl_pin})`:`${st} • ${d.sensor_addr||'-'} (GPIO${d.onewire_pin})`;
   $('sHum').textContent=d.has_humidity?`${d.humidity_pct.toFixed(1)} % (min ${d.humidity_min.toFixed(1)} / max ${d.humidity_max.toFixed(1)} %)`:'-';
+  $('sPres').textContent=d.has_pressure?`${d.pressure_hpa.toFixed(1)} hPa (min ${d.pressure_min_hpa.toFixed(1)} / max ${d.pressure_max_hpa.toFixed(1)})`:'-';
   $('sLastRead').textContent=fmtTime(d.last_read_epoch,d.last_read_uptime);
   $('sLastSend').textContent=fmtTime(d.last_send_epoch,d.last_send_uptime);
   $('sHttp').textContent=d.last_http_status?(d.last_http_status+(d.last_tls?' (TLS'+(d.last_mfln?'+MFLN':'')+')':'')):'-';
   $('sTxStats').textContent=`${d.tx_ok} / ${d.tx_fail}`;
+  $('sOta').textContent=d.ota_update_available?`Update beschikbaar: ${d.ota_latest_version} (${d.ota_channel})`:(d.ota_message||'Geen controle uitgevoerd');
   $('sErr').textContent=d.last_tx_error||d.last_log_error||'-';
+  $('updBanner').classList.toggle('hide',!(d.ota_update_available&&d.ota_can_install));
+  $('updBannerTxt').textContent=`Nieuwe firmware beschikbaar: ${d.ota_latest_version} (${d.ota_channel}).`;
+  $('btnInstallOta').classList.toggle('hide',!(d.ota_update_available&&d.ota_can_install));
   $('wStatus').textContent=d.wifi_status;$('wIp').textContent=d.ip;$('wRssi').textContent=d.wifi_connected?d.rssi+' dBm':'-';
   $('wAp').textContent=d.ap_active?`${d.ap_ssid} (${d.ap_ip})`:'Uit';
   $('yFw').textContent=d.firmware_version;$('yHw').textContent=d.hardware_type;
@@ -243,9 +292,12 @@ async function loadStatus(){
 }
 async function loadCfg(){
   const r=await fetch('/api/config');if(!r.ok)return;const c=await r.json();
-  ['device_name','device_id','sensor_type','onewire_pin','interval_sec','api_host','api_path','api_port','timeout_sec','wifi_ssid','admin_user','ota_manifest_url'].forEach(k=>{if($(k))$(k).value=c[k]??'';});
+  ['device_name','device_id','sensor_type','onewire_pin','i2c_sda_pin','i2c_scl_pin','interval_sec','api_host','api_path','api_port','timeout_sec','wifi_ssid','admin_user','ota_manifest_url','ota_check_days','ota_channel'].forEach(k=>{if($(k))$(k).value=c[k]??'';});
   $('api_enabled').checked=!!c.api_enabled;$('api_hmac').checked=!!c.api_hmac;
   $('api_https').value=c.api_https?'true':'false';
+  $('ota_check_enabled').checked=!!c.ota_check_enabled;
+  $('ota_report_header').checked=!!c.ota_report_header;
+  toggleOtaDays();toggleSensorPins();
   $('wifiPwdHint').textContent=c.wifi_password_set?'Status: wachtwoord ingesteld (verborgen).':'Status: geen wachtwoord ingesteld.';
   $('apiKeyHint').textContent=c.api_key_set?'Status: API-key ingesteld (verborgen).':'Status: geen API-key ingesteld.';
   $('admHint').textContent=c.admin_password_set?'Status: admin-wachtwoord actief.':'Status: geen admin-wachtwoord ingesteld (open lokale toegang).';
@@ -254,18 +306,26 @@ async function loadCfg(){
 async function saveCfg(obj){
   const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)});
   const d=await r.json().catch(()=>({}));
-  if(r.ok){msg(d.message||'Configuratie opgeslagen',true);loadCfg();loadStatus();}else msg(d.error||'Opslaan mislukt',false);
+  if(r.ok){msg(d.message||'Configuratie opgeslagen','ok');loadCfg();loadStatus();}else msg(d.error||'Opslaan mislukt','bad');
 }
 function saveApi(){saveCfg({
-  device_name:val('device_name'),device_id:val('device_id'),sensor_type:val('sensor_type'),onewire_pin:Number(val('onewire_pin')),
+  device_name:val('device_name'),device_id:val('device_id'),sensor_type:val('sensor_type'),
+  onewire_pin:Number(val('onewire_pin')),i2c_sda_pin:Number(val('i2c_sda_pin')),i2c_scl_pin:Number(val('i2c_scl_pin')),
   interval_sec:Number(val('interval_sec')),api_enabled:$('api_enabled').checked,
   api_https:$('api_https').value==='true',api_port:Number(val('api_port')),
   api_host:val('api_host'),api_path:val('api_path'),timeout_sec:Number(val('timeout_sec')),
-  api_key:val('api_key'),api_hmac:$('api_hmac').checked,ota_manifest_url:val('ota_manifest_url')
+  api_key:val('api_key'),api_hmac:$('api_hmac').checked
+});}
+function saveOta(){saveCfg({
+  ota_check_enabled:$('ota_check_enabled').checked,
+  ota_check_days:Number(val('ota_check_days')),
+  ota_channel:val('ota_channel'),
+  ota_manifest_url:val('ota_manifest_url'),
+  ota_report_header:$('ota_report_header').checked
 });}
 async function doPost(url,okMsg){
   const r=await fetch(url,{method:'POST'});const d=await r.json().catch(()=>({}));
-  msg(r.ok?(d.message||okMsg):(d.error||'Actie mislukt'),r.ok);loadStatus();
+  msg(r.ok?(d.message||okMsg):(d.error||'Actie mislukt'),r.ok?'ok':'bad');loadStatus();
 }
 async function scanWifi(){
   $('scanList').innerHTML='<div class="hint">Scannen...</div>';
@@ -277,14 +337,22 @@ async function scanWifi(){
 async function checkUpdate(){
   $('updOut').textContent='Controleren...';
   const r=await fetch('/api/ota/check');const d=await r.json().catch(()=>({}));
-  $('updOut').textContent=r.ok?`Huidig: ${d.current_version} • Beschikbaar: ${d.latest_version||'-'} (${d.message||''})`:(d.error||'Controle mislukt');
+  if(!r.ok){$('updOut').textContent=d.error||'Controle mislukt';return;}
+  $('updOut').textContent=`Huidig: ${d.current_version} • Laatste (${d.channel}): ${d.latest_version||'-'} — ${d.message||''}`;
+  loadStatus();
+}
+async function installOta(){
+  if(!confirm('Nieuwe firmware downloaden (HTTPS + SHA-256) en installeren? Het apparaat herstart daarna automatisch.'))return;
+  msg('Firmware wordt gedownload en geïnstalleerd, even geduld...','info');
+  const r=await fetch('/api/ota/install',{method:'POST'});const d=await r.json().catch(()=>({}));
+  msg(r.ok?(d.message||'Update voltooid; herstart...'):(d.error||'Installatie mislukt'),r.ok?'ok':'bad');
 }
 function uploadOta(e){
   e.preventDefault();const f=$('otaFile').files[0];if(!f)return false;
   const fd=new FormData();fd.append('firmware',f);const xhr=new XMLHttpRequest();
   xhr.open('POST','/api/ota/upload',true);
   xhr.upload.onprogress=p=>{if(p.lengthComputable)$('otaPct').textContent='Upload: '+Math.round(p.loaded/p.total*100)+'%';};
-  xhr.onload=()=>{if(xhr.status===200){msg('OTA gelukt! Apparaat herstart...',true);}else msg('OTA mislukt: '+xhr.responseText,false);};
+  xhr.onload=()=>{if(xhr.status===200){msg('OTA gelukt! Apparaat herstart...','ok');}else msg('OTA mislukt: '+xhr.responseText,'bad');};
   xhr.send(fd);return false;
 }
 loadCfg();loadStatus();setInterval(loadStatus,10000);

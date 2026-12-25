@@ -66,10 +66,38 @@ void test_dht22_payload_uses_temperature_and_humidity() {
   TEST_ASSERT_EQUAL_STRING("48.2", arr[1]["value"].as<const char*>());
 }
 
+void test_bmp280_payload_includes_compat_temperature_and_pressure() {
+  CompatMeasurement m;
+  m.deviceId = "12345678";
+  m.softwareVersion = "OTN-1.1.0";
+  m.sensorType = "bmp280";
+  m.temperatureC = 19.25f;
+  m.hasPressure = true;
+  m.pressurePa = 101325.0f;
+  m.loopSamples = 1000;
+  m.minLoopMicros = 20;
+  m.maxLoopMicros = 500;
+  m.intervalMs = 900000;
+  m.rssiDbm = -68;
+
+  std::string json;
+  TEST_ASSERT_TRUE(buildCompatV1Payload(m, json));
+  JsonDocument doc;
+  TEST_ASSERT_FALSE(deserializeJson(doc, json));
+  JsonArray arr = doc["sensordatavalues"].as<JsonArray>();
+  TEST_ASSERT_EQUAL_INT(8, arr.size());
+  TEST_ASSERT_EQUAL_STRING("BMP280_temperature", arr[0]["value_type"].as<const char*>());
+  TEST_ASSERT_EQUAL_STRING("19.25", arr[0]["value"].as<const char*>());
+  TEST_ASSERT_EQUAL_STRING("temperature", arr[1]["value_type"].as<const char*>());
+  TEST_ASSERT_EQUAL_STRING("BMP280_pressure", arr[2]["value_type"].as<const char*>());
+  TEST_ASSERT_EQUAL_STRING("101325", arr[2]["value"].as<const char*>());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_compat_v1_payload_matches_legacy_schema);
   RUN_TEST(test_sensor_header_avoids_double_prefix);
   RUN_TEST(test_dht22_payload_uses_temperature_and_humidity);
+  RUN_TEST(test_bmp280_payload_includes_compat_temperature_and_pressure);
   return UNITY_END();
 }

@@ -19,9 +19,21 @@ using PlatformWebServer = WebServer;
 
 namespace otn {
 
+struct OtaUpdateInfo {
+  bool updateAvailable = false;
+  std::string latestVersion;
+  std::string channel;
+  std::string downloadUrl;
+  std::string sha256Hex;
+  std::string message;
+  uint32_t lastCheckEpoch = 0;
+};
+
 class WebServerApp {
  public:
   using ActionCallback = std::function<void()>;
+  using OtaCheckCallback = std::function<OtaUpdateInfo()>;
+  using OtaInfoProvider = std::function<OtaUpdateInfo()>;
 
   WebServerApp(ConfigStore& configStore, NetworkManager& network, TempService& tempService,
                TelemetryClient& telemetry, DiagLog& diag);
@@ -32,6 +44,8 @@ class WebServerApp {
   void setOnConfigChanged(ActionCallback cb) { onConfigChanged_ = cb; }
   void setOnManualRead(ActionCallback cb) { onManualRead_ = cb; }
   void setOnTestSend(ActionCallback cb) { onTestSend_ = cb; }
+  void setOnOtaCheck(OtaCheckCallback cb) { onOtaCheck_ = cb; }
+  void setOtaInfoProvider(OtaInfoProvider cb) { otaInfoProvider_ = cb; }
 
  private:
   bool checkAuth();
@@ -50,6 +64,7 @@ class WebServerApp {
   void handleReboot();
   void handleFactoryReset();
   void handleOtaCheck();
+  void handleOtaInstall();
   void handleOtaUploadResult();
   void handleOtaUploadChunk();
 
@@ -63,6 +78,8 @@ class WebServerApp {
   ActionCallback onConfigChanged_;
   ActionCallback onManualRead_;
   ActionCallback onTestSend_;
+  OtaCheckCallback onOtaCheck_;
+  OtaInfoProvider otaInfoProvider_;
 
   bool pendingReboot_ = false;
   uint32_t rebootAtMs_ = 0;

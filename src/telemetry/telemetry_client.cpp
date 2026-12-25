@@ -11,7 +11,8 @@
 namespace otn {
 
 HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const CompatMeasurement& m,
-                                              bool allowWhenDisabled) {
+                                              bool allowWhenDisabled,
+                                              const std::string& updateAvailableVersion) {
   HttpResponse res;
   if ((!cfg.apiEnabled && !allowWhenDisabled) || cfg.apiHost.empty()) {
     res.statusCode = -200;
@@ -38,9 +39,18 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
   req.apiKeyHeader = cfg.apiKey;
   req.sensorHeader = formatCompatSensorHeader(m.deviceId);
   req.macHeader = hal::getMacString();
-  req.pinHeader = (m.sensorType == "dht22") ? defaults::kCompatXPinDht22 : defaults::kCompatXPin;
+  if (m.sensorType == "dht22") {
+    req.pinHeader = defaults::kCompatXPinDht22;
+  } else if (m.sensorType == "bmp280") {
+    req.pinHeader = defaults::kCompatXPinBmp280;
+  } else {
+    req.pinHeader = defaults::kCompatXPin;
+  }
   req.fwVersionHeader = kFirmwareVersion;
   req.hwTypeHeader = hal::getHardwareType();
+  if (cfg.otaReportHeader && !updateAvailableVersion.empty()) {
+    req.updateAvailableHeader = updateAvailableVersion;
+  }
 
   if (cfg.apiUseHmac && !cfg.apiKey.empty()) {
     const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));

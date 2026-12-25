@@ -66,6 +66,24 @@ void test_dht22_validation_and_humidity_tracking() {
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 62.5f, s.humidityMaxPct);
 }
 
+void test_bmp280_validation_and_pressure_tracking() {
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(TempSensorStatus::Ok),
+                        static_cast<int>(validateBmp280(19.4f, 101325.0f)));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(TempSensorStatus::InvalidValue),
+                        static_cast<int>(validateBmp280(NAN, 101325.0f)));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(TempSensorStatus::InvalidValue),
+                        static_cast<int>(validateBmp280(20.0f, 12000.0f)));
+
+  TempStats s;
+  recordBmp280Result(s, TempSensorStatus::Ok, 18.0f, 101200.0f, 10, 0);
+  recordBmp280Result(s, TempSensorStatus::Ok, 20.0f, 101500.0f, 20, 0);
+  TEST_ASSERT_TRUE(s.hasValidReading);
+  TEST_ASSERT_TRUE(s.hasPressure);
+  TEST_ASSERT_FLOAT_WITHIN(1.0f, 101500.0f, s.pressurePa);
+  TEST_ASSERT_FLOAT_WITHIN(1.0f, 101200.0f, s.pressureMinPa);
+  TEST_ASSERT_FLOAT_WITHIN(1.0f, 101500.0f, s.pressureMaxPa);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_valid_temperature);
@@ -73,5 +91,6 @@ int main() {
   RUN_TEST(test_rejects_85c_only_before_first_valid_read);
   RUN_TEST(test_stats_tracking_min_max_and_errors);
   RUN_TEST(test_dht22_validation_and_humidity_tracking);
+  RUN_TEST(test_bmp280_validation_and_pressure_tracking);
   return UNITY_END();
 }

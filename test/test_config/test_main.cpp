@@ -65,8 +65,29 @@ void test_sensor_type_validation() {
   std::string err;
   TEST_ASSERT_TRUE(deserializeConfigJson(R"({"sensor_type":"DHT22"})", cfg, true, err));
   TEST_ASSERT_EQUAL_STRING("dht22", cfg.sensorType.c_str());
+  TEST_ASSERT_TRUE(deserializeConfigJson(R"({"sensor_type":"BMP280"})", cfg, true, err));
+  TEST_ASSERT_EQUAL_STRING("bmp280", cfg.sensorType.c_str());
   TEST_ASSERT_TRUE(deserializeConfigJson(R"({"sensor_type":"unknown"})", cfg, true, err));
   TEST_ASSERT_EQUAL_STRING("ds18b20", cfg.sensorType.c_str());
+}
+
+void test_ota_check_days_range_and_defaults() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "12345678");
+  TEST_ASSERT_TRUE(cfg.otaCheckEnabled);
+  TEST_ASSERT_EQUAL_UINT8(21, cfg.otaCheckDays);
+  TEST_ASSERT_FALSE(cfg.otaReportHeader);
+  TEST_ASSERT_EQUAL_STRING("stable", cfg.otaChannel.c_str());
+
+  std::string err;
+  TEST_ASSERT_FALSE(deserializeConfigJson(R"({"ota_check_days":0})", cfg, true, err));
+  TEST_ASSERT_FALSE(deserializeConfigJson(R"({"ota_check_days":94})", cfg, true, err));
+  TEST_ASSERT_TRUE(deserializeConfigJson(R"({"ota_check_days":1,"ota_channel":"beta","ota_report_header":true})", cfg, true, err));
+  TEST_ASSERT_EQUAL_UINT8(1, cfg.otaCheckDays);
+  TEST_ASSERT_EQUAL_STRING("beta", cfg.otaChannel.c_str());
+  TEST_ASSERT_TRUE(cfg.otaReportHeader);
+  TEST_ASSERT_TRUE(deserializeConfigJson(R"({"ota_check_days":93})", cfg, true, err));
+  TEST_ASSERT_EQUAL_UINT8(93, cfg.otaCheckDays);
 }
 
 int main() {
@@ -76,5 +97,6 @@ int main() {
   RUN_TEST(test_reject_invalid_host_with_scheme);
   RUN_TEST(test_interval_clamped_and_host_required);
   RUN_TEST(test_sensor_type_validation);
+  RUN_TEST(test_ota_check_days_range_and_defaults);
   return UNITY_END();
 }

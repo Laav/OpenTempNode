@@ -108,6 +108,9 @@ void applyCommonHeaders(HTTPClient& http, const HttpRequest& req) {
   if (!req.signatureHeader.empty()) {
     http.addHeader("X-Signature", req.signatureHeader.c_str());
   }
+  if (!req.updateAvailableHeader.empty()) {
+    http.addHeader("X-Update-Available", req.updateAvailableHeader.c_str());
+  }
 }
 
 }  // namespace

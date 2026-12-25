@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 #include "config/config_store.h"
 #include "diagnostics/diag_log.h"
@@ -22,6 +23,8 @@ class AppController {
   void applyRuntimeConfig();
   void checkEsp32OtaHealth();
   void resetLoopStats();
+  void maybeCheckForUpdate();
+  OtaUpdateInfo runUpdateCheck();
 
   DiagLog diag_;
   ConfigStore configStore_;
@@ -29,6 +32,10 @@ class AppController {
   TempService tempService_;
   TelemetryClient telemetry_;
   WebServerApp web_;
+
+  OtaUpdateInfo otaInfo_;
+  uint32_t nextOtaCheckEpoch_ = 0;
+  uint32_t nextOtaCheckMs_ = 0;
 
   uint32_t lastIntervalStartMs_ = 0;
   uint32_t nextSendMs_ = 0;

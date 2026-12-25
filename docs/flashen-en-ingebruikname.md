@@ -6,7 +6,7 @@ Deze handleiding legt stap voor stap uit hoe je een ESP8266 (bijv. NodeMCU v2/v3
 
 ## Benodigdheden
 
-- Een **ESP8266** (4 MB aanbevolen), **ESP32** of **ESP32-S3** bordje met **DS18B20** of **DHT22/AM2302** sensor (standaard datapin op ESP8266: `D7` / `GPIO13`).
+- Een **ESP8266** (4 MB aanbevolen), **ESP32** of **ESP32-S3** bordje met **DS18B20**, **DHT22/AM2302** of **BMP280** sensor (standaard op ESP8266: `D7`/`GPIO13` voor DS18B20/DHT22; `D2`/`GPIO4` SDA & `D1`/`GPIO5` SCL voor BMP280).
 - Een **USB-datakabel** (let op: goedkope oplaadkabels missen datadraden en werken niet).
 - Een pc met **Microsoft Edge** (versie 89 of nieuwer; ondersteunt Web Serial API).
 - Eventueel de USB-naar-serieel driver voor jouw bordje:
@@ -19,7 +19,7 @@ Deze handleiding legt stap voor stap uit hoe je een ESP8266 (bijv. NodeMCU v2/v3
 
 ## Stap 1 – Firmware flashen met Microsoft Edge (ESP Web Tools)
 
-Open direct de online flasher (gehost via GitHub Pages — je hoeft zelf niets te installeren of te hosten):
+Open direct de online flasher (gehost via GitHub Pages):
 
 **[https://laav.github.io/OpenTempNode/](https://laav.github.io/OpenTempNode/)**
 
@@ -85,7 +85,7 @@ Open het IP-adres van de sensor in Microsoft Edge en ga naar **API & Auth**:
 
 1. **Apparaatnaam:** Vrije naam (bijv. `Locatie A`).
 2. **Unieke Identifier (`device_id`):** Bij voorkeur alleen het numerieke ID (bijv. `12345678`) zodat `esp8266id` en `X-Sensor` (`esp8266-12345678`) overeenkomen met bestaande systemen.
-3. **Sensortype & GPIO-pin:** Kies `DS18B20` (standaard, `X-PIN: 13`) of `DHT22 / AM2302` (`X-PIN: 7`). Standaard pin op ESP8266 is `13` (`D7` op NodeMCU v2/v3, LOLIN D1 mini en Wemos D1). *Controleer op hele oude Wemos D1 R1-borden het echte `GPIO13`-label.*
+3. **Sensortype & pinnen:** Kies `DS18B20` (`X-PIN: 13`), `DHT22 / AM2302` (`X-PIN: 7`) of `BMP280` (`X-PIN: 3`, I2C). Standaard op ESP8266 is `GPIO13` (`D7`) voor DS18B20/DHT22 en `SDA=4 (D2) / SCL=5 (D1)` voor BMP280. *Controleer op hele oude Wemos D1 R1-borden het echte GPIO-label.*
 4. **Meetinterval (seconden):** Bijv. `900` (elke 15 minuten).
 5. Vink **API-verzending inschakelen** aan.
 6. **Protocol & Poort:** Kies bij voorkeur `HTTPS` met poort `443` (of tijdelijk `HTTP` met poort `80`).
@@ -102,10 +102,14 @@ Toont firmwareversie, hardwaretype, chip-ID, MAC-adres, uptime, vrij heapgeheuge
 
 ![Tabblad Systeem](screenshots/04-systeem.png)
 
-### 5. Onderhoud & wachtwoord instellen
-1. Vul onder **Webinterface beveiliging** een gebruikersnaam (standaard `admin`) en een sterk **admin-wachtwoord** in → klik op **Beveiliging opslaan**.
-   - Vanaf nu vraagt Microsoft Edge om gebruikersnaam en wachtwoord zodra je de webinterface opent.
-2. Onder **Firmware-update (OTA)** kun je later draadloos een nieuw `.bin`-bestand uploaden zonder USB-kabel.
+### 5. Onderhoud, updates & wachtwoord instellen
+1. **Updatecontrole (nooit automatisch installeren):**
+   - Schakel het vinkje *Automatisch zoeken naar nieuwe firmware* in/uit (bij uitschakelen wordt het dagen-veld vergrendeld).
+   - Kies **1–93 dagen** (standaard `21`), updatekanaal (**Stable** of **Beta**) en vul optioneel de manifest basis-URL in (bijv. `https://laav.github.io/OpenTempNode/ota`).
+   - Optioneel kun je de header `X-Update-Available` aanzetten (standaard **uit**).
+   - Als er een nieuwere versie beschikbaar is, verschijnt een melding met knop **OK – installeer** direct in de web-GUI. De ESP downloadt het `.bin`-bestand zelf via HTTPS, controleert de SHA-256 checksum en herstart automatisch.
+2. Vul onder **Webinterface beveiliging** een gebruikersnaam (standaard `admin`) en een sterk **admin-wachtwoord** in → klik op **Beveiliging opslaan**.
+3. Onder **Handmatige firmware-upload (.bin)** kun je desgewenst lokaal een eigen `.bin`-bestand uploaden.
 
 ![Tabblad Onderhoud](screenshots/05-onderhoud.png)
 
