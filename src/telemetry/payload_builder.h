@@ -8,7 +8,10 @@ namespace otn {
 struct CompatMeasurement {
   std::string deviceId;
   std::string softwareVersion;
+  std::string sensorType = "ds18b20";  // "ds18b20" or "dht22"
   float temperatureC = 0.0f;
+  bool hasHumidity = false;
+  float humidityPct = 0.0f;
   uint32_t loopSamples = 0;
   uint32_t minLoopMicros = 0;
   uint32_t maxLoopMicros = 0;

@@ -6,7 +6,7 @@ Deze handleiding legt stap voor stap uit hoe je een ESP8266 (bijv. NodeMCU v2/v3
 
 ## Benodigdheden
 
-- Een **ESP8266** (4 MB aanbevolen), **ESP32** of **ESP32-S3** bordje met **DS18B20**-sensor (standaard datapin op ESP8266: `D7` / `GPIO13`).
+- Een **ESP8266** (4 MB aanbevolen), **ESP32** of **ESP32-S3** bordje met **DS18B20** of **DHT22/AM2302** sensor (standaard datapin op ESP8266: `D7` / `GPIO13`).
 - Een **USB-datakabel** (let op: goedkope oplaadkabels missen datadraden en werken niet).
 - Een pc met **Microsoft Edge** (versie 89 of nieuwer; ondersteunt Web Serial API).
 - Eventueel de USB-naar-serieel driver voor jouw bordje:
@@ -19,7 +19,9 @@ Deze handleiding legt stap voor stap uit hoe je een ESP8266 (bijv. NodeMCU v2/v3
 
 ## Stap 1 – Firmware flashen met Microsoft Edge (ESP Web Tools)
 
-Host de bestanden uit de map `flasher/` samen met de release-`.bin` bestanden (uit **GitHub Releases**) op een HTTPS-adres (bijv. `https://domein.nl/flash/`), of open lokaal via `http://localhost`.
+Open direct de online flasher (gehost via GitHub Pages — je hoeft zelf niets te installeren of te hosten):
+
+**[https://laav.github.io/OpenTempNode/](https://laav.github.io/OpenTempNode/)**
 
 ![ESP Web Tools Flasher](screenshots/06-flasher.png)
 
@@ -83,7 +85,7 @@ Open het IP-adres van de sensor in Microsoft Edge en ga naar **API & Auth**:
 
 1. **Apparaatnaam:** Vrije naam (bijv. `Locatie A`).
 2. **Unieke Identifier (`device_id`):** Bij voorkeur alleen het numerieke ID (bijv. `12345678`) zodat `esp8266id` en `X-Sensor` (`esp8266-12345678`) overeenkomen met bestaande systemen.
-3. **DS18B20 GPIO-pin:** Standaard `13` (`D7` op NodeMCU v2/v3, LOLIN D1 mini en Wemos D1). *Controleer op hele oude Wemos D1 R1-borden het echte `GPIO13`-label.*
+3. **Sensortype & GPIO-pin:** Kies `DS18B20` (standaard, `X-PIN: 13`) of `DHT22 / AM2302` (`X-PIN: 7`). Standaard pin op ESP8266 is `13` (`D7` op NodeMCU v2/v3, LOLIN D1 mini en Wemos D1). *Controleer op hele oude Wemos D1 R1-borden het echte `GPIO13`-label.*
 4. **Meetinterval (seconden):** Bijv. `900` (elke 15 minuten).
 5. Vink **API-verzending inschakelen** aan.
 6. **Protocol & Poort:** Kies bij voorkeur `HTTPS` met poort `443` (of tijdelijk `HTTP` met poort `80`).

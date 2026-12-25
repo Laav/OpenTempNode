@@ -21,7 +21,16 @@ bool buildCompatV1Payload(const CompatMeasurement& m, std::string& outJson) {
   char tempBuf[24];
   std::snprintf(tempBuf, sizeof(tempBuf), "%.2f", static_cast<double>(m.temperatureC));
 
-  addValue("DS18B20_temperature", tempBuf);
+  if (m.sensorType == "dht22") {
+    addValue("temperature", tempBuf);
+    if (m.hasHumidity) {
+      char humBuf[24];
+      std::snprintf(humBuf, sizeof(humBuf), "%.1f", static_cast<double>(m.humidityPct));
+      addValue("humidity", humBuf);
+    }
+  } else {
+    addValue("DS18B20_temperature", tempBuf);
+  }
   addValue("samples", std::to_string(m.loopSamples));
   addValue("min_micro", std::to_string(m.minLoopMicros));
   addValue("max_micro", std::to_string(m.maxLoopMicros));

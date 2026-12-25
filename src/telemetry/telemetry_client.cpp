@@ -38,7 +38,7 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
   req.apiKeyHeader = cfg.apiKey;
   req.sensorHeader = formatCompatSensorHeader(m.deviceId);
   req.macHeader = hal::getMacString();
-  req.pinHeader = defaults::kCompatXPin;
+  req.pinHeader = (m.sensorType == "dht22") ? defaults::kCompatXPinDht22 : defaults::kCompatXPin;
   req.fwVersionHeader = kFirmwareVersion;
   req.hwTypeHeader = hal::getHardwareType();
 

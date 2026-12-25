@@ -71,8 +71,9 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
     <div class="card">
       <h3>Sensor &amp; Verzendstatus</h3>
       <table>
-        <tr><td>Sensorstatus (DS18B20)</td><td id="sSensor">-</td></tr>
-        <tr><td>1-Wire adres / pin</td><td id="sOw">-</td></tr>
+        <tr><td>Sensorstatus</td><td id="sSensor">-</td></tr>
+        <tr><td>Sensortype / pin</td><td id="sOw">-</td></tr>
+        <tr><td>Luchtvochtigheid (DHT22)</td><td id="sHum">-</td></tr>
         <tr><td>Laatste geldige meting</td><td id="sLastRead">-</td></tr>
         <tr><td>Laatste succesvolle verzending</td><td id="sLastSend">-</td></tr>
         <tr><td>Laatste API HTTP-code</td><td id="sHttp">-</td></tr>
@@ -112,9 +113,15 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
         <div><label class="f" for="device_id">Unieke Identifier (device_id)</label><input id="device_id" maxlength="48"></div>
       </div>
       <div class="row">
-        <div><label class="f" for="onewire_pin">DS18B20 GPIO-pin</label><input id="onewire_pin" type="number" min="0" max="48"></div>
-        <div><label class="f" for="interval_sec">Meetinterval (seconden)</label><input id="interval_sec" type="number" min="30" max="86400"></div>
+        <div><label class="f" for="sensor_type">Sensortype</label>
+          <select id="sensor_type">
+            <option value="ds18b20">DS18B20 (temperatuur)</option>
+            <option value="dht22">DHT22 / AM2302 (temp + luchtvochtigheid)</option>
+          </select>
+        </div>
+        <div><label class="f" for="onewire_pin">Sensor GPIO-pin</label><input id="onewire_pin" type="number" min="0" max="48"></div>
       </div>
+      <label class="f" for="interval_sec">Meetinterval (seconden)</label><input id="interval_sec" type="number" min="30" max="86400">
       <label class="chk"><input type="checkbox" id="api_enabled"> API-verzending inschakelen</label>
       <div class="row">
         <div><label class="f" for="api_https">Protocol</label>
@@ -215,7 +222,8 @@ async function loadStatus(){
   $('sCount').textContent=`${d.valid_reads} (${d.temp_errors} fouten)`;
   $('sRssi').textContent=d.wifi_connected?d.rssi+' dBm':'-';
   $('sSensor').textContent=d.sensor_status;
-  $('sOw').textContent=`${d.sensor_addr||'-'} (GPIO${d.onewire_pin})`;
+  $('sOw').textContent=`${(d.sensor_type||'ds18b20').toUpperCase()} • ${d.sensor_addr||'-'} (GPIO${d.onewire_pin})`;
+  $('sHum').textContent=d.has_humidity?`${d.humidity_pct.toFixed(1)} % (min ${d.humidity_min.toFixed(1)} / max ${d.humidity_max.toFixed(1)} %)`:'-';
   $('sLastRead').textContent=fmtTime(d.last_read_epoch,d.last_read_uptime);
   $('sLastSend').textContent=fmtTime(d.last_send_epoch,d.last_send_uptime);
   $('sHttp').textContent=d.last_http_status?(d.last_http_status+(d.last_tls?' (TLS'+(d.last_mfln?'+MFLN':'')+')':'')):'-';
@@ -235,7 +243,7 @@ async function loadStatus(){
 }
 async function loadCfg(){
   const r=await fetch('/api/config');if(!r.ok)return;const c=await r.json();
-  ['device_name','device_id','onewire_pin','interval_sec','api_host','api_path','api_port','timeout_sec','wifi_ssid','admin_user','ota_manifest_url'].forEach(k=>{if($(k))$(k).value=c[k]??'';});
+  ['device_name','device_id','sensor_type','onewire_pin','interval_sec','api_host','api_path','api_port','timeout_sec','wifi_ssid','admin_user','ota_manifest_url'].forEach(k=>{if($(k))$(k).value=c[k]??'';});
   $('api_enabled').checked=!!c.api_enabled;$('api_hmac').checked=!!c.api_hmac;
   $('api_https').value=c.api_https?'true':'false';
   $('wifiPwdHint').textContent=c.wifi_password_set?'Status: wachtwoord ingesteld (verborgen).':'Status: geen wachtwoord ingesteld.';
@@ -249,7 +257,7 @@ async function saveCfg(obj){
   if(r.ok){msg(d.message||'Configuratie opgeslagen',true);loadCfg();loadStatus();}else msg(d.error||'Opslaan mislukt',false);
 }
 function saveApi(){saveCfg({
-  device_name:val('device_name'),device_id:val('device_id'),onewire_pin:Number(val('onewire_pin')),
+  device_name:val('device_name'),device_id:val('device_id'),sensor_type:val('sensor_type'),onewire_pin:Number(val('onewire_pin')),
   interval_sec:Number(val('interval_sec')),api_enabled:$('api_enabled').checked,
   api_https:$('api_https').value==='true',api_port:Number(val('api_port')),
   api_host:val('api_host'),api_path:val('api_path'),timeout_sec:Number(val('timeout_sec')),

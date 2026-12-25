@@ -59,11 +59,22 @@ void test_interval_clamped_and_host_required() {
   TEST_ASSERT_EQUAL_UINT32(defaults::kMinIntervalSec, cfg.intervalSec);
 }
 
+void test_sensor_type_validation() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "12345678");
+  std::string err;
+  TEST_ASSERT_TRUE(deserializeConfigJson(R"({"sensor_type":"DHT22"})", cfg, true, err));
+  TEST_ASSERT_EQUAL_STRING("dht22", cfg.sensorType.c_str());
+  TEST_ASSERT_TRUE(deserializeConfigJson(R"({"sensor_type":"unknown"})", cfg, true, err));
+  TEST_ASSERT_EQUAL_STRING("ds18b20", cfg.sensorType.c_str());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_secrets_are_masked_when_include_secrets_false);
   RUN_TEST(test_preserve_secrets_on_partial_update);
   RUN_TEST(test_reject_invalid_host_with_scheme);
   RUN_TEST(test_interval_clamped_and_host_required);
+  RUN_TEST(test_sensor_type_validation);
   return UNITY_END();
 }

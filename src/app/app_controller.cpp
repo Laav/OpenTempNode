@@ -30,7 +30,8 @@ void AppController::begin() {
     diag_.add(LogLevel::Warn, "OTA pending verify actief; wacht op health check");
   }
 
-  tempService_.begin(configStore_.config().oneWirePin);
+  tempService_.begin(parseSensorType(configStore_.config().sensorType),
+                     configStore_.config().oneWirePin);
   network_.begin(configStore_.config(), chipId);
 
   web_.setOnConfigChanged([this]() { applyRuntimeConfig(); });
@@ -46,8 +47,9 @@ void AppController::begin() {
 
 void AppController::applyRuntimeConfig() {
   const auto& cfg = configStore_.config();
-  if (cfg.oneWirePin != tempService_.pin()) {
-    tempService_.begin(cfg.oneWirePin);
+  const SensorType desiredType = parseSensorType(cfg.sensorType);
+  if (cfg.oneWirePin != tempService_.pin() || desiredType != tempService_.sensorType()) {
+    tempService_.begin(desiredType, cfg.oneWirePin);
   }
   network_.applyConfig(cfg);
   nextSendMs_ = millis() + 5000UL;
@@ -66,7 +68,9 @@ void AppController::performMeasurementAndMaybeSend(bool forceSend) {
   const auto& cfg = configStore_.config();
 
   if (!readOk) {
-    diag_.add(LogLevel::Warn, std::string("DS18B20 fout: ") + tempStatusToString(ts.status));
+    diag_.add(LogLevel::Warn, std::string("Sensorfout (") +
+                                  sensorTypeToString(tempService_.sensorType()) + "): " +
+                                  tempStatusToString(ts.status));
     if (!forceSend) {
       nextSendMs_ = millis() + 30000UL;
       return;
@@ -94,7 +98,10 @@ void AppController::performMeasurementAndMaybeSend(bool forceSend) {
   CompatMeasurement m;
   m.deviceId = cfg.deviceId.empty() ? hal::getChipIdString() : cfg.deviceId;
   m.softwareVersion = kFirmwareVersion;
+  m.sensorType = sensorTypeToString(tempService_.sensorType());
   m.temperatureC = ts.currentC;
+  m.hasHumidity = ts.hasHumidity;
+  m.humidityPct = ts.humidityPct;
   m.loopSamples = loopSamples_;
   m.minLoopMicros = (minLoopMicros_ == 0xFFFFFFFFUL) ? 0 : minLoopMicros_;
   m.maxLoopMicros = maxLoopMicros_;

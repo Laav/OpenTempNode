@@ -28,8 +28,9 @@ constexpr uint16_t kMinTimeoutSec = 3;
 constexpr uint16_t kMaxTimeoutSec = 60;
 constexpr uint8_t kDefaultOneWirePin = OTN_DEFAULT_OW_PIN;
 
-// Legacy Sensor.Community compatibility pin number sent in X-PIN header for DS18B20.
-constexpr const char* kCompatXPin = "13";
+// Legacy Sensor.Community compatibility pin numbers sent in X-PIN header.
+constexpr const char* kCompatXPin = "13";       // DS18B20
+constexpr const char* kCompatXPinDht22 = "7";   // DHT22 / AM2302
 
 // WiFi recovery & AP portal behavior
 constexpr uint32_t kWifiConnectTimeoutMs = 20000;

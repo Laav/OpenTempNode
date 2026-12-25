@@ -12,7 +12,8 @@ struct DeviceConfig {
 
   // Device settings
   std::string deviceName;
-  std::string deviceId;     // Configurable ID (defaults to numeric chip ID)
+  std::string deviceId;           // Configurable ID (defaults to numeric chip ID)
+  std::string sensorType = "ds18b20";  // "ds18b20" or "dht22"
   uint8_t oneWirePin = defaults::kDefaultOneWirePin;
 
   // WiFi settings

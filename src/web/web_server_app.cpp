@@ -146,6 +146,11 @@ void WebServerApp::handleGetStatus() {
   doc["temp_c"] = ts.currentC;
   doc["temp_min"] = ts.minC;
   doc["temp_max"] = ts.maxC;
+  doc["sensor_type"] = sensorTypeToString(tempService_.sensorType());
+  doc["has_humidity"] = ts.hasHumidity;
+  doc["humidity_pct"] = ts.humidityPct;
+  doc["humidity_min"] = ts.humidityMinPct;
+  doc["humidity_max"] = ts.humidityMaxPct;
   doc["valid_reads"] = ts.validReadCount;
   doc["temp_errors"] = ts.errorCount;
   doc["sensor_ok"] = (ts.status == TempSensorStatus::Ok);

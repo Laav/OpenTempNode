@@ -29,6 +29,7 @@ void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg.schemaVersion = kConfigSchemaVersion;
   cfg.deviceId = chipId;
   cfg.deviceName = std::string(defaults::kDefaultDeviceNamePrefix) + "-" + chipId;
+  cfg.sensorType = "ds18b20";
   cfg.oneWirePin = defaults::kDefaultOneWirePin;
   cfg.apiEnabled = false;
   cfg.apiUseHttps = true;
@@ -60,6 +61,10 @@ void sanitizeConfig(DeviceConfig& cfg) {
   cfg.schemaVersion = kConfigSchemaVersion;
   cfg.deviceName = clampLen(trimCopy(cfg.deviceName), 64);
   cfg.deviceId = clampLen(trimCopy(cfg.deviceId), 48);
+  std::string st = trimCopy(cfg.sensorType);
+  std::transform(st.begin(), st.end(), st.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  cfg.sensorType = (st == "dht22") ? "dht22" : "ds18b20";
   cfg.wifiSsid = clampLen(cfg.wifiSsid, 32);
   cfg.wifiPassword = clampLen(cfg.wifiPassword, 64);
   cfg.apiHost = clampLen(trimCopy(cfg.apiHost), 128);
@@ -102,6 +107,7 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
   doc["schema_version"] = cfg.schemaVersion;
   doc["device_name"] = cfg.deviceName;
   doc["device_id"] = cfg.deviceId;
+  doc["sensor_type"] = cfg.sensorType;
   doc["onewire_pin"] = cfg.oneWirePin;
 
   doc["wifi_ssid"] = cfg.wifiSsid;
@@ -167,6 +173,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if (doc["schema_version"].is<uint16_t>()) cfg.schemaVersion = doc["schema_version"].as<uint16_t>();
   if (doc["device_name"].is<const char*>()) cfg.deviceName = doc["device_name"].as<const char*>();
   if (doc["device_id"].is<const char*>()) cfg.deviceId = doc["device_id"].as<const char*>();
+  if (doc["sensor_type"].is<const char*>()) cfg.sensorType = doc["sensor_type"].as<const char*>();
   if (doc["onewire_pin"].is<uint8_t>()) cfg.oneWirePin = doc["onewire_pin"].as<uint8_t>();
 
   if (doc["wifi_ssid"].is<const char*>()) cfg.wifiSsid = doc["wifi_ssid"].as<const char*>();
