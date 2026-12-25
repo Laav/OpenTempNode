@@ -25,8 +25,12 @@ WebServerApp::WebServerApp(ConfigStore& configStore, NetworkManager& network,
       diag_(diag) {}
 
 void WebServerApp::begin() {
+#if defined(OTN_TARGET_ESP8266)
+  server_.collectHeaders("Origin", "Referer", "Host");
+#else
   static const char* kCollectedHeaders[] = {"Origin", "Referer", "Host"};
   server_.collectHeaders(kCollectedHeaders, 3);
+#endif
   registerRoutes();
   server_.begin();
 }
