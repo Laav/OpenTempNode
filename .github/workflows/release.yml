@@ -48,11 +48,11 @@ jobs:
           cp .pio/build/esp32s3/firmware.bin dist/opentempnode-esp32s3.bin
 
           # Merged images (USB / ESP Web Tools first-time install)
-          python -m esptool --chip esp32 merge_bin -o dist/opentempnode-esp32dev-merged.bin \
+          python -m esptool --chip esp32 merge-bin -o dist/opentempnode-esp32dev-merged.bin \
             0x1000 .pio/build/esp32dev/bootloader.bin \
             0x8000 .pio/build/esp32dev/partitions.bin \
             0x10000 .pio/build/esp32dev/firmware.bin
-          python -m esptool --chip esp32s3 merge_bin -o dist/opentempnode-esp32s3-merged.bin \
+          python -m esptool --chip esp32s3 merge-bin -o dist/opentempnode-esp32s3-merged.bin \
             0x0 .pio/build/esp32s3/bootloader.bin \
             0x8000 .pio/build/esp32s3/partitions.bin \
             0x10000 .pio/build/esp32s3/firmware.bin
@@ -64,10 +64,11 @@ jobs:
           # Detect channel from tag (e.g. OTN-1.2.0-beta.1 -> beta, OTN-1.1.0 -> stable)
           CHANNEL="stable"
           IS_PRERELEASE="false"
-          if echo "${GITHUB_REF_NAME}" | grep -Eq '-(alpha|beta|rc)'; then
+          if echo "${GITHUB_REF_NAME}" | grep -Eq -- '-(alpha|beta|rc)'; then
             CHANNEL="beta"
             IS_PRERELEASE="true"
           fi
+          export CHANNEL IS_PRERELEASE
           echo "CHANNEL=${CHANNEL}" >> "$GITHUB_ENV"
           echo "IS_PRERELEASE=${IS_PRERELEASE}" >> "$GITHUB_ENV"
 
