@@ -1,0 +1,75 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+#include "default_config.h"
+
+namespace otn {
+
+struct HttpResponse {
+  int statusCode = 0;        // HTTP status (>0) or negative transport error code
+  bool ok = false;           // true for 2xx responses
+  bool tlsUsed = false;
+  bool mflnNegotiated = false;
+  std::string body;
+  std::string error;
+};
+
+struct HttpRequest {
+  bool useHttps = false;
+  std::string host;
+  uint16_t port = 80;
+  std::string path;
+  uint16_t timeoutSec = defaults::kDefaultTimeoutSec;
+  std::string payload;
+  std::string contentType = "application/json";
+  std::string bearerToken;
+  std::string apiKeyHeader;  // Sent as X-API-Key fallback for servers that strip Authorization
+  std::string sensorHeader;
+  std::string macHeader;
+  std::string pinHeader;
+  std::string fwVersionHeader;
+  std::string hwTypeHeader;
+  std::string timestampHeader;
+  std::string signatureHeader;
+};
+
+namespace hal {
+
+// System & diagnostics
+void initWatchdog();
+void feedWatchdog();
+std::string getChipIdString();
+std::string getMacString();
+std::string getHardwareType();
+uint32_t getFreeHeap();
+uint32_t getMaxAllocBlock();
+uint8_t getHeapFragmentation();  // 0 on targets without fragmentation metric
+std::string getResetReason();
+void restartDevice();
+
+// Filesystem (LittleFS)
+bool storageBegin();
+bool storageExists(const char* path);
+bool storageReadFile(const char* path, std::string& out);
+bool storageWriteFileAtomic(const char* path, const char* backupPath, const std::string& content);
+bool storageRemove(const char* path);
+
+// HTTP / HTTPS client (strict TLS certificate verification — never insecure)
+HttpResponse httpPost(const HttpRequest& req);
+HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec);
+
+// OTA helpers (ESP32 supports native dual-slot rollback; ESP8266 returns no-op)
+bool hasPendingOtaVerify();
+bool confirmOtaValid();
+void rejectOtaAndRollback();
+bool supportsHardwareRollback();
+std::string getActivePartitionName();
+
+// Optional pull-OTA update from an HTTPS URL (verified TLS)
+bool performPullOta(const std::string& url, const std::string& expectedSha256Hex,
+                    uint16_t timeoutSec, std::string& outError);
+
+}  // namespace hal
+}  // namespace otn

@@ -1,0 +1,212 @@
+#include "config/config_schema.h"
+
+#include <ArduinoJson.h>
+#include <algorithm>
+#include <cctype>
+
+#include "app_version.h"
+
+namespace otn {
+
+namespace {
+
+std::string trimCopy(const std::string& in) {
+  size_t start = 0;
+  while (start < in.size() && std::isspace(static_cast<unsigned char>(in[start]))) ++start;
+  size_t end = in.size();
+  while (end > start && std::isspace(static_cast<unsigned char>(in[end - 1]))) --end;
+  return in.substr(start, end - start);
+}
+
+std::string clampLen(const std::string& s, size_t maxLen) {
+  return s.size() > maxLen ? s.substr(0, maxLen) : s;
+}
+
+}  // namespace
+
+void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
+  cfg = DeviceConfig{};
+  cfg.schemaVersion = kConfigSchemaVersion;
+  cfg.deviceId = chipId;
+  cfg.deviceName = std::string(defaults::kDefaultDeviceNamePrefix) + "-" + chipId;
+  cfg.oneWirePin = defaults::kDefaultOneWirePin;
+  cfg.apiEnabled = false;
+  cfg.apiUseHttps = true;
+  cfg.apiHost = "";
+  cfg.apiPath = defaults::kDefaultApiPath;
+  cfg.apiPort = defaults::kDefaultHttpsPort;
+  cfg.apiKey = "";
+  cfg.apiUseHmac = false;
+  cfg.intervalSec = defaults::kDefaultIntervalSec;
+  cfg.timeoutSec = defaults::kDefaultTimeoutSec;
+  cfg.adminUser = "admin";
+  cfg.adminPassword = "";
+  cfg.otaManifestUrl = "";
+  cfg.ntpServer1 = defaults::kDefaultNtp1;
+  cfg.ntpServer2 = defaults::kDefaultNtp2;
+}
+
+bool isValidHost(const std::string& host) {
+  if (host.empty() || host.size() > 128) return false;
+  for (char c : host) {
+    const unsigned char uc = static_cast<unsigned char>(c);
+    const bool allowed = std::isalnum(uc) || c == '.' || c == '-' || c == ':' || c == '[' || c == ']';
+    if (!allowed) return false;
+  }
+  return host.find("://") == std::string::npos;
+}
+
+void sanitizeConfig(DeviceConfig& cfg) {
+  cfg.schemaVersion = kConfigSchemaVersion;
+  cfg.deviceName = clampLen(trimCopy(cfg.deviceName), 64);
+  cfg.deviceId = clampLen(trimCopy(cfg.deviceId), 48);
+  cfg.wifiSsid = clampLen(cfg.wifiSsid, 32);
+  cfg.wifiPassword = clampLen(cfg.wifiPassword, 64);
+  cfg.apiHost = clampLen(trimCopy(cfg.apiHost), 128);
+  cfg.apiPath = clampLen(trimCopy(cfg.apiPath), 128);
+  cfg.apiKey = clampLen(trimCopy(cfg.apiKey), 128);
+  cfg.adminUser = clampLen(trimCopy(cfg.adminUser), 32);
+  cfg.adminPassword = clampLen(cfg.adminPassword, 64);
+  cfg.otaManifestUrl = clampLen(trimCopy(cfg.otaManifestUrl), 192);
+  cfg.ntpServer1 = clampLen(trimCopy(cfg.ntpServer1), 64);
+  cfg.ntpServer2 = clampLen(trimCopy(cfg.ntpServer2), 64);
+
+  if (cfg.apiPath.empty()) {
+    cfg.apiPath = defaults::kDefaultApiPath;
+  } else if (cfg.apiPath[0] != '/') {
+    cfg.apiPath.insert(cfg.apiPath.begin(), '/');
+  }
+
+  if (cfg.apiPort == 0) {
+    cfg.apiPort = cfg.apiUseHttps ? defaults::kDefaultHttpsPort : defaults::kDefaultHttpPort;
+  }
+
+  cfg.intervalSec = std::max(defaults::kMinIntervalSec,
+                             std::min(cfg.intervalSec, defaults::kMaxIntervalSec));
+  cfg.timeoutSec = std::max(defaults::kMinTimeoutSec,
+                            std::min(cfg.timeoutSec, defaults::kMaxTimeoutSec));
+
+  if (cfg.adminUser.empty()) cfg.adminUser = "admin";
+  if (cfg.ntpServer1.empty()) cfg.ntpServer1 = defaults::kDefaultNtp1;
+  if (cfg.ntpServer2.empty()) cfg.ntpServer2 = defaults::kDefaultNtp2;
+
+  if (cfg.apiHost.empty()) {
+    cfg.apiEnabled = false;
+  }
+}
+
+bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool includeSecrets) {
+  // ArduinoJson v7 unified JsonDocument (single instance, no manual sizing).
+  JsonDocument doc;
+
+  doc["schema_version"] = cfg.schemaVersion;
+  doc["device_name"] = cfg.deviceName;
+  doc["device_id"] = cfg.deviceId;
+  doc["onewire_pin"] = cfg.oneWirePin;
+
+  doc["wifi_ssid"] = cfg.wifiSsid;
+  doc["wifi_password_set"] = !cfg.wifiPassword.empty();
+  if (includeSecrets) {
+    doc["wifi_password"] = cfg.wifiPassword;
+  }
+
+  doc["api_enabled"] = cfg.apiEnabled;
+  doc["api_https"] = cfg.apiUseHttps;
+  doc["api_host"] = cfg.apiHost;
+  doc["api_path"] = cfg.apiPath;
+  doc["api_port"] = cfg.apiPort;
+  doc["api_key_set"] = !cfg.apiKey.empty();
+  if (includeSecrets) {
+    doc["api_key"] = cfg.apiKey;
+  }
+  doc["api_hmac"] = cfg.apiUseHmac;
+  doc["interval_sec"] = cfg.intervalSec;
+  doc["timeout_sec"] = cfg.timeoutSec;
+
+  doc["admin_user"] = cfg.adminUser;
+  doc["admin_password_set"] = !cfg.adminPassword.empty();
+  if (includeSecrets) {
+    doc["admin_password"] = cfg.adminPassword;
+  }
+
+  doc["ota_manifest_url"] = cfg.otaManifestUrl;
+  doc["ntp_server_1"] = cfg.ntpServer1;
+  doc["ntp_server_2"] = cfg.ntpServer2;
+
+  outJson.clear();
+  return serializeJson(doc, outJson) > 0;
+}
+
+bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
+                           bool preserveExistingSecrets, std::string& outError) {
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, json);
+  if (err) {
+    outError = std::string("Ongeldige JSON: ") + err.c_str();
+    return false;
+  }
+
+  if (doc["api_host"].is<const char*>()) {
+    std::string candidateHost = trimCopy(doc["api_host"].as<const char*>());
+    if (!candidateHost.empty() && !isValidHost(candidateHost)) {
+      outError = "Ongeldig serveradres (gebruik domeinnaam of IP zonder http://)";
+      return false;
+    }
+    cfg.apiHost = candidateHost;
+  }
+
+  if (doc["ota_manifest_url"].is<const char*>()) {
+    std::string url = trimCopy(doc["ota_manifest_url"].as<const char*>());
+    if (!url.empty() && url.rfind("https://", 0) != 0) {
+      outError = "OTA manifest URL moet beginnen met https://";
+      return false;
+    }
+    cfg.otaManifestUrl = url;
+  }
+
+  if (doc["schema_version"].is<uint16_t>()) cfg.schemaVersion = doc["schema_version"].as<uint16_t>();
+  if (doc["device_name"].is<const char*>()) cfg.deviceName = doc["device_name"].as<const char*>();
+  if (doc["device_id"].is<const char*>()) cfg.deviceId = doc["device_id"].as<const char*>();
+  if (doc["onewire_pin"].is<uint8_t>()) cfg.oneWirePin = doc["onewire_pin"].as<uint8_t>();
+
+  if (doc["wifi_ssid"].is<const char*>()) cfg.wifiSsid = doc["wifi_ssid"].as<const char*>();
+  if (doc["wifi_password"].is<const char*>()) {
+    const std::string val = doc["wifi_password"].as<const char*>();
+    if (!preserveExistingSecrets || !val.empty()) cfg.wifiPassword = val;
+  }
+  if (doc["clear_wifi_password"].is<bool>() && doc["clear_wifi_password"].as<bool>()) {
+    cfg.wifiPassword.clear();
+  }
+
+  if (doc["api_enabled"].is<bool>()) cfg.apiEnabled = doc["api_enabled"].as<bool>();
+  if (doc["api_https"].is<bool>()) cfg.apiUseHttps = doc["api_https"].as<bool>();
+  if (doc["api_path"].is<const char*>()) cfg.apiPath = doc["api_path"].as<const char*>();
+  if (doc["api_port"].is<uint16_t>()) cfg.apiPort = doc["api_port"].as<uint16_t>();
+  if (doc["api_key"].is<const char*>()) {
+    const std::string val = doc["api_key"].as<const char*>();
+    if (!preserveExistingSecrets || !val.empty()) cfg.apiKey = val;
+  }
+  if (doc["clear_api_key"].is<bool>() && doc["clear_api_key"].as<bool>()) {
+    cfg.apiKey.clear();
+  }
+  if (doc["api_hmac"].is<bool>()) cfg.apiUseHmac = doc["api_hmac"].as<bool>();
+  if (doc["interval_sec"].is<uint32_t>()) cfg.intervalSec = doc["interval_sec"].as<uint32_t>();
+  if (doc["timeout_sec"].is<uint16_t>()) cfg.timeoutSec = doc["timeout_sec"].as<uint16_t>();
+
+  if (doc["admin_user"].is<const char*>()) cfg.adminUser = doc["admin_user"].as<const char*>();
+  if (doc["admin_password"].is<const char*>()) {
+    const std::string val = doc["admin_password"].as<const char*>();
+    if (!preserveExistingSecrets || !val.empty()) cfg.adminPassword = val;
+  }
+  if (doc["clear_admin_password"].is<bool>() && doc["clear_admin_password"].as<bool>()) {
+    cfg.adminPassword.clear();
+  }
+
+  if (doc["ntp_server_1"].is<const char*>()) cfg.ntpServer1 = doc["ntp_server_1"].as<const char*>();
+  if (doc["ntp_server_2"].is<const char*>()) cfg.ntpServer2 = doc["ntp_server_2"].as<const char*>();
+
+  sanitizeConfig(cfg);
+  return true;
+}
+
+}  // namespace otn

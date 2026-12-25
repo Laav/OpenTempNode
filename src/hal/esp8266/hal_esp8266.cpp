@@ -1,0 +1,464 @@
+#if defined(OTN_TARGET_ESP8266)
+
+#include "hal/esp8266/hal_esp8266.h"
+
+#include <Arduino.h>
+#include <CertStoreBearSSL.h>
+#include <ESP8266HTTPClient.h>
+#include <ESP8266WiFi.h>
+#include <LittleFS.h>
+#include <WiFiClientSecureBearSSL.h>
+#include <time.h>
+
+#include "app_version.h"
+#include "default_config.h"
+#include "security/hmac_helper.h"
+#include "trust_anchors.h"
+
+namespace otn {
+namespace hal {
+
+namespace {
+
+bool g_storageMounted = false;
+bool g_certStoreLoaded = false;
+BearSSL::CertStore g_certStore;
+BearSSL::X509List g_staticRoots;
+bool g_staticRootsLoaded = false;
+
+bool ensureTlsTimeSynced() {
+  return static_cast<uint32_t>(time(nullptr)) >= defaults::kMinValidEpoch;
+}
+
+bool prepareBearSslTrust(BearSSL::WiFiClientSecure& client, std::string& outError) {
+  if (!ensureTlsTimeSynced()) {
+    outError = "NTP tijd nog niet gesynchroniseerd (vereist voor TLS-validatie)";
+    return false;
+  }
+
+  // Prefer updatable LittleFS CertStore if present (/certs.idx + /certs.ar).
+  if (g_storageMounted && !g_certStoreLoaded &&
+      LittleFS.exists(defaults::kCertStoreIdxPath) &&
+      LittleFS.exists(defaults::kCertStoreArPath)) {
+    int count = g_certStore.initCertStore(LittleFS, PSTR("/certs.idx"), PSTR("/certs.ar"));
+    g_certStoreLoaded = (count > 0);
+  }
+
+  if (g_certStoreLoaded) {
+    client.setCertStore(&g_certStore);
+    return true;
+  }
+
+#if OTN_CERTS_POPULATED
+  if (!g_staticRootsLoaded) {
+    g_staticRoots.append(certs::kRootCaBundlePem);
+    g_staticRootsLoaded = true;
+  }
+  client.setTrustAnchors(&g_staticRoots);
+  return true;
+#else
+  outError = "Geen Root CA trust anchors geladen (draai certs/update_certs.py of upload CertStore)";
+  return false;
+#endif
+}
+
+std::string buildUrl(bool useHttps, const std::string& host, uint16_t port, const std::string& path) {
+  std::string url = useHttps ? "https://" : "http://";
+  url += host;
+  const uint16_t defaultPort = useHttps ? 443 : 80;
+  if (port != defaultPort && port != 0) {
+    url += ":";
+    url += std::to_string(port);
+  }
+  if (path.empty() || path[0] != '/') {
+    url += '/';
+  }
+  url += path;
+  return url;
+}
+
+void applyCommonHeaders(HTTPClient& http, const HttpRequest& req) {
+  http.addHeader("Content-Type", req.contentType.c_str());
+  if (!req.bearerToken.empty()) {
+    String auth = "Bearer ";
+    auth += req.bearerToken.c_str();
+    http.addHeader("Authorization", auth);
+  }
+  if (!req.apiKeyHeader.empty()) {
+    http.addHeader("X-API-Key", req.apiKeyHeader.c_str());
+  }
+  if (!req.sensorHeader.empty()) {
+    http.addHeader("X-Sensor", req.sensorHeader.c_str());
+  }
+  if (!req.macHeader.empty()) {
+    http.addHeader("X-MAC-ID", req.macHeader.c_str());
+  }
+  if (!req.pinHeader.empty()) {
+    http.addHeader("X-PIN", req.pinHeader.c_str());
+  }
+  if (!req.fwVersionHeader.empty()) {
+    http.addHeader("X-FW-Version", req.fwVersionHeader.c_str());
+  }
+  if (!req.hwTypeHeader.empty()) {
+    http.addHeader("X-HW-Type", req.hwTypeHeader.c_str());
+  }
+  if (!req.timestampHeader.empty()) {
+    http.addHeader("X-Timestamp", req.timestampHeader.c_str());
+  }
+  if (!req.signatureHeader.empty()) {
+    http.addHeader("X-Signature", req.signatureHeader.c_str());
+  }
+}
+
+}  // namespace
+
+void initWatchdog() {
+  ESP.wdtDisable();
+  ESP.wdtEnable(WDTO_8S);
+}
+
+void feedWatchdog() {
+  ESP.wdtFeed();
+  yield();
+}
+
+std::string getChipIdString() {
+  return std::to_string(static_cast<unsigned long>(ESP.getChipId()));
+}
+
+std::string getMacString() {
+  return std::string(WiFi.macAddress().c_str());
+}
+
+std::string getHardwareType() {
+  return std::string(kHardwareName);
+}
+
+uint32_t getFreeHeap() {
+  return ESP.getFreeHeap();
+}
+
+uint32_t getMaxAllocBlock() {
+  return ESP.getMaxFreeBlockSize();
+}
+
+uint8_t getHeapFragmentation() {
+  return ESP.getHeapFragmentation();
+}
+
+std::string getResetReason() {
+  return std::string(ESP.getResetReason().c_str());
+}
+
+void restartDevice() {
+  delay(150);
+  ESP.restart();
+}
+
+bool storageBegin() {
+  if (!g_storageMounted) {
+    g_storageMounted = LittleFS.begin();
+  }
+  return g_storageMounted;
+}
+
+bool storageExists(const char* path) {
+  return g_storageMounted && LittleFS.exists(path);
+}
+
+bool storageReadFile(const char* path, std::string& out) {
+  if (!g_storageMounted) return false;
+  File f = LittleFS.open(path, "r");
+  if (!f) return false;
+  out.clear();
+  out.reserve(f.size());
+  while (f.available()) {
+    out.push_back(static_cast<char>(f.read()));
+  }
+  f.close();
+  return true;
+}
+
+bool storageWriteFileAtomic(const char* path, const char* backupPath, const std::string& content) {
+  if (!g_storageMounted) return false;
+  const char* tmpPath = "/config.tmp";
+  File f = LittleFS.open(tmpPath, "w");
+  if (!f) return false;
+  size_t written = f.write(reinterpret_cast<const uint8_t*>(content.data()), content.size());
+  f.flush();
+  f.close();
+  if (written != content.size()) {
+    LittleFS.remove(tmpPath);
+    return false;
+  }
+  if (backupPath && LittleFS.exists(path)) {
+    LittleFS.remove(backupPath);
+    LittleFS.rename(path, backupPath);
+  }
+  if (!LittleFS.rename(tmpPath, path)) {
+    // Attempt rollback from backup if rename failed
+    if (backupPath && LittleFS.exists(backupPath)) {
+      LittleFS.rename(backupPath, path);
+    }
+    return false;
+  }
+  return true;
+}
+
+bool storageRemove(const char* path) {
+  return g_storageMounted && LittleFS.remove(path);
+}
+
+HttpResponse httpPost(const HttpRequest& req) {
+  HttpResponse res;
+  res.tlsUsed = req.useHttps;
+
+  const std::string url = buildUrl(req.useHttps, req.host, req.port, req.path);
+  const uint32_t timeoutMs = static_cast<uint32_t>(req.timeoutSec) * 1000UL;
+
+  HTTPClient http;
+  http.setTimeout(timeoutMs);
+  http.setReuse(false);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+
+  if (req.useHttps) {
+    BearSSL::WiFiClientSecure client;
+    if (!prepareBearSslTrust(client, res.error)) {
+      res.statusCode = -100;
+      return res;
+    }
+    client.setTimeout(timeoutMs);
+    // Shrink RX/TX buffers to protect ESP8266 heap during TLS handshake.
+    client.setBufferSizes(defaults::kBearSslRxBuf, defaults::kBearSslTxBuf);
+    client.setSSLVersion(BR_TLS12, BR_TLS12);
+
+    if (!http.begin(client, url.c_str())) {
+      res.statusCode = -1;
+      res.error = "HTTPS begin() mislukt";
+      return res;
+    }
+    applyCommonHeaders(http, req);
+    res.statusCode = http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(req.payload.data())),
+                               req.payload.size());
+    res.mflnNegotiated = client.getMFLNStatus();
+    if (res.statusCode > 0) {
+      String respBody = http.getString();
+      if (respBody.length() > 512) {
+        respBody = respBody.substring(0, 512);
+      }
+      res.body = respBody.c_str();
+      res.ok = (res.statusCode >= 200 && res.statusCode < 300);
+    } else {
+      char sslErr[96];
+      int errCode = client.getLastSSLError(sslErr, sizeof(sslErr));
+      if (errCode != 0) {
+        res.error = std::string("TLS fout ") + std::to_string(errCode) + ": " + sslErr;
+      } else {
+        res.error = std::string(http.errorToString(res.statusCode).c_str());
+      }
+    }
+    http.end();
+    return res;
+  }
+
+  WiFiClient client;
+  client.setTimeout(timeoutMs);
+  if (!http.begin(client, url.c_str())) {
+    res.statusCode = -1;
+    res.error = "HTTP begin() mislukt";
+    return res;
+  }
+  applyCommonHeaders(http, req);
+  res.statusCode = http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(req.payload.data())),
+                             req.payload.size());
+  if (res.statusCode > 0) {
+    String respBody = http.getString();
+    if (respBody.length() > 512) {
+      respBody = respBody.substring(0, 512);
+    }
+    res.body = respBody.c_str();
+    res.ok = (res.statusCode >= 200 && res.statusCode < 300);
+  } else {
+    res.error = std::string(http.errorToString(res.statusCode).c_str());
+  }
+  http.end();
+  return res;
+}
+
+HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec) {
+  HttpResponse res;
+  res.tlsUsed = useHttps;
+  const uint32_t timeoutMs = static_cast<uint32_t>(timeoutSec) * 1000UL;
+
+  HTTPClient http;
+  http.setTimeout(timeoutMs);
+  http.setReuse(false);
+
+  if (useHttps) {
+    BearSSL::WiFiClientSecure client;
+    if (!prepareBearSslTrust(client, res.error)) {
+      res.statusCode = -100;
+      return res;
+    }
+    client.setTimeout(timeoutMs);
+    client.setBufferSizes(defaults::kBearSslRxBuf, defaults::kBearSslTxBuf);
+    client.setSSLVersion(BR_TLS12, BR_TLS12);
+    if (!http.begin(client, url.c_str())) {
+      res.statusCode = -1;
+      res.error = "HTTPS begin() mislukt";
+      return res;
+    }
+    res.statusCode = http.GET();
+    res.mflnNegotiated = client.getMFLNStatus();
+    if (res.statusCode > 0) {
+      String body = http.getString();
+      if (body.length() > 1024) body = body.substring(0, 1024);
+      res.body = body.c_str();
+      res.ok = (res.statusCode >= 200 && res.statusCode < 300);
+    } else {
+      char sslErr[96];
+      int errCode = client.getLastSSLError(sslErr, sizeof(sslErr));
+      res.error = (errCode != 0)
+                      ? std::string("TLS fout ") + std::to_string(errCode) + ": " + sslErr
+                      : std::string(http.errorToString(res.statusCode).c_str());
+    }
+    http.end();
+    return res;
+  }
+
+  WiFiClient client;
+  client.setTimeout(timeoutMs);
+  if (!http.begin(client, url.c_str())) {
+    res.statusCode = -1;
+    res.error = "HTTP begin() mislukt";
+    return res;
+  }
+  res.statusCode = http.GET();
+  if (res.statusCode > 0) {
+    String body = http.getString();
+    if (body.length() > 1024) body = body.substring(0, 1024);
+    res.body = body.c_str();
+    res.ok = (res.statusCode >= 200 && res.statusCode < 300);
+  } else {
+    res.error = std::string(http.errorToString(res.statusCode).c_str());
+  }
+  http.end();
+  return res;
+}
+
+bool hasPendingOtaVerify() { return false; }
+bool confirmOtaValid() { return true; }
+void rejectOtaAndRollback() {}
+bool supportsHardwareRollback() { return false; }
+std::string getActivePartitionName() { return "esp8266-single-ota"; }
+
+bool performPullOta(const std::string& url, const std::string& expectedSha256Hex,
+                    uint16_t timeoutSec, std::string& outError) {
+  // Enforce HTTPS for remote pull-OTA updates.
+  if (url.rfind("https://", 0) != 0) {
+    outError = "Pull-OTA vereist HTTPS URL";
+    return false;
+  }
+  if (expectedSha256Hex.size() != 64) {
+    outError = "Pull-OTA vereist een geldige SHA-256 checksum (64 hex tekens)";
+    return false;
+  }
+
+  BearSSL::WiFiClientSecure client;
+  if (!prepareBearSslTrust(client, outError)) {
+    return false;
+  }
+  const uint32_t timeoutMs = static_cast<uint32_t>(timeoutSec) * 1000UL;
+  client.setTimeout(timeoutMs);
+  client.setBufferSizes(4096, 512);
+  client.setSSLVersion(BR_TLS12, BR_TLS12);
+
+  HTTPClient http;
+  http.setTimeout(timeoutMs);
+  if (!http.begin(client, url.c_str())) {
+    outError = "OTA HTTP begin() mislukt";
+    return false;
+  }
+
+  int code = http.GET();
+  if (code != HTTP_CODE_OK) {
+    outError = "OTA download HTTP fout " + std::to_string(code);
+    http.end();
+    return false;
+  }
+
+  int contentLen = http.getSize();
+  if (contentLen <= 0) {
+    outError = "OTA server stuurde geen geldige Content-Length";
+    http.end();
+    return false;
+  }
+
+  if (!Update.begin(static_cast<size_t>(contentLen), U_FLASH)) {
+    outError = std::string("Update.begin mislukt: ") + Update.getErrorString().c_str();
+    http.end();
+    return false;
+  }
+
+  WiFiClient* stream = http.getStreamPtr();
+  security::Sha256 hasher;
+  uint8_t buf[512];
+  size_t remaining = static_cast<size_t>(contentLen);
+  uint32_t lastProgress = millis();
+
+  while (http.connected() && remaining > 0) {
+    feedWatchdog();
+    size_t avail = stream->available();
+    if (avail == 0) {
+      if (millis() - lastProgress > timeoutMs) {
+        Update.end(false);
+        http.end();
+        outError = "OTA download time-out";
+        return false;
+      }
+      delay(5);
+      continue;
+    }
+    size_t toRead = avail < sizeof(buf) ? avail : sizeof(buf);
+    if (toRead > remaining) toRead = remaining;
+    int readBytes = stream->readBytes(buf, toRead);
+    if (readBytes <= 0) continue;
+
+    lastProgress = millis();
+    hasher.update(buf, static_cast<size_t>(readBytes));
+    if (Update.write(buf, static_cast<size_t>(readBytes)) != static_cast<size_t>(readBytes)) {
+      Update.end(false);
+      http.end();
+      outError = std::string("Update.write mislukt: ") + Update.getErrorString().c_str();
+      return false;
+    }
+    remaining -= static_cast<size_t>(readBytes);
+  }
+
+  http.end();
+
+  if (remaining != 0) {
+    Update.end(false);
+    outError = "OTA download onvolledig";
+    return false;
+  }
+
+  const std::string actualSha = hasher.finalHex();
+  if (!security::constantTimeEquals(actualSha, security::toLowerAscii(expectedSha256Hex))) {
+    // Discard flash image by aborting before committing the OTA header.
+    Update.end(false);
+    outError = "SHA-256 verificatie mislukt; update afgebroken";
+    return false;
+  }
+
+  if (!Update.end(true)) {
+    outError = std::string("Update.end mislukt: ") + Update.getErrorString().c_str();
+    return false;
+  }
+  return true;
+}
+
+}  // namespace hal
+}  // namespace otn
+
+#endif  // OTN_TARGET_ESP8266

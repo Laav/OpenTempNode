@@ -1,0 +1,59 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#ifndef OTN_DEFAULT_OW_PIN
+#define OTN_DEFAULT_OW_PIN 13
+#endif
+
+namespace otn {
+namespace defaults {
+
+// No domains, server addresses, API paths, or API keys are hardcoded.
+// Everything is configured via the local web interface and stored in LittleFS.
+constexpr const char* kEmpty = "";
+constexpr const char* kDefaultDeviceNamePrefix = "OpenTempNode";
+constexpr const char* kDefaultApPrefix = "OpenTempNode-";
+constexpr const char* kDefaultNtp1 = "pool.ntp.org";
+constexpr const char* kDefaultNtp2 = "time.cloudflare.com";
+constexpr const char* kDefaultApiPath = "/api/ingest";
+constexpr uint16_t kDefaultHttpPort = 80;
+constexpr uint16_t kDefaultHttpsPort = 443;
+constexpr uint32_t kDefaultIntervalSec = 900;     // 15 minutes
+constexpr uint32_t kMinIntervalSec = 30;
+constexpr uint32_t kMaxIntervalSec = 86400;       // 24 hours
+constexpr uint16_t kDefaultTimeoutSec = 15;
+constexpr uint16_t kMinTimeoutSec = 3;
+constexpr uint16_t kMaxTimeoutSec = 60;
+constexpr uint8_t kDefaultOneWirePin = OTN_DEFAULT_OW_PIN;
+
+// Legacy Sensor.Community compatibility pin number sent in X-PIN header for DS18B20.
+constexpr const char* kCompatXPin = "13";
+
+// WiFi recovery & AP portal behavior
+constexpr uint32_t kWifiConnectTimeoutMs = 20000;
+constexpr uint32_t kWifiRetryBaseMs = 10000;
+constexpr uint32_t kWifiRetryMaxMs = 300000;      // 5 minutes
+constexpr uint32_t kApPortalIdleTimeoutMs = 0;    // 0 = keep AP active when unconfigured
+constexpr uint8_t kMaxConsecutiveFailuresBeforeRestart = 24;
+
+// Diagnostics ring buffer capacity
+constexpr size_t kDiagLogCapacity = 20;
+constexpr size_t kDiagLogLineMaxLen = 96;
+
+// LittleFS paths
+constexpr const char* kConfigFilePath = "/config.json";
+constexpr const char* kConfigBackupPath = "/config.bak";
+constexpr const char* kCertStoreIdxPath = "/certs.idx";
+constexpr const char* kCertStoreArPath = "/certs.ar";
+
+// BearSSL buffer defaults on ESP8266 (conserves ~28 KB heap vs 16K/16K defaults)
+constexpr uint16_t kBearSslRxBuf = 2048;
+constexpr uint16_t kBearSslTxBuf = 512;
+
+// Minimum valid Unix timestamp for NTP sync check (2025-01-01T00:00:00Z)
+constexpr uint32_t kMinValidEpoch = 1735689600UL;
+
+}  // namespace defaults
+}  // namespace otn

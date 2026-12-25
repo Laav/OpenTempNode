@@ -1,0 +1,59 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+#include "default_config.h"
+
+namespace otn {
+
+struct DeviceConfig {
+  uint16_t schemaVersion = 1;  // Synced with kConfigSchemaVersion in init/sanitize
+
+  // Device settings
+  std::string deviceName;
+  std::string deviceId;     // Configurable ID (defaults to numeric chip ID)
+  uint8_t oneWirePin = defaults::kDefaultOneWirePin;
+
+  // WiFi settings
+  std::string wifiSsid;
+  std::string wifiPassword;
+
+  // API settings (no hardcoded domains or keys)
+  bool apiEnabled = false;
+  bool apiUseHttps = true;
+  std::string apiHost;
+  std::string apiPath = defaults::kDefaultApiPath;
+  uint16_t apiPort = defaults::kDefaultHttpsPort;
+  std::string apiKey;       // Bearer token (write-only in Web UI)
+  bool apiUseHmac = false;  // Optional HMAC-SHA256 request signing
+  uint32_t intervalSec = defaults::kDefaultIntervalSec;
+  uint16_t timeoutSec = defaults::kDefaultTimeoutSec;
+
+  // Optional admin protection for local web interface
+  std::string adminUser = "admin";
+  std::string adminPassword;  // Empty = open local UI (e.g. initial AP setup)
+
+  // Optional self-hosted firmware manifest URL (HTTPS JSON)
+  std::string otaManifestUrl;
+
+  // NTP servers
+  std::string ntpServer1 = defaults::kDefaultNtp1;
+  std::string ntpServer2 = defaults::kDefaultNtp2;
+};
+
+void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId);
+void sanitizeConfig(DeviceConfig& cfg);
+
+// Full serialization for flash persistence (includes secrets).
+bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool includeSecrets);
+
+// Parse JSON from flash or web UI update.
+// When preserveExistingSecrets is true, empty secret fields keep the existing value.
+bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
+                           bool preserveExistingSecrets, std::string& outError);
+
+// Helper: validates hostname or IPv4 string (no scheme/path/whitespace).
+bool isValidHost(const std::string& host);
+
+}  // namespace otn

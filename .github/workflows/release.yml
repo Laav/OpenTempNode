@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'OTN-*'
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install PlatformIO & esptool
+        run: pip install --upgrade platformio esptool
+      - name: Fetch Let's Encrypt Root CAs (ISRG X1, X2, YR, YE)
+        run: python certs/update_certs.py
+      - name: Run native unit tests
+        run: pio test -e native
+      - name: Build all targets
+        run: |
+          pio run -e esp8266_nodemcu
+          pio run -e esp8266_1m
+          pio run -e esp32dev
+          pio run -e esp32s3
+      - name: Prepare release binaries & checksums
+        run: |
+          mkdir -p dist
+          cp .pio/build/esp8266_nodemcu/firmware.bin dist/opentempnode-esp8266-nodemcu.bin
+          cp .pio/build/esp8266_1m/firmware.bin dist/opentempnode-esp8266-1m.bin
+          esptool.py --chip esp32 merge_bin -o dist/opentempnode-esp32dev-merged.bin \
+            0x1000 .pio/build/esp32dev/bootloader.bin \
+            0x8000 .pio/build/esp32dev/partitions.bin \
+            0x10000 .pio/build/esp32dev/firmware.bin
+          esptool.py --chip esp32s3 merge_bin -o dist/opentempnode-esp32s3-merged.bin \
+            0x0 .pio/build/esp32s3/bootloader.bin \
+            0x8000 .pio/build/esp32s3/partitions.bin \
+            0x10000 .pio/build/esp32s3/firmware.bin
+          cp flasher/manifest.json dist/manifest.json
+          cd dist && sha256sum *.bin > SHA256SUMS.txt
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

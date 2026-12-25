@@ -1,0 +1,44 @@
+#pragma once
+
+#include <cstdint>
+
+#include "config/config_store.h"
+#include "diagnostics/diag_log.h"
+#include "network/network_manager.h"
+#include "sensors/temp_service.h"
+#include "telemetry/telemetry_client.h"
+#include "web/web_server_app.h"
+
+namespace otn {
+
+class AppController {
+ public:
+  AppController();
+  void begin();
+  void loop();
+
+ private:
+  void performMeasurementAndMaybeSend(bool forceSend);
+  void applyRuntimeConfig();
+  void checkEsp32OtaHealth();
+  void resetLoopStats();
+
+  DiagLog diag_;
+  ConfigStore configStore_;
+  NetworkManager network_;
+  TempService tempService_;
+  TelemetryClient telemetry_;
+  WebServerApp web_;
+
+  uint32_t lastIntervalStartMs_ = 0;
+  uint32_t nextSendMs_ = 0;
+  uint32_t lastLoopStartUs_ = 0;
+  uint32_t loopSamples_ = 0;
+  uint32_t minLoopMicros_ = 0xFFFFFFFFUL;
+  uint32_t maxLoopMicros_ = 0;
+  bool initialReadDone_ = false;
+  bool otaPendingVerify_ = false;
+  uint32_t bootMs_ = 0;
+};
+
+}  // namespace otn

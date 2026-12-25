@@ -1,0 +1,178 @@
+#include "network/network_manager.h"
+
+#include <Arduino.h>
+#include <ArduinoJson.h>
+#include <algorithm>
+#include <time.h>
+
+#if defined(OTN_TARGET_ESP8266)
+#include <ESP8266WiFi.h>
+#else
+#include <WiFi.h>
+#endif
+
+#include "default_config.h"
+#include "hal/hal_interfaces.h"
+
+namespace otn {
+
+void NetworkManager::begin(const DeviceConfig& cfg, const std::string& chipId) {
+  chipId_ = chipId;
+  apSsid_ = std::string(defaults::kDefaultApPrefix) + chipId_;
+  applyConfig(cfg);
+}
+
+void NetworkManager::applyConfig(const DeviceConfig& cfg) {
+  ssid_ = cfg.wifiSsid;
+  password_ = cfg.wifiPassword;
+  hostname_ = cfg.deviceName.empty() ? apSsid_ : cfg.deviceName;
+  ntp1_ = cfg.ntpServer1;
+  ntp2_ = cfg.ntpServer2;
+  currentRetryDelayMs_ = defaults::kWifiRetryBaseMs;
+  ntpConfigured_ = false;
+
+  WiFi.persistent(false);
+  WiFi.setAutoReconnect(true);
+
+#if defined(OTN_TARGET_ESP8266)
+  WiFi.hostname(hostname_.c_str());
+#else
+  WiFi.setHostname(hostname_.c_str());
+#endif
+
+  if (ssid_.empty()) {
+    staStarted_ = false;
+    WiFi.disconnect(false);
+    startApPortal();
+  } else {
+    startStaConnect();
+  }
+}
+
+void NetworkManager::startStaConnect() {
+  if (ssid_.empty()) return;
+  WiFi.mode(apActive_ ? WIFI_AP_STA : WIFI_STA);
+  WiFi.begin(ssid_.c_str(), password_.c_str());
+  staStarted_ = true;
+  connectAttemptStartMs_ = millis();
+}
+
+void NetworkManager::startApPortal() {
+  if (apActive_) return;
+  WiFi.mode(ssid_.empty() ? WIFI_AP : WIFI_AP_STA);
+  WiFi.softAP(apSsid_.c_str());
+  delay(50);
+  dns_.setErrorReplyCode(DNSReplyCode::NoError);
+  dns_.start(53, "*", WiFi.softAPIP());
+  apActive_ = true;
+}
+
+void NetworkManager::stopApPortal() {
+  if (!apActive_) return;
+  dns_.stop();
+  WiFi.softAPdisconnect(true);
+  apActive_ = false;
+  if (!ssid_.empty()) {
+    WiFi.mode(WIFI_STA);
+  }
+}
+
+void NetworkManager::syncNtp() {
+  if (ntpConfigured_) return;
+  configTime(0, 0, ntp1_.c_str(), ntp2_.c_str());
+  ntpConfigured_ = true;
+}
+
+void NetworkManager::loop() {
+  hal::feedWatchdog();
+  if (apActive_) {
+    dns_.processNextRequest();
+  }
+
+  const bool connected = isConnected();
+  if (connected) {
+    if (!wasConnected_) {
+      wasConnected_ = true;
+      currentRetryDelayMs_ = defaults::kWifiRetryBaseMs;
+      syncNtp();
+      // Close AP automatically once valid WiFi connection is established.
+      if (apActive_ && !ssid_.empty()) {
+        stopApPortal();
+      }
+    }
+    return;
+  }
+
+  if (wasConnected_) {
+    wasConnected_ = false;
+    nextRetryMs_ = millis() + defaults::kWifiRetryBaseMs;
+  }
+
+  if (ssid_.empty()) {
+    if (!apActive_) startApPortal();
+    return;
+  }
+
+  const uint32_t now = millis();
+  if (staStarted_ && (now - connectAttemptStartMs_ >= defaults::kWifiConnectTimeoutMs)) {
+    staStarted_ = false;
+    if (!apActive_) {
+      startApPortal();
+    }
+    nextRetryMs_ = now + currentRetryDelayMs_;
+    currentRetryDelayMs_ = std::min<uint32_t>(currentRetryDelayMs_ * 2, defaults::kWifiRetryMaxMs);
+  }
+
+  if (!staStarted_ && static_cast<int32_t>(now - nextRetryMs_) >= 0) {
+    startStaConnect();
+  }
+}
+
+bool NetworkManager::isConnected() const {
+  return WiFi.status() == WL_CONNECTED;
+}
+
+bool NetworkManager::isTimeSynced() const {
+  return static_cast<uint32_t>(time(nullptr)) >= defaults::kMinValidEpoch;
+}
+
+std::string NetworkManager::localIp() const {
+  return isConnected() ? std::string(WiFi.localIP().toString().c_str()) : std::string("-");
+}
+
+std::string NetworkManager::apIp() const {
+  return apActive_ ? std::string(WiFi.softAPIP().toString().c_str()) : std::string("-");
+}
+
+int32_t NetworkManager::rssi() const {
+  return isConnected() ? static_cast<int32_t>(WiFi.RSSI()) : 0;
+}
+
+std::string NetworkManager::statusText() const {
+  if (isConnected()) return "Verbonden";
+  if (apActive_ && ssid_.empty()) return "Configuratiemodus (AP actief)";
+  if (apActive_) return "Niet verbonden (AP fallback actief)";
+  return "Verbinden...";
+}
+
+std::string NetworkManager::scanNetworksJson() {
+  JsonDocument doc;
+  JsonArray arr = doc.to<JsonArray>();
+  int n = WiFi.scanNetworks(false, false);
+  for (int i = 0; i < n && i < 20; ++i) {
+    JsonObject o = arr.add<JsonObject>();
+    o["ssid"] = WiFi.SSID(i);
+    o["rssi"] = WiFi.RSSI(i);
+#if defined(OTN_TARGET_ESP8266)
+    o["encrypted"] = (WiFi.encryptionType(i) != ENC_TYPE_NONE);
+#else
+    o["encrypted"] = (WiFi.encryptionType(i) != WIFI_AUTH_OPEN);
+#endif
+  }
+  WiFi.scanDelete();
+  std::string out;
+  serializeJson(doc, out);
+  return out;
+}
+
+}  // namespace otn

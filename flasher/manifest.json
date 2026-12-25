@@ -1,0 +1,26 @@
+{
+  "name": "OpenTempNode Firmware",
+  "version": "OTN-1.0.0",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP8266",
+      "parts": [
+        { "path": "opentempnode-esp8266-nodemcu.bin", "offset": 0 }
+      ]
+    },
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        { "path": "opentempnode-esp32dev-merged.bin", "offset": 0 }
+      ]
+    },
+    {
+      "chipFamily": "ESP32-S3",
+      "serialType": "cdc",
+      "parts": [
+        { "path": "opentempnode-esp32s3-merged.bin", "offset": 0 }
+      ]
+    }
+  ]
+}
