@@ -1,29 +1,37 @@
 # OpenTempNode
 
-> **Status: werk in uitvoering.**  
-> De documentatie wordt verder aangevuld na praktijktests op fysieke hardware.
-
-**OpenTempNode** is een compacte, modulaire C++/PlatformIO-firmware voor **ESP8266** (NodeMCU v2/v3, LOLIN D1 mini, Wemos D1), met Hardware Abstraction Layer (HAL) voorbereiding voor **ESP32** en **ESP32-S3**.
+**OpenTempNode** (huidige stabiele release: **`OTN-1.1.5`**) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**, **DHT22/AM2302** en **BMP280** sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
 
 ## Belangrijkste eigenschappen
 
-- **Eén gedeelde codebase** voor `esp8266_nodemcu` (4 MB, primair), `esp8266_1m`, `esp32dev` en `esp32s3`
+- **Eén gedeelde codebase** voor `esp8266_nodemcu` (4 MB, bestaande borden), `esp8266_1m`, `esp32dev` en `esp32s3`
 - **DS18B20, DHT22/AM2302 & BMP280 ondersteuning:**
   - `DS18B20` via `OneWireNg` + `DSTherm` (12-bit, `X-PIN: 13`, filtering `-127°C` & `85°C`)
   - `DHT22` via `DHTesp` (`X-PIN: 7`, temperatuur + luchtvochtigheid)
-  - `BMP280` via compacte eigen I2C-driver (`X-PIN: 3`, auto-detect `0x76`/`0x77`, temperatuur + luchtdruk)
+  - `BMP280` via compacte zero-dependency I2C-driver (`X-PIN: 3`, auto-detect `0x76`/`0x77`, temperatuur + luchtdruk)
 - **Configureerbare REST-API (HTTP & HTTPS):** géén hardcoded domeinnamen, serveradressen of API-sleutels
-- **Strikte TLS-validatie:** BearSSL (ESP8266) / mbedTLS (ESP32) met Let's Encrypt Generation X & Y (`ISRG Root X1`, `X2`, `YR`, `YE`) én GitHub Pages / Sectigo / DigiCert roots, zonder fallback naar `setInsecure()`
-- **Authenticatie:** `Authorization: Bearer <api_key>` én `X-API-Key: <api_key>`, plus optionele HMAC-SHA256 handtekening (`X-Signature`)
+- **Strikte TLS-validatie:** BearSSL (ESP8266) / mbedTLS (ESP32) met 7 Root CA's: Let's Encrypt Generation X & Y (`ISRG Root X1`, `X2`, `YR`, `YE`), `DigiCert Global Root G2` en Sectigo `USERTrust RSA` + `R46` (met gepinde SHA-256 verificatie), zonder fallback naar `setInsecure()`
+- **Authenticatie:** optionele `API-key` verzonden als `Authorization: Bearer` én `X-API-Key`, plus optionele HMAC-SHA256 handtekening (`X-Signature`)
 - **Sensor.Community v1 JSON-compatibiliteit** (`esp8266id`, `software_version`, `sensordatavalues`) + `X-Sensor`, `X-MAC-ID`, `X-PIN`
 - **Veilige updatecontrole (`Stable` / `Beta`):**
-  - Zoekt standaard iedere **21 dagen** (instelbaar `1–93 dagen`, of uit via vinkje) naar updates via SemVer-vergelijking
+  - Zoekt standaard iedere **21 dagen** (instelbaar `1–93 dagen`, of uit via vinkje) via SemVer-vergelijking
   - **Alleen melden, nooit automatisch installeren**
-  - Eén-klik **Installeer update** direct in de web-GUI (HTTPS + SHA-256 verificatie)
+  - Eén-klik **OK – installeer** direct in de web-GUI (HTTPS + SHA-256 verificatie)
   - Optionele header `X-Update-Available` naar de eigen API (standaard **uit**)
-- **Offline-first webinterface** met 6 tabbladen (inclusief **Hulp** met offline SVG-aansluitschema's voor DS18B20, DHT22 en BMP280), optioneel admin-wachtwoord, secret-masking, WiFi-scan, captive portal en handmatige `.bin` OTA-upload
+- **Offline-first webinterface** met 6 tabbladen (inclusief **Hulp** met offline SVG-aansluitschema's voor DS18B20, DHT22 en BMP280, en **Over OpenTempNode**), optioneel admin-wachtwoord, secret-masking, WiFi-scan, captive portal en handmatige `.bin` OTA-upload
 - **Online browser-flasher:** **[https://laav.github.io/OpenTempNode/](https://laav.github.io/OpenTempNode/)** (GitHub Pages + ESP Web Tools, getest op Microsoft Edge)
 - **Automatische builds, releases & unit tests** via GitHub Actions
+
+## Aanbevolen hardware (2026/2027)
+
+Voor **nieuwe sensoren** raden we aan om niet meer voor ESP8266 te kiezen (aangemerkt als *NRND – Not Recommended for New Designs* door Espressif; geen hardware OTA-rollback of flash-encryptie), maar voor de **ESP32-S3**-reeks:
+
+| Bord | Rol | Richtprijs (NL/EU) | Pluspunten voor OpenTempNode |
+| :--- | :--- | :--- | :--- |
+| **ESP32-S3-DevKitC-1** *(N8R2 / N16R8, USB-C)* | **Voorkeur / aankooptip** | €9 – €12 | Zeer goed verkrijgbaar, langdurige ondersteuning, native USB-C, hardware OTA-rollback (`ota_0`/`ota_1`), mbedTLS, flash-encryptie/Secure Boot, ruim geheugen. Werkt direct met target `esp32s3`. |
+| **LOLIN / Wemos S3 Mini** *(USB-C, 4 MB / 2 MB PSRAM)* | **Compact alternatief** | €6,50 – €8,50 | Klein D1-mini-formaat voor krappe behuizingen met dezelfde ESP32-S3-voordelen. Controleer wel even de gekozen GPIO-pinnen in **API & Auth**. |
+| **ESP32-WROOM-32 DevKit** *(USB-C)* | **Budget alternatief** | €4 – €8 | Actief geproduceerd, dual-slot OTA-rollback, direct via target `esp32dev`. |
+| **ESP8266 NodeMCU v2/v3 / D1 mini** *(4 MB)* | **Alleen bestaand** | €2 – €5 | Blijft volledig ondersteund voor bestaande sensoren (`esp8266_nodemcu`), maar liever niet meer nieuw aanschaffen. |
 
 ## Snel overzicht van de webinterface
 
