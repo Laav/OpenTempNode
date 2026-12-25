@@ -53,6 +53,7 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
   <button data-t="api">API &amp; Auth</button>
   <button data-t="sys">Systeem</button>
   <button data-t="maint">Onderhoud</button>
+  <button data-t="help">Hulp</button>
 </nav>
 <main>
   <div id="msg" class="msg hide"></div>
@@ -113,8 +114,15 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
     <div class="card">
       <h3>Apparaat, Sensor &amp; API-instellingen</h3>
       <div class="row">
-        <div><label class="f" for="device_name">Apparaatnaam</label><input id="device_name" maxlength="64"></div>
-        <div><label class="f" for="device_id">Unieke Identifier (device_id)</label><input id="device_id" maxlength="48"></div>
+        <div>
+          <label class="f" for="device_name">Apparaatnaam</label>
+          <input id="device_name" maxlength="64">
+        </div>
+        <div>
+          <label class="f" for="device_id">Unieke Identifier (device_id)</label>
+          <input id="device_id" maxlength="48">
+          <div class="hint">Wordt automatisch ingevuld op basis van het chip-id; alleen aanpassen als je een bestaand ID wilt overnemen.</div>
+        </div>
       </div>
       <div class="row">
         <div><label class="f" for="sensor_type">Sensortype</label>
@@ -150,9 +158,10 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
       </div>
       <div class="row">
         <div><label class="f" for="timeout_sec">HTTP time-out (sec)</label><input id="timeout_sec" type="number" min="3" max="60"></div>
-        <div><label class="f" for="api_key">API-key / Device-token</label><input id="api_key" type="password" maxlength="128" placeholder="Leeg laten om huidige te behouden"></div>
+        <div><label class="f" for="api_key">API-key (optioneel)</label><input id="api_key" type="password" maxlength="128" placeholder="Leeg laten om huidige te behouden"></div>
       </div>
       <div class="hint" id="apiKeyHint"></div>
+      <div class="hint">Alleen invullen als jouw server een token vereist.</div>
       <label class="chk"><input type="checkbox" id="api_hmac"> Verzend extra HMAC-SHA256 handtekening (X-Signature)</label>
       <button class="btn" onclick="saveApi()">Instellingen opslaan</button>
       <button class="btn bad" onclick="if(confirm('API-key wissen?'))saveCfg({clear_api_key:true})">API-key wissen</button>
@@ -232,6 +241,90 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
       <h3>Apparaatbeheer</h3>
       <button class="btn sec" onclick="if(confirm('Apparaat herstarten?'))doPost('/api/reboot','Herstarten gestart')">Herstart apparaat</button>
       <button class="btn bad" onclick="if(confirm('Alle instellingen wissen en terug naar fabrieksinstellingen?'))doPost('/api/factory-reset','Fabrieksinstellingen hersteld')">Fabrieksinstellingen herstellen</button>
+    </div>
+  </section>
+
+  <section id="tab-help" class="hide">
+    <div class="card">
+      <h3>Sensoren herkennen &amp; aansluiten</h3>
+      <p class="hint" style="font-size:.88rem">Standaardpinnen voor ESP8266 (NodeMCU / D1 mini). Gebruik je een andere pin? Pas die dan aan onder <strong>API &amp; Auth</strong>.</p>
+    </div>
+
+    <div class="card">
+      <h3>1. DS18B20 (temperatuur, 1-Wire)</h3>
+      <div class="row" style="align-items:center">
+        <svg viewBox="0 0 260 110" width="100%" style="max-width:260px" aria-label="DS18B20 aansluitschema">
+          <rect x="12" y="18" width="76" height="58" rx="6" fill="#2b3440"/>
+          <text x="50" y="45" fill="#fff" font-size="11" text-anchor="middle" font-family="sans-serif">DS18B20</text>
+          <text x="50" y="60" fill="#9fb0c3" font-size="9" text-anchor="middle" font-family="sans-serif">TO-92 / kabel</text>
+          <line x1="88" y1="28" x2="185" y2="28" stroke="#dc3545" stroke-width="2.5"/>
+          <line x1="88" y1="47" x2="185" y2="47" stroke="#d97706" stroke-width="2.5"/>
+          <line x1="88" y1="66" x2="185" y2="66" stroke="#475569" stroke-width="2.5"/>
+          <line x1="138" y1="28" x2="138" y2="33" stroke="#0f62fe" stroke-width="2"/>
+          <rect x="131" y="33" width="14" height="9" rx="2" fill="#e2e8f0" stroke="#0f62fe" stroke-width="1.5"/>
+          <line x1="138" y1="42" x2="138" y2="47" stroke="#0f62fe" stroke-width="2"/>
+          <text x="150" y="40" fill="#0f62fe" font-size="8.5" font-family="sans-serif">4.7k&Omega;</text>
+          <rect x="185" y="16" width="65" height="62" rx="6" fill="#eef2f6" stroke="#94a3b8"/>
+          <text x="192" y="32" fill="#dc3545" font-size="10" font-weight="bold" font-family="sans-serif">3V3</text>
+          <text x="192" y="51" fill="#b45309" font-size="10" font-weight="bold" font-family="sans-serif">D7 (G13)</text>
+          <text x="192" y="70" fill="#334155" font-size="10" font-weight="bold" font-family="sans-serif">GND</text>
+          <text x="130" y="98" fill="#5f6b7a" font-size="9" text-anchor="middle" font-family="sans-serif">Rood = 3V3 &bull; Geel/Wit = Data &bull; Zwart = GND</text>
+        </svg>
+        <div>
+          <p style="margin:0 0 6px;font-size:.92rem"><strong>Herkenning:</strong> kleine zwarte halfronde transistor (3 pootjes) óf waterdichte stalen probe aan een 3-aderige kabel.</p>
+          <p class="hint" style="font-size:.86rem">Meestal aangesloten op <strong><code>D7</code> (<code>GPIO13</code>)</strong>. Plaats een 4,7 k&Omega; weerstand tussen <code>3V3</code> en <code>DATA</code> als die nog niet op het bordje zit.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>2. DHT22 / AM2302 (temperatuur + luchtvochtigheid)</h3>
+      <div class="row" style="align-items:center">
+        <svg viewBox="0 0 260 110" width="100%" style="max-width:260px" aria-label="DHT22 aansluitschema">
+          <rect x="12" y="14" width="76" height="66" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+          <line x1="24" y1="26" x2="76" y2="26" stroke="#cbd5e1" stroke-width="3"/>
+          <line x1="24" y1="35" x2="76" y2="35" stroke="#cbd5e1" stroke-width="3"/>
+          <line x1="24" y1="44" x2="76" y2="44" stroke="#cbd5e1" stroke-width="3"/>
+          <text x="50" y="65" fill="#334155" font-size="11" font-weight="bold" text-anchor="middle" font-family="sans-serif">DHT22</text>
+          <line x1="88" y1="28" x2="185" y2="28" stroke="#dc3545" stroke-width="2.5"/>
+          <line x1="88" y1="47" x2="185" y2="47" stroke="#d97706" stroke-width="2.5"/>
+          <line x1="88" y1="66" x2="185" y2="66" stroke="#475569" stroke-width="2.5"/>
+          <rect x="185" y="16" width="65" height="62" rx="6" fill="#eef2f6" stroke="#94a3b8"/>
+          <text x="192" y="32" fill="#dc3545" font-size="10" font-weight="bold" font-family="sans-serif">3V3</text>
+          <text x="192" y="51" fill="#b45309" font-size="10" font-weight="bold" font-family="sans-serif">D7 (G13)</text>
+          <text x="192" y="70" fill="#334155" font-size="10" font-weight="bold" font-family="sans-serif">GND</text>
+          <text x="130" y="98" fill="#5f6b7a" font-size="9" text-anchor="middle" font-family="sans-serif">Pin 1: VCC &bull; Pin 2: DATA &bull; Pin 4: GND (pin 3 leeg)</text>
+        </svg>
+        <div>
+          <p style="margin:0 0 6px;font-size:.92rem"><strong>Herkenning:</strong> witte geribbelde kunststof behuizing met 4 pootjes (of 3 pinnen op een klein printje: <code>+</code>, <code>out</code>, <code>-</code>).</p>
+          <p class="hint" style="font-size:.86rem">Meestal aangesloten op <strong><code>D7</code> (<code>GPIO13</code>)</strong>. Kies in <em>API &amp; Auth</em> sensortype <code>DHT22</code>.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>3. BMP280 (temperatuur + luchtdruk, I2C)</h3>
+      <div class="row" style="align-items:center">
+        <svg viewBox="0 0 260 120" width="100%" style="max-width:260px" aria-label="BMP280 aansluitschema">
+          <rect x="12" y="14" width="76" height="76" rx="6" fill="#4c1d95"/>
+          <rect x="38" y="32" width="18" height="18" rx="2" fill="#cbd5e1"/>
+          <text x="50" y="74" fill="#fff" font-size="11" font-weight="bold" text-anchor="middle" font-family="sans-serif">BMP280</text>
+          <line x1="88" y1="24" x2="185" y2="24" stroke="#dc3545" stroke-width="2.5"/>
+          <line x1="88" y1="42" x2="185" y2="42" stroke="#475569" stroke-width="2.5"/>
+          <line x1="88" y1="60" x2="185" y2="60" stroke="#0f62fe" stroke-width="2.5"/>
+          <line x1="88" y1="78" x2="185" y2="78" stroke="#198754" stroke-width="2.5"/>
+          <rect x="185" y="12" width="65" height="78" rx="6" fill="#eef2f6" stroke="#94a3b8"/>
+          <text x="192" y="28" fill="#dc3545" font-size="10" font-weight="bold" font-family="sans-serif">3V3</text>
+          <text x="192" y="46" fill="#334155" font-size="10" font-weight="bold" font-family="sans-serif">GND</text>
+          <text x="192" y="64" fill="#0f62fe" font-size="10" font-weight="bold" font-family="sans-serif">D2 (SDA)</text>
+          <text x="192" y="82" fill="#198754" font-size="10" font-weight="bold" font-family="sans-serif">D1 (SCL)</text>
+          <text x="130" y="108" fill="#5f6b7a" font-size="9" text-anchor="middle" font-family="sans-serif">VCC &bull; GND &bull; SDA (GPIO4) &bull; SCL (GPIO5)</text>
+        </svg>
+        <div>
+          <p style="margin:0 0 6px;font-size:.92rem"><strong>Herkenning:</strong> klein paars of blauw printplaatje met een minuscuul zilveren metalen chipje (met gaatje) en 4 of 6 pinnen.</p>
+          <p class="hint" style="font-size:.86rem">Gebruikt I2C: <strong><code>D2</code> (<code>GPIO4</code>) = SDA</strong> en <strong><code>D1</code> (<code>GPIO5</code>) = SCL</strong>. Adres <code>0x76</code> of <code>0x77</code> wordt automatisch gevonden. Kies in <em>API &amp; Auth</em> sensortype <code>BMP280</code>.</p>
+        </div>
+      </div>
     </div>
   </section>
 </main>

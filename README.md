@@ -21,8 +21,8 @@
   - **Alleen melden, nooit automatisch installeren**
   - Eén-klik **Installeer update** direct in de web-GUI (HTTPS + SHA-256 verificatie)
   - Optionele header `X-Update-Available` naar de eigen API (standaard **uit**)
-- **Offline-first webinterface** met 5 tabbladen, optioneel admin-wachtwoord, secret-masking, WiFi-scan, captive portal en handmatige `.bin` OTA-upload
-- **Online browser-flasher:** **[https://laav.github.io/OpenTempNode/](https://laav.github.io/OpenTempNode/)** (GitHub Pages + ESP Web Tools, werkt o.a. in Microsoft Edge)
+- **Offline-first webinterface** met 6 tabbladen (inclusief **Hulp** met offline SVG-aansluitschema's voor DS18B20, DHT22 en BMP280), optioneel admin-wachtwoord, secret-masking, WiFi-scan, captive portal en handmatige `.bin` OTA-upload
+- **Online browser-flasher:** **[https://laav.github.io/OpenTempNode/](https://laav.github.io/OpenTempNode/)** (GitHub Pages + ESP Web Tools, getest op Microsoft Edge)
 - **Automatische builds, releases & unit tests** via GitHub Actions
 
 ## Snel overzicht van de webinterface

@@ -9,25 +9,37 @@
     :root { --bg:#f4f6f8; --card:#fff; --fg:#1c2530; --mut:#5f6b7a; --pri:#0f62fe; --bdr:#dde2e7; }
     @media(prefers-color-scheme:dark){ :root { --bg:#0f1419; --card:#182028; --fg:#e8edf2; --mut:#9aa7b5; --bdr:#2c3845; } }
     * { box-sizing: border-box; }
-    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--fg); line-height:1.5; }
-    main { max-width:720px; margin:36px auto; padding:0 16px; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--fg); line-height:1.55; }
+    main { max-width:740px; margin:36px auto 16px; padding:0 16px; }
     .card { background:var(--card); border:1px solid var(--bdr); border-radius:12px; padding:24px; margin-bottom:16px; }
-    h1 { margin:0 0 6px; font-size:1.5rem; }
+    h1 { margin:0 0 8px; font-size:1.5rem; }
+    h2 { margin:0 0 12px; font-size:1.2rem; }
     .mut { color:var(--mut); margin-top:0; }
+    .note { background:rgba(15,98,254,.07); border-left:4px solid var(--pri); padding:10px 14px; border-radius:6px; margin-top:14px; font-size:.92rem; }
     button[slot="activate"] { background:var(--pri); color:#fff; border:0; border-radius:8px; padding:12px 20px; font-size:1rem; font-weight:600; cursor:pointer; }
-    ol { padding-left:20px; }
-    code { background:rgba(127,127,127,.15); padding:2px 5px; border-radius:4px; }
+    ol { padding-left:20px; margin:0; }
+    li { margin-bottom:8px; }
+    code { background:rgba(127,127,127,.15); padding:2px 5px; border-radius:4px; font-size:.92em; }
+    footer { max-width:740px; margin:0 auto 36px; padding:8px 16px; text-align:center; color:var(--mut); font-size:.88rem; }
+    footer a { color:var(--pri); text-decoration:none; }
+    footer a:hover { text-decoration:underline; }
   </style>
 </head>
 <body>
   <main>
     <div class="card">
       <h1>OpenTempNode Firmware Flasher</h1>
-      <p class="mut">Browsergebaseerde installatie via Web Serial (aanbevolen: Microsoft Edge, Chrome of Opera).</p>
+      <p class="mut">
+        Met deze pagina zet je de nieuwste firmware rechtstreeks via USB op jouw sensorbordje —
+        zonder extra software te installeren. Je hoeft <strong>zelf geen bestand te downloaden</strong>:
+        zodra je het bordje aansluit, herkent de website automatisch welk type chip je hebt
+        (<code>ESP8266</code>, <code>ESP32</code> of <code>ESP32-S3</code>) en kiest zij vanzelf de juiste firmware.
+      </p>
+      <p class="mut" style="font-size:.9rem"><strong>Getest op Microsoft Edge.</strong></p>
       <esp-web-install-button manifest="manifest.json">
         <button slot="activate">Verbind sensor &amp; installeer firmware</button>
         <span slot="unsupported">
-          Deze browser ondersteunt geen Web Serial. Gebruik Microsoft Edge, Chrome of Opera op Windows, macOS, Linux of Android.
+          Deze browser ondersteunt het rechtstreeks verbinden via USB niet. Open deze pagina in <strong>Microsoft Edge</strong> op Windows, macOS of Linux.
         </span>
         <span slot="not-allowed">
           Deze pagina moet via <code>https://</code> (of <code>http://localhost</code>) geopend worden.
@@ -36,19 +48,24 @@
     </div>
 
     <div class="card">
-      <h2>Werkwijze</h2>
+      <h2>Werkwijze (stappenplan)</h2>
       <ol>
-        <li>Sluit de ESP8266 (NodeMCU/D1 mini), ESP32 of ESP32-S3 met een <strong>datakabel</strong> aan via USB.</li>
-        <li>Klik op <em>Verbind sensor &amp; installeer firmware</em> en kies in Microsoft Edge de juiste COM-/seriële poort.</li>
-        <li>Na het flashen verschijnt een tijdelijk WiFi-netwerk <code>OpenTempNode-&lt;chip-id&gt;</code>.</li>
-        <li>Verbind daarmee, open <code>http://192.168.4.1/</code> en stel WiFi, serveradres (bijv. <code>domein.nl</code>), API-pad, <code>device_id</code> en <code>API-key</code> in.</li>
+        <li>Sluit het bordje (ESP8266 zoals NodeMCU/D1 mini, ESP32 of ESP32-S3) met een <strong>USB-datakabel</strong> aan op de computer.</li>
+        <li>Klik op <em>Verbind sensor &amp; installeer firmware</em> en kies in Microsoft Edge de juiste COM-/seriële poort. De site downloadt en installeert automatisch de juiste firmware (ca. 30&ndash;60 seconden).</li>
+        <li>Na het flashen start het bordje opnieuw op en verschijnt er een tijdelijk WiFi-netwerk <code>OpenTempNode-&lt;chip-id&gt;</code>.</li>
+        <li>Verbind met dat tijdelijke netwerk en open <code>http://192.168.4.1/</code>. Kies onder <strong>Netwerk</strong> jouw lokale WiFi-netwerk, vul het wachtwoord in en sla op. Het tijdelijke netwerk verdwijnt zodra de verbinding lukt. Zoek het nieuwe IP-adres van het bordje op met een <strong>IP-scanner</strong> (of in het overzicht van je router).</li>
+        <li>Open dat nieuwe IP-adres in Microsoft Edge en ga naar <strong>API &amp; Auth</strong>. Vul het serveradres (bijv. <code>domein.nl</code>), het API-pad en <em>eventueel</em> een optionele <code>API-key</code> in (alleen nodig als jouw server daarom vraagt). Het <code>device_id</code> wordt automatisch opgehaald uit het bordje en hoef je normaal gesproken niet te wijzigen.</li>
       </ol>
-      <p class="mut">
-        <strong>Let op:</strong> Bij een eerste overstap vanaf Sensor.Community worden oude instellingen niet automatisch gemigreerd.
-        Noteer vóór het flashen je huidige <code>esp8266id</code> als je die exact wilt behouden.
-        Met dank aan <a href="https://sensor.community/" target="_blank" rel="noopener">Sensor.Community</a> en <a href="https://esphome.github.io/esp-web-tools/" target="_blank" rel="noopener">ESP Web Tools</a>.
-      </p>
+      <div class="note">
+        <strong>Goed om te weten:</strong> Op het tabblad <strong>Hulp</strong> in de webinterface van het bordje vind je korte uitleg en tekeningen om een <code>DS18B20</code>, <code>DHT22</code> of <code>BMP280</code> te herkennen en op de juiste pinnen aan te sluiten.
+        Bij een eerste overstap vanaf Sensor.Community worden oude instellingen niet automatisch overgenomen; het chip-id op een ESP8266 blijft wel automatisch gelijk.
+      </div>
     </div>
   </main>
+
+  <footer>
+    Met dank aan <a href="https://sensor.community/" target="_blank" rel="noopener">Sensor.Community</a> en <a href="https://esphome.github.io/esp-web-tools/" target="_blank" rel="noopener">ESP Web Tools</a> &middot;
+    <a href="https://github.com/Laav/OpenTempNode" target="_blank" rel="noopener">Broncode op GitHub</a>
+  </footer>
 </body>
 </html>

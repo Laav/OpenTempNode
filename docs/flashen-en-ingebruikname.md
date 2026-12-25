@@ -23,6 +23,8 @@ Open direct de online flasher (gehost via GitHub Pages):
 
 **[https://laav.github.io/OpenTempNode/](https://laav.github.io/OpenTempNode/)**
 
+Je hoeft zelf niets te downloaden: de website herkent het type bordje automatisch en kiest vanzelf de juiste firmware. *Getest op Microsoft Edge.*
+
 ![ESP Web Tools Flasher](screenshots/06-flasher.png)
 
 1. Sluit het ESP-bordje met de USB-datakabel aan op de computer.
@@ -48,23 +50,23 @@ Open direct de online flasher (gehost via GitHub Pages):
 
 ---
 
-## Stap 2 – Verbinden met het tijdelijke WiFi-netwerk (eerste keer)
+## Stap 2 – Verbinden met het tijdelijke WiFi-netwerk & lokaal netwerk instellen
 
-Na een schone installatie heeft de sensor nog geen WiFi-gegevens en start hij een eigen toegangspunt (captive portal):
+1. Open de WiFi-instellingen op je laptop, tablet of telefoon en verbind met **`OpenTempNode-<chip-id>`**.
+2. Open **Microsoft Edge** en ga naar `http://192.168.4.1/` (nog zonder wachtwoord).
+3. Kies onder **Netwerk** jouw lokale WiFi-netwerk, vul het wachtwoord in en klik op **WiFi opslaan**.
+   - Zodra het bordje verbonden is met jouw WiFi-netwerk verdwijnt het tijdelijke netwerk automatisch.
+   - Zoek het nieuwe IP-adres op met een **IP-scanner** (of in het overzicht van je router).
 
-1. Open de WiFi-instellingen op je laptop, tablet of telefoon.
-2. Verbind met het open netwerk **`OpenTempNode-<chip-id>`** (bijv. `OpenTempNode-12345678`).
-3. Open **Microsoft Edge** (of een andere browser) en ga naar:
-   ```text
-   http://192.168.4.1/
-   ```
-   *(Op een vers geflashte sensor is er nog **geen wachtwoord** ingesteld, zodat je direct kunt inloggen.)*
+## Stap 3 – API instellen & sensoren herkennen
 
----
+Open het nieuwe IP-adres in Microsoft Edge:
+- Ga naar **API & Auth** en vul het serveradres (bijv. `domein.nl`), het API-pad en *eventueel* een optionele `API-key` in. Het `device_id` wordt automatisch uit het bordje opgehaald.
+- Twijfel je welke sensor of pin je hebt? Bekijk het tabblad **Hulp** met duidelijke tekeningen voor `DS18B20`, `DHT22` en `BMP280`.
 
-## Stap 3 – Instellen en inloggen op de webinterface
+![Tabblad Hulp](screenshots/07-hulp.png)
 
-De webinterface bestaat uit **5 overzichtelijke tabbladen**.
+De webinterface bestaat uit **6 overzichtelijke tabbladen**.
 
 ### 1. Status
 Hier zie je direct de actuele DS18B20-temperatuur, min/max, aantal geldige metingen, foutstatus, WiFi-signaalsterkte (RSSI) en het resultaat van de laatste API-verzending.
