@@ -204,7 +204,7 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
       <label class="f" for="ota_manifest_url">OTA manifest basis-URL (https://...)</label>
       <input id="ota_manifest_url" maxlength="192" placeholder="bijv. https://domein.nl/ota">
       <div class="hint">Bij een basis-URL wordt automatisch <code>/stable.json</code> of <code>/beta.json</code> gebruikt.</div>
-      <label class="chk"><input type="checkbox" id="ota_report_header"> Stuur header <code>X-Update-Available</code> mee naar API (standaard uit)</label>
+      <label class="chk"><input type="checkbox" id="ota_report_header"> <span>Stuur header <code>X-Update-Available</code> mee naar API (standaard uit)</span></label>
       <button class="btn" onclick="saveOta()">Update-instellingen opslaan</button>
       <button class="btn sec" onclick="checkUpdate()">Nu controleren</button>
       <button class="btn ok hide" id="btnInstallOta" onclick="installOta()">Installeer update</button>
