@@ -15,9 +15,9 @@ import urllib.request
 
 ROOT_URLS = [
     ("ISRG Root X1 (RSA 4096)", "https://letsencrypt.org/certs/isrgrootx1.pem"),
-    ("ISRG Root X2 (ECDSA P-384)", "https://letsencrypt.org/certs/isrgrootx2.pem"),
-    ("ISRG Root YR (RSA 4096, Gen Y)", "https://letsencrypt.org/certs/isrgrootyr.pem"),
-    ("ISRG Root YE (ECDSA P-384, Gen Y)", "https://letsencrypt.org/certs/isrgrootye.pem"),
+    ("ISRG Root X2 (ECDSA P-384)", "https://letsencrypt.org/certs/isrg-root-x2.pem"),
+    ("ISRG Root YR (RSA 4096, Gen Y)", "https://letsencrypt.org/certs/gen-y/root-yr.pem"),
+    ("ISRG Root YE (ECDSA P-384, Gen Y)", "https://letsencrypt.org/certs/gen-y/root-ye.pem"),
 ]
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
