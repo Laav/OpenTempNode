@@ -35,7 +35,8 @@ class DiagLog {
   LogEntry entries_[defaults::kDiagLogCapacity] = {};
   size_t head_ = 0;
   size_t count_ = 0;
-  int lastErrorIdx_ = -1;
+  bool hasLastError_ = false;
+  LogEntry lastErrorEntry_ = {};
 };
 
 }  // namespace otn

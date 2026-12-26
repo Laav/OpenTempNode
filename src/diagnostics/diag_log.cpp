@@ -23,7 +23,8 @@ void DiagLog::add(LogLevel level, const char* msg) {
   }
 
   if (level == LogLevel::Error) {
-    lastErrorIdx_ = static_cast<int>(head_);
+    lastErrorEntry_ = e;
+    hasLastError_ = true;
   }
 
   head_ = (head_ + 1) % defaults::kDiagLogCapacity;
@@ -48,8 +49,7 @@ bool DiagLog::get(size_t index, LogEntry& out) const {
 }
 
 const LogEntry* DiagLog::lastError() const {
-  if (lastErrorIdx_ < 0) return nullptr;
-  return &entries_[lastErrorIdx_];
+  return hasLastError_ ? &lastErrorEntry_ : nullptr;
 }
 
 }  // namespace otn
