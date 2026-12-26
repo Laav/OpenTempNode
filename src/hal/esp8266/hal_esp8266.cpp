@@ -212,6 +212,11 @@ void storeMflnCache(const std::string& host, uint16_t port, bool mfln) {
   g_mflnNextSlot = (g_mflnNextSlot + 1) % kMflnCacheSize;
 }
 
+// ESP8266 eboot bootloader stores its pending OTA command in RTC user memory
+// offsets 0..31 (0x60001200, 128 bytes). Store our 40-byte crash breadcrumb at
+// offset 64 (offsets 64..73, bytes 256..295 of 512) so restartDevice() never
+// overwrites a pending OTA update command written by Update.end(true).
+constexpr uint32_t kBreadcrumbRtcOffset = 64UL;
 constexpr uint32_t kBreadcrumbMagic = 0x4F544E31UL;  // "OTN1"
 
 struct RtcBreadcrumbData {
@@ -230,7 +235,7 @@ void loadPrevBreadcrumbOnce() {
   if (g_prevBreadcrumbLoaded) return;
   g_prevBreadcrumbLoaded = true;
   RtcBreadcrumbData raw = {};
-  if (ESP.rtcUserMemoryRead(0, reinterpret_cast<uint32_t*>(&raw), sizeof(raw)) &&
+  if (ESP.rtcUserMemoryRead(kBreadcrumbRtcOffset, reinterpret_cast<uint32_t*>(&raw), sizeof(raw)) &&
       raw.magic == kBreadcrumbMagic) {
     g_prevBreadcrumb.valid = true;
     g_prevBreadcrumb.bootCount = raw.bootCount;
@@ -370,7 +375,8 @@ void setCrashBreadcrumb(const char* stage) {
   } else {
     g_rtcCur.stage[0] = '\0';
   }
-  ESP.rtcUserMemoryWrite(0, reinterpret_cast<uint32_t*>(&g_rtcCur), sizeof(g_rtcCur));
+  ESP.rtcUserMemoryWrite(kBreadcrumbRtcOffset, reinterpret_cast<uint32_t*>(&g_rtcCur),
+                         sizeof(g_rtcCur));
 }
 
 CrashBreadcrumb getPreviousCrashBreadcrumb() {
