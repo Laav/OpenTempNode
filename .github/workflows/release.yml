@@ -36,7 +36,21 @@ jobs:
             echo "::error::Tag (${GITHUB_REF_NAME}) does not match platformio.ini fw_version (${INI_VER})."
             exit 1
           fi
-          echo "Verified tag == fw_version: ${INI_VER}"
+          # Permanent policy: EVERY beta/alpha/rc release MUST enable OTN_DEBUG_LOG=1;
+          # stable releases must keep it off.
+          HAS_DEBUG=$(grep -Eq '^[[:space:]]*-D[[:space:]]+OTN_DEBUG_LOG=1' platformio.ini && echo true || echo false)
+          if echo "${GITHUB_REF_NAME}" | grep -Eq -- '-(alpha|beta|rc)'; then
+            if [[ "${HAS_DEBUG}" != "true" ]]; then
+              echo "::error::Prerelease (${GITHUB_REF_NAME}) MUST enable -D OTN_DEBUG_LOG=1 in platformio.ini for extended debug logging."
+              exit 1
+            fi
+          else
+            if [[ "${HAS_DEBUG}" == "true" ]]; then
+              echo "::error::Stable release (${GITHUB_REF_NAME}) must NOT enable -D OTN_DEBUG_LOG=1 in platformio.ini."
+              exit 1
+            fi
+          fi
+          echo "Verified tag == fw_version: ${INI_VER} (OTN_DEBUG_LOG=${HAS_DEBUG})"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
