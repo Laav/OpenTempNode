@@ -60,6 +60,15 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
 bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
                            bool preserveExistingSecrets, std::string& outError);
 
+enum class PinProfile : uint8_t {
+  Esp8266 = 0,
+  Esp32 = 1,
+  Esp32S3 = 2,
+};
+
+PinProfile currentPinProfile();
+bool isValidGpioPin(uint8_t pin, PinProfile profile = currentPinProfile());
+
 // Helper: validates hostname or IPv4 string (no scheme/path/whitespace).
 bool isValidHost(const std::string& host);
 

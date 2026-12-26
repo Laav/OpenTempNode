@@ -53,6 +53,36 @@ void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg.ntpServer2 = defaults::kDefaultNtp2;
 }
 
+PinProfile currentPinProfile() {
+#if defined(OTN_TARGET_ESP32S3)
+  return PinProfile::Esp32S3;
+#elif defined(OTN_TARGET_ESP32)
+  return PinProfile::Esp32;
+#else
+  return PinProfile::Esp8266;
+#endif
+}
+
+bool isValidGpioPin(uint8_t pin, PinProfile profile) {
+  switch (profile) {
+    case PinProfile::Esp8266:
+      // Reject SPI flash (6-11), UART0 TX/RX (1, 3), and GPIO16 (no open-drain/I2C).
+      return pin == 0 || pin == 2 || pin == 4 || pin == 5 ||
+             pin == 12 || pin == 13 || pin == 14 || pin == 15;
+    case PinProfile::Esp32:
+      // Reject SPI flash (6-11), UART0 (1, 3), and input-only GPIOs (34-39).
+      return pin == 4 || pin == 5 || (pin >= 12 && pin <= 19) ||
+             pin == 21 || pin == 22 || pin == 23 ||
+             pin == 25 || pin == 26 || pin == 27 ||
+             pin == 32 || pin == 33;
+    case PinProfile::Esp32S3:
+      // Reject native USB D-/D+ (19, 20), flash/octal PSRAM (26-37), and UART0 (43, 44).
+      return (pin >= 1 && pin <= 18) || pin == 21 ||
+             (pin >= 38 && pin <= 42) || (pin >= 45 && pin <= 48);
+  }
+  return false;
+}
+
 bool isValidHost(const std::string& host) {
   if (host.empty() || host.size() > 128) return false;
   for (char c : host) {
@@ -86,6 +116,14 @@ void sanitizeConfig(DeviceConfig& cfg) {
   } else if (cfg.otaCheckDays > defaults::kMaxOtaCheckDays) {
     cfg.otaCheckDays = defaults::kMaxOtaCheckDays;
   }
+  if (!isValidGpioPin(cfg.oneWirePin)) cfg.oneWirePin = defaults::kDefaultOneWirePin;
+  if (!isValidGpioPin(cfg.i2cSdaPin)) cfg.i2cSdaPin = defaults::kDefaultSdaPin;
+  if (!isValidGpioPin(cfg.i2cSclPin)) cfg.i2cSclPin = defaults::kDefaultSclPin;
+  if (cfg.i2cSdaPin == cfg.i2cSclPin) {
+    cfg.i2cSdaPin = defaults::kDefaultSdaPin;
+    cfg.i2cSclPin = defaults::kDefaultSclPin;
+  }
+
   cfg.wifiSsid = clampLen(cfg.wifiSsid, 32);
   cfg.wifiPassword = clampLen(cfg.wifiPassword, 64);
   cfg.apiHost = clampLen(trimCopy(cfg.apiHost), 128);
@@ -201,9 +239,35 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if (doc["device_name"].is<const char*>()) cfg.deviceName = doc["device_name"].as<const char*>();
   if (doc["device_id"].is<const char*>()) cfg.deviceId = doc["device_id"].as<const char*>();
   if (doc["sensor_type"].is<const char*>()) cfg.sensorType = doc["sensor_type"].as<const char*>();
-  if (doc["onewire_pin"].is<uint8_t>()) cfg.oneWirePin = doc["onewire_pin"].as<uint8_t>();
-  if (doc["i2c_sda_pin"].is<uint8_t>()) cfg.i2cSdaPin = doc["i2c_sda_pin"].as<uint8_t>();
-  if (doc["i2c_scl_pin"].is<uint8_t>()) cfg.i2cSclPin = doc["i2c_scl_pin"].as<uint8_t>();
+  if (doc["onewire_pin"].is<int>()) {
+    const int p = doc["onewire_pin"].as<int>();
+    if (p < 0 || p > 255 || !isValidGpioPin(static_cast<uint8_t>(p))) {
+      outError = "Ongeldige sensor GPIO-pin voor dit hardwaretype";
+      return false;
+    }
+    cfg.oneWirePin = static_cast<uint8_t>(p);
+  }
+  if (doc["i2c_sda_pin"].is<int>()) {
+    const int p = doc["i2c_sda_pin"].as<int>();
+    if (p < 0 || p > 255 || !isValidGpioPin(static_cast<uint8_t>(p))) {
+      outError = "Ongeldige I2C SDA-pin voor dit hardwaretype";
+      return false;
+    }
+    cfg.i2cSdaPin = static_cast<uint8_t>(p);
+  }
+  if (doc["i2c_scl_pin"].is<int>()) {
+    const int p = doc["i2c_scl_pin"].as<int>();
+    if (p < 0 || p > 255 || !isValidGpioPin(static_cast<uint8_t>(p))) {
+      outError = "Ongeldige I2C SCL-pin voor dit hardwaretype";
+      return false;
+    }
+    cfg.i2cSclPin = static_cast<uint8_t>(p);
+  }
+  if ((doc["i2c_sda_pin"].is<int>() || doc["i2c_scl_pin"].is<int>()) &&
+      cfg.i2cSdaPin == cfg.i2cSclPin) {
+    outError = "I2C SDA- en SCL-pin mogen niet gelijk zijn";
+    return false;
+  }
 
   if (doc["wifi_ssid"].is<const char*>()) cfg.wifiSsid = doc["wifi_ssid"].as<const char*>();
   if (doc["wifi_password"].is<const char*>()) {

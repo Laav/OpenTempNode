@@ -90,6 +90,41 @@ void test_ota_check_days_range_and_defaults() {
   TEST_ASSERT_EQUAL_UINT8(93, cfg.otaCheckDays);
 }
 
+void test_gpio_pin_whitelists_and_sda_scl() {
+  // ESP8266: reject flash (6-11), UART (1,3), GPIO16; allow D7 (13), D2 (4), D1 (5)
+  TEST_ASSERT_TRUE(isValidGpioPin(13, PinProfile::Esp8266));
+  TEST_ASSERT_TRUE(isValidGpioPin(4, PinProfile::Esp8266));
+  TEST_ASSERT_FALSE(isValidGpioPin(6, PinProfile::Esp8266));
+  TEST_ASSERT_FALSE(isValidGpioPin(11, PinProfile::Esp8266));
+  TEST_ASSERT_FALSE(isValidGpioPin(1, PinProfile::Esp8266));
+  TEST_ASSERT_FALSE(isValidGpioPin(16, PinProfile::Esp8266));
+
+  // ESP32: reject flash (6-11) and input-only (34-39)
+  TEST_ASSERT_TRUE(isValidGpioPin(32, PinProfile::Esp32));
+  TEST_ASSERT_FALSE(isValidGpioPin(7, PinProfile::Esp32));
+  TEST_ASSERT_FALSE(isValidGpioPin(34, PinProfile::Esp32));
+
+  // ESP32-S3: reject native USB (19, 20) and PSRAM/flash (26-37)
+  TEST_ASSERT_TRUE(isValidGpioPin(4, PinProfile::Esp32S3));
+  TEST_ASSERT_FALSE(isValidGpioPin(19, PinProfile::Esp32S3));
+  TEST_ASSERT_FALSE(isValidGpioPin(33, PinProfile::Esp32S3));
+
+  // Reject flash pin and SDA == SCL via JSON update; sanitize falls back safely
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "12345678");
+  std::string err;
+  TEST_ASSERT_FALSE(deserializeConfigJson(R"({"onewire_pin":7})", cfg, true, err));
+  TEST_ASSERT_FALSE(deserializeConfigJson(R"({"i2c_sda_pin":4,"i2c_scl_pin":4})", cfg, true, err));
+
+  cfg.oneWirePin = 8;
+  cfg.i2cSdaPin = 5;
+  cfg.i2cSclPin = 5;
+  sanitizeConfig(cfg);
+  TEST_ASSERT_EQUAL_UINT8(defaults::kDefaultOneWirePin, cfg.oneWirePin);
+  TEST_ASSERT_EQUAL_UINT8(defaults::kDefaultSdaPin, cfg.i2cSdaPin);
+  TEST_ASSERT_EQUAL_UINT8(defaults::kDefaultSclPin, cfg.i2cSclPin);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_secrets_are_masked_when_include_secrets_false);
@@ -98,5 +133,6 @@ int main() {
   RUN_TEST(test_interval_clamped_and_host_required);
   RUN_TEST(test_sensor_type_validation);
   RUN_TEST(test_ota_check_days_range_and_defaults);
+  RUN_TEST(test_gpio_pin_whitelists_and_sda_scl);
   return UNITY_END();
 }
