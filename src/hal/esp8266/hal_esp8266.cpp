@@ -352,11 +352,28 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
 bool hasPendingOtaVerify() { return false; }
 bool confirmOtaValid() { return true; }
 void rejectOtaAndRollback() {}
+bool supportsOta() {
+#if defined(OTN_DISABLE_OTA)
+  return false;
+#else
+  return true;
+#endif
+}
 bool supportsHardwareRollback() { return false; }
-std::string getActivePartitionName() { return "esp8266-single-ota"; }
+std::string getActivePartitionName() {
+#if defined(OTN_DISABLE_OTA)
+  return "esp8266-1m-no-ota";
+#else
+  return "esp8266-single-ota";
+#endif
+}
 
 bool performPullOta(const std::string& url, const std::string& expectedSha256Hex,
                     uint16_t timeoutSec, std::string& outError) {
+#if defined(OTN_DISABLE_OTA)
+  outError = "OTA is niet beschikbaar op 1 MB flash; update via USB";
+  return false;
+#else
   // Enforce HTTPS for remote pull-OTA updates.
   if (url.rfind("https://", 0) != 0) {
     outError = "Pull-OTA vereist HTTPS URL";
@@ -478,6 +495,7 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
     return false;
   }
   return true;
+#endif  // OTN_DISABLE_OTA
 }
 
 }  // namespace hal

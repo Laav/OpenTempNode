@@ -126,6 +126,7 @@ void WebServerApp::handleGetStatus() {
   doc["hardware_type"] = hal::getHardwareType();
   doc["firmware_version"] = kFirmwareVersion;
   doc["partition"] = hal::getActivePartitionName();
+  doc["ota_supported"] = hal::supportsOta();
   doc["hw_rollback"] = hal::supportsHardwareRollback();
   doc["uptime_sec"] = millis() / 1000UL;
   doc["free_heap"] = hal::getFreeHeap();
@@ -178,7 +179,8 @@ void WebServerApp::handleGetStatus() {
   doc["ota_update_available"] = ota.updateAvailable;
   doc["ota_latest_version"] = ota.latestVersion;
   doc["ota_channel"] = ota.channel.empty() ? cfg.otaChannel : ota.channel;
-  doc["ota_can_install"] = (ota.updateAvailable && !ota.downloadUrl.empty() && ota.sha256Hex.size() == 64);
+  doc["ota_can_install"] = (hal::supportsOta() && ota.updateAvailable &&
+                            !ota.downloadUrl.empty() && ota.sha256Hex.size() == 64);
   doc["ota_message"] = ota.message;
   doc["ota_last_check_epoch"] = ota.lastCheckEpoch;
 
@@ -298,7 +300,8 @@ void WebServerApp::handleOtaCheck() {
   doc["latest_version"] = info.latestVersion;
   doc["channel"] = info.channel;
   doc["update_available"] = info.updateAvailable;
-  doc["can_install"] = (info.updateAvailable && !info.downloadUrl.empty() && info.sha256Hex.size() == 64);
+  doc["can_install"] = (hal::supportsOta() && info.updateAvailable &&
+                        !info.downloadUrl.empty() && info.sha256Hex.size() == 64);
   doc["message"] = info.message;
 
   std::string out;
@@ -309,6 +312,10 @@ void WebServerApp::handleOtaCheck() {
 void WebServerApp::handleOtaInstall() {
   if (!checkAuth() || !checkSameOrigin()) {
     sendMessage(403, false, "Niet toegestaan");
+    return;
+  }
+  if (!hal::supportsOta()) {
+    sendMessage(400, false, "OTA is niet beschikbaar op 1 MB flash; update via USB");
     return;
   }
   if (!onOtaCheck_) {
@@ -344,6 +351,10 @@ void WebServerApp::handleOtaInstall() {
 void WebServerApp::handleOtaUploadChunk() {
   if (!checkAuth() || !checkSameOrigin()) {
     otaError_ = "Niet toegestaan";
+    return;
+  }
+  if (!hal::supportsOta()) {
+    otaError_ = "OTA is niet beschikbaar op 1 MB flash; update via USB";
     return;
   }
   HTTPUpload& upload = server_.upload();

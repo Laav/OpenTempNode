@@ -65,6 +65,7 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
 bool hasPendingOtaVerify();
 bool confirmOtaValid();
 void rejectOtaAndRollback();
+bool supportsOta();
 bool supportsHardwareRollback();
 std::string getActivePartitionName();
 

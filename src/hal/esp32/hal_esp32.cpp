@@ -372,6 +372,10 @@ void rejectOtaAndRollback() {
   esp_ota_mark_app_invalid_rollback_and_reboot();
 }
 
+bool supportsOta() {
+  return true;
+}
+
 bool supportsHardwareRollback() {
   return true;
 }

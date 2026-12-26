@@ -111,7 +111,6 @@ jobs:
               "version": version,
               "channel": channel,
               "esp8266-nodemcu": {"url": f"{base}/opentempnode-esp8266-nodemcu.bin", "sha256": sha("dist/opentempnode-esp8266-nodemcu.bin")},
-              "esp8266-1m": {"url": f"{base}/opentempnode-esp8266-1m.bin", "sha256": sha("dist/opentempnode-esp8266-1m.bin")},
               "esp32": {"url": f"{base}/opentempnode-esp32dev.bin", "sha256": sha("dist/opentempnode-esp32dev.bin")},
               "esp32-s3": {"url": f"{base}/opentempnode-esp32s3.bin", "sha256": sha("dist/opentempnode-esp32s3.bin")},
           }
