@@ -93,6 +93,7 @@ void NetworkManager::loop() {
   if (connected) {
     if (!wasConnected_) {
       wasConnected_ = true;
+      staStarted_ = false;
       currentRetryDelayMs_ = defaults::kWifiRetryBaseMs;
       syncNtp();
       // Close AP automatically once valid WiFi connection is established.
@@ -105,6 +106,8 @@ void NetworkManager::loop() {
 
   if (wasConnected_) {
     wasConnected_ = false;
+    staStarted_ = false;
+    connectAttemptStartMs_ = millis();
     nextRetryMs_ = millis() + defaults::kWifiRetryBaseMs;
   }
 
