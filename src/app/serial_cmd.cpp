@@ -40,9 +40,9 @@ std::string formatApInfoSerialLine(const std::string& ssid,
   doc["password"] = password;
   doc["url"] = "http://192.168.4.1/";
   doc["fw"] = fwVersion;
-  std::string out = "OTN:AP ";
-  serializeJson(doc, out);
-  return out;
+  std::string json;
+  serializeJson(doc, json);
+  return std::string("OTN:AP ") + json;
 }
 
 }  // namespace otn
