@@ -408,6 +408,10 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
   uint8_t buf[512];
   size_t remaining = static_cast<size_t>(contentLen);
   uint32_t lastProgress = millis();
+  // Hold back the final byte until SHA-256 succeeds so Update.isFinished() remains
+  // strictly false on mismatch (otherwise ESP8266 Updater::end(false) still commits eboot).
+  bool hasHeldByte = false;
+  uint8_t heldByte = 0;
 
   while (http.connected() && remaining > 0) {
     feedWatchdog();
@@ -428,19 +432,28 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
     if (readBytes <= 0) continue;
 
     lastProgress = millis();
-    hasher.update(buf, static_cast<size_t>(readBytes));
-    if (Update.write(buf, static_cast<size_t>(readBytes)) != static_cast<size_t>(readBytes)) {
+    size_t n = static_cast<size_t>(readBytes);
+    hasher.update(buf, n);
+    remaining -= n;
+
+    size_t writeLen = n;
+    if (remaining == 0 && writeLen > 0) {
+      heldByte = buf[writeLen - 1];
+      hasHeldByte = true;
+      --writeLen;
+    }
+
+    if (writeLen > 0 && Update.write(buf, writeLen) != writeLen) {
       Update.end(false);
       http.end();
       outError = std::string("Update.write mislukt: ") + Update.getErrorString().c_str();
       return false;
     }
-    remaining -= static_cast<size_t>(readBytes);
   }
 
   http.end();
 
-  if (remaining != 0) {
+  if (remaining != 0 || !hasHeldByte) {
     Update.end(false);
     outError = "OTA download onvolledig";
     return false;
@@ -448,9 +461,15 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
 
   const std::string actualSha = hasher.finalHex();
   if (!security::constantTimeEquals(actualSha, security::toLowerAscii(expectedSha256Hex))) {
-    // Discard flash image by aborting before committing the OTA header.
+    // Because the last byte was NOT written, isFinished() is false and end(false) calls _reset().
     Update.end(false);
     outError = "SHA-256 verificatie mislukt; update afgebroken";
+    return false;
+  }
+
+  if (Update.write(&heldByte, 1) != 1) {
+    Update.end(false);
+    outError = std::string("Laatste byte schrijven mislukt: ") + Update.getErrorString().c_str();
     return false;
   }
 
