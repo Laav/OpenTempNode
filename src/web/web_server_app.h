@@ -25,6 +25,12 @@ struct SendAttemptResult {
   std::string message;
 };
 
+struct TestSendStatus {
+  bool pending = false;
+  bool hasResult = false;
+  SendAttemptResult result;
+};
+
 struct OtaUpdateInfo {
   bool checkSucceeded = false;
   bool updateAvailable = false;
@@ -39,7 +45,8 @@ struct OtaUpdateInfo {
 class WebServerApp {
  public:
   using ActionCallback = std::function<void()>;
-  using TestSendCallback = std::function<SendAttemptResult()>;
+  using RequestTestSendCallback = std::function<bool()>;
+  using TestSendStatusProvider = std::function<TestSendStatus()>;
   using OtaCheckCallback = std::function<OtaUpdateInfo()>;
   using OtaInfoProvider = std::function<OtaUpdateInfo()>;
 
@@ -51,7 +58,8 @@ class WebServerApp {
 
   void setOnConfigChanged(ActionCallback cb) { onConfigChanged_ = cb; }
   void setOnManualRead(ActionCallback cb) { onManualRead_ = cb; }
-  void setOnTestSend(TestSendCallback cb) { onTestSend_ = cb; }
+  void setOnRequestTestSend(RequestTestSendCallback cb) { onRequestTestSend_ = cb; }
+  void setTestSendStatusProvider(TestSendStatusProvider cb) { testSendStatusProvider_ = cb; }
   void setOnOtaCheck(OtaCheckCallback cb) { onOtaCheck_ = cb; }
   void setOtaInfoProvider(OtaInfoProvider cb) { otaInfoProvider_ = cb; }
 
@@ -74,6 +82,7 @@ class WebServerApp {
   void handleWifiScan();
   void handleManualRead();
   void handleTestSend();
+  void handleGetTestSendStatus();
   void handleReboot();
   void handleFactoryReset();
   void handleOtaCheck();
@@ -90,7 +99,8 @@ class WebServerApp {
 
   ActionCallback onConfigChanged_;
   ActionCallback onManualRead_;
-  TestSendCallback onTestSend_;
+  RequestTestSendCallback onRequestTestSend_;
+  TestSendStatusProvider testSendStatusProvider_;
   OtaCheckCallback onOtaCheck_;
   OtaInfoProvider otaInfoProvider_;
 

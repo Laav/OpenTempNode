@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <cstdlib>
+#include <memory>
 #include <time.h>
 
 #include "app_version.h"
@@ -89,7 +90,19 @@ void AppController::begin() {
       diag_.add(ok ? LogLevel::Info : LogLevel::Warn, "Meting: " + tempService_.lastDiag());
     }
   });
-  web_.setOnTestSend([this]() { return performMeasurementAndMaybeSend(true); });
+  web_.setOnRequestTestSend([this]() {
+    if (pendingTestSend_) return false;
+    pendingTestSend_ = true;
+    testSendHasResult_ = false;
+    return true;
+  });
+  web_.setTestSendStatusProvider([this]() {
+    TestSendStatus st;
+    st.pending = pendingTestSend_;
+    st.hasResult = testSendHasResult_;
+    st.result = lastTestSendResult_;
+    return st;
+  });
   web_.setOnOtaCheck([this]() { return runUpdateCheck(); });
   web_.setOtaInfoProvider([this]() { return otaInfo_; });
   web_.begin();
@@ -152,9 +165,20 @@ OtaUpdateInfo AppController::runUpdateCheck() {
   diag_.add(LogLevel::Info, "OTA check: " + manifestUrl + " (heap=" +
                                 std::to_string(hal::getFreeHeap()) + ")");
 #endif
+  hal::resetFreeContStack();
   hal::setCrashBreadcrumb("OTA:CHECK");
-  HttpResponse res = hal::httpGet(true, manifestUrl, cfg.timeoutSec);
+  std::unique_ptr<HttpResponse> resPtr(
+      new HttpResponse(hal::httpGet(true, manifestUrl, cfg.timeoutSec)));
+  HttpResponse& res = *resPtr;
   hal::setCrashBreadcrumb("IDLE");
+#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
+  {
+    const uint32_t minCont = hal::getFreeContStack();
+    if (minCont > 0) {
+      diag_.add(LogLevel::Info, "OTA cs=" + std::to_string(minCont));
+    }
+  }
+#endif
   const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
   info.lastCheckEpoch = (nowEpoch >= defaults::kMinValidEpoch) ? nowEpoch : 0;
 
@@ -222,6 +246,68 @@ void AppController::maybeCheckForUpdate() {
   }
 }
 
+__attribute__((noinline)) void AppController::writePreTxSnapshot(const DeviceConfig& cfg,
+                                                                 const std::string& deviceId,
+                                                                 uint32_t heapBefore) {
+#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
+  std::unique_ptr<std::string> snap(new std::string());
+  snap->reserve(1024);
+  const size_t cnt = diag_.count();
+  const size_t start = (cnt > 12) ? (cnt - 12) : 0;
+  std::unique_ptr<LogEntry> e(new LogEntry());
+  for (size_t i = start; i < cnt; ++i) {
+    if (diag_.get(i, *e)) {
+      *snap += "[" + std::to_string(e->uptimeSec) + "s] " + e->message + "\n";
+    }
+  }
+  *snap += "-> TX " + std::string(cfg.apiUseHttps ? "HTTPS" : "HTTP") + " " + cfg.apiHost +
+           ":" + std::to_string(cfg.apiPort) + " x-sensor=" + formatCompatSensorHeader(deviceId) +
+           " heap=" + std::to_string(heapBefore) + " max=" + std::to_string(hal::getMaxAllocBlock()) + "\n";
+  *snap += "rst=" + hal::getResetInfo() + "\n";
+  hal::storageWriteFileAtomic(defaults::kPrevDiagLogPath, nullptr, *snap);
+#else
+  (void)cfg;
+  (void)deviceId;
+  (void)heapBefore;
+#endif
+}
+
+__attribute__((noinline)) void AppController::logTxDiag(const HttpResponse& res, uint32_t txDurMs,
+                                                        uint32_t heapBefore, uint32_t minContFree) {
+#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
+  std::string txLine =
+      "TX rc=" + std::to_string(res.statusCode) + " " + std::to_string(txDurMs) +
+      "ms mfln=" + (res.mflnNegotiated ? "1" : "0") +
+      " rx=" + std::to_string(res.rxBuf) +
+      " mb=" + std::to_string(res.maxBlockBefore) +
+      " stk=" + std::to_string(res.tlsStackMax) +
+      " cs=" + std::to_string(minContFree) +
+      " h=" + std::to_string(heapBefore) + "->" + std::to_string(hal::getFreeHeap());
+  diag_.add(res.ok ? LogLevel::Info : LogLevel::Warn, txLine);
+  Serial.println(txLine.c_str());
+  if (!res.ok && !res.body.empty()) {
+    std::string clean;
+    clean.reserve(200);
+    for (char ch : res.body) {
+      if (clean.size() >= 200) break;
+      clean.push_back((ch == '\r' || ch == '\n' || ch == '\t') ? ' ' : ch);
+    }
+    Serial.print("OTN:TXBODY ");
+    Serial.println(clean.c_str());
+    for (size_t off = 0, part = 1; off < clean.size() && part <= 3; off += 86, ++part) {
+      diag_.add(LogLevel::Warn,
+                (part == 1 ? "Body: " : ("Body" + std::to_string(part) + ": ")) +
+                    clean.substr(off, 86));
+    }
+  }
+#else
+  (void)res;
+  (void)txDurMs;
+  (void)heapBefore;
+  (void)minContFree;
+#endif
+}
+
 SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) {
   SendAttemptResult out;
   hal::setCrashBreadcrumb("SENSOR:READ");
@@ -276,7 +362,9 @@ SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) 
     return out;
   }
 
-  CompatMeasurement m;
+  // Keep CompatMeasurement and HttpResponse on the heap to spare ESP8266 4KB cont-stack.
+  std::unique_ptr<CompatMeasurement> mPtr(new CompatMeasurement());
+  CompatMeasurement& m = *mPtr;
   m.deviceId = cfg.deviceId.empty() ? hal::getChipIdString() : cfg.deviceId;
   m.softwareVersion = kFirmwareVersion;
   m.sensorType = sensorTypeToString(tempService_.sensorType());
@@ -292,57 +380,19 @@ SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) 
   m.rssiDbm = network_.rssi();
 
   const std::string updHeader = otaInfo_.updateAvailable ? otaInfo_.latestVersion : "";
-#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
   const uint32_t txStartMs = millis();
   const uint32_t heapBefore = hal::getFreeHeap();
-  // Persist compact diagnostic snapshot before risky TLS handshake so it survives a crash.
-  {
-    std::string snap;
-    snap.reserve(1024);
-    const size_t cnt = diag_.count();
-    const size_t start = (cnt > 12) ? (cnt - 12) : 0;
-    for (size_t i = start; i < cnt; ++i) {
-      LogEntry e;
-      if (diag_.get(i, e)) {
-        snap += "[" + std::to_string(e.uptimeSec) + "s] " + e.message + "\n";
-      }
-    }
-    snap += "-> TX " + std::string(cfg.apiUseHttps ? "HTTPS" : "HTTP") + " " + cfg.apiHost +
-            ":" + std::to_string(cfg.apiPort) + " x-sensor=" + formatCompatSensorHeader(m.deviceId) +
-            " heap=" + std::to_string(heapBefore) + " max=" + std::to_string(hal::getMaxAllocBlock()) + "\n";
-    snap += "rst=" + hal::getResetInfo() + "\n";
-    hal::storageWriteFileAtomic(defaults::kPrevDiagLogPath, nullptr, snap);
-  }
-#endif
+  writePreTxSnapshot(cfg, m.deviceId, heapBefore);
+
+  hal::resetFreeContStack();
   hal::setCrashBreadcrumb("TX:PREP");
-  HttpResponse res = telemetry_.sendMeasurement(cfg, m, forceSend, updHeader, forceSend);
+  std::unique_ptr<HttpResponse> resPtr(
+      new HttpResponse(telemetry_.sendMeasurement(cfg, m, forceSend, updHeader, forceSend)));
+  const uint32_t minContFree = hal::getFreeContStack();
   hal::setCrashBreadcrumb("IDLE");
-#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
-  const uint32_t txDurMs = millis() - txStartMs;
-  const std::string txLine =
-      "TX rc=" + std::to_string(res.statusCode) + " " + std::to_string(txDurMs) +
-      "ms mfln=" + (res.mflnNegotiated ? "1" : "0") +
-      " rx=" + std::to_string(res.rxBuf) +
-      " mb=" + std::to_string(res.maxBlockBefore) +
-      " stk=" + std::to_string(res.tlsStackMax) +
-      " h=" + std::to_string(heapBefore) + "->" + std::to_string(hal::getFreeHeap());
-  diag_.add(res.ok ? LogLevel::Info : LogLevel::Warn, txLine);
-  Serial.println(txLine.c_str());
-  if (!res.ok && !res.body.empty()) {
-    std::string clean;
-    clean.reserve(200);
-    for (char ch : res.body) {
-      if (clean.size() >= 200) break;
-      clean.push_back((ch == '\r' || ch == '\n' || ch == '\t') ? ' ' : ch);
-    }
-    Serial.print("OTN:TXBODY ");
-    Serial.println(clean.c_str());
-    for (size_t off = 0, part = 1; off < clean.size() && part <= 3; off += 86, ++part) {
-      const std::string pfx = (part == 1) ? "Body: " : ("Body" + std::to_string(part) + ": ");
-      diag_.add(LogLevel::Warn, pfx + clean.substr(off, 86));
-    }
-  }
-#endif
+
+  HttpResponse& res = *resPtr;
+  logTxDiag(res, millis() - txStartMs, heapBefore, minContFree);
   out.ok = res.ok;
   out.httpStatus = res.statusCode;
 
@@ -429,7 +479,12 @@ void AppController::loop() {
     tempService_.readNow();
   }
 
-  if (static_cast<int32_t>(millis() - nextSendMs_) >= 0) {
+  if (pendingTestSend_) {
+    // Execute test send directly from loop() (clean cont-stack), never inside handleClient().
+    lastTestSendResult_ = performMeasurementAndMaybeSend(true);
+    testSendHasResult_ = true;
+    pendingTestSend_ = false;
+  } else if (static_cast<int32_t>(millis() - nextSendMs_) >= 0) {
     performMeasurementAndMaybeSend(false);
   }
 

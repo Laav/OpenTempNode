@@ -129,7 +129,7 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
         <tr><td>Laatste foutmelding</td><td id="sErr">-</td></tr>
       </table>
       <button class="btn" onclick="doPost('/api/sensor/read','Meting uitgevoerd')">Nu meten</button>
-      <button class="btn ok" onclick="doPost('/api/test-send','Testmeting verzonden')">Test API-verzending</button>
+      <button class="btn ok" onclick="runTestSend()">Test API-verzending</button>
     </div>
   </section>
 
@@ -551,6 +551,27 @@ function saveOta(){saveCfg({
 async function doPost(url,okMsg){
   const r=await fetch(url,{method:'POST'});const d=await r.json().catch(()=>({}));
   msg(r.ok?(d.message||okMsg):(d.error||'Actie mislukt'),r.ok?'ok':'bad');loadStatus();
+}
+async function runTestSend(){
+  const r=await fetch('/api/test-send',{method:'POST'});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){msg(d.error||'Testverzending starten mislukt','bad');return;}
+  showToast('Testverzending gestart...','info',15000);
+  for(let i=0;i<45;i++){
+    await new Promise(res=>setTimeout(res,800));
+    try{
+      const sr=await fetch('/api/test-send/status');
+      if(!sr.ok)continue;
+      const s=await sr.json();
+      if(!s.pending&&s.done){
+        msg(s.message||(s.ok?'Testverzending geslaagd':'Testverzending mislukt'),s.ok?'ok':'bad');
+        loadStatus();
+        return;
+      }
+    }catch{}
+  }
+  showToast('Geen resultaat ontvangen; controleer de log op Systeem.','bad',6000);
+  loadStatus();
 }
 async function scanWifi(){
   $('scanList').innerHTML='<div class="hint">Scannen...</div>';

@@ -11,6 +11,7 @@
 #include <WiFiClientSecureBearSSL.h>
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <time.h>
 
 #include "app_version.h"
@@ -402,6 +403,14 @@ uint8_t getHeapFragmentation() {
   return ESP.getHeapFragmentation();
 }
 
+void resetFreeContStack() {
+  ESP.resetFreeContStack();
+}
+
+uint32_t getFreeContStack() {
+  return ESP.getFreeContStack();
+}
+
 std::string getResetReason() {
   return std::string(ESP.getResetReason().c_str());
 }
@@ -510,8 +519,10 @@ HttpResponse httpPost(const HttpRequest& req) {
   const uint32_t timeoutMs = static_cast<uint32_t>(req.timeoutSec) * 1000UL;
 
   if (req.useHttps) {
-    // Declare client BEFORE HTTPClient so HTTPClient is destroyed first (LIFO).
-    BearSSL::WiFiClientSecure client;
+    // Declare client BEFORE HTTPClient (both heap-allocated to spare 4KB cont-stack)
+    // so HTTPClient is destroyed first (LIFO).
+    std::unique_ptr<BearSSL::WiFiClientSecure> clientPtr(new BearSSL::WiFiClientSecure());
+    BearSSL::WiFiClientSecure& client = *clientPtr;
     setCrashBreadcrumb("TX:TRUST");
     if (!prepareBearSslTrust(client, res.error)) {
       res.statusCode = -100;
@@ -522,7 +533,8 @@ HttpResponse httpPost(const HttpRequest& req) {
     res.rxBuf = rxBuf;
     client.setSSLVersion(BR_TLS12, BR_TLS12);
 
-    HTTPClient http;
+    std::unique_ptr<HTTPClient> httpPtr(new HTTPClient());
+    HTTPClient& http = *httpPtr;
     http.setTimeout(timeoutMs);
     http.setReuse(false);
     http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
@@ -557,10 +569,10 @@ HttpResponse httpPost(const HttpRequest& req) {
       res.body = respBody.c_str();
       res.ok = (res.statusCode >= 200 && res.statusCode < 300);
     } else {
-      char sslErr[96];
-      int errCode = client.getLastSSLError(sslErr, sizeof(sslErr));
+      std::unique_ptr<char[]> sslErr(new char[96]);
+      int errCode = client.getLastSSLError(sslErr.get(), 96);
       if (errCode != 0) {
-        res.error = std::string("TLS fout ") + std::to_string(errCode) + ": " + sslErr;
+        res.error = std::string("TLS fout ") + std::to_string(errCode) + ": " + sslErr.get();
       } else {
         res.error = std::string(http.errorToString(res.statusCode).c_str());
       }
@@ -739,7 +751,10 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
     return false;
   }
 
-  BearSSL::WiFiClientSecure client;
+  // Heap-allocate BearSSL client, HTTPClient, SHA-256 state, and 512B buffer
+  // to keep performPullOta well within the ESP8266 4KB cont-stack.
+  std::unique_ptr<BearSSL::WiFiClientSecure> clientPtr(new BearSSL::WiFiClientSecure());
+  BearSSL::WiFiClientSecure& client = *clientPtr;
   if (!prepareBearSslTrust(client, outError)) {
     return false;
   }
@@ -756,7 +771,8 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
   }
   client.setSSLVersion(BR_TLS12, BR_TLS12);
 
-  HTTPClient http;
+  std::unique_ptr<HTTPClient> httpPtr(new HTTPClient());
+  HTTPClient& http = *httpPtr;
   http.setTimeout(timeoutMs);
   if (!http.begin(client, url.c_str())) {
     outError = "OTA HTTP begin() mislukt";
@@ -788,8 +804,9 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
   }
 
   WiFiClient* stream = http.getStreamPtr();
-  security::Sha256 hasher;
-  uint8_t buf[512];
+  std::unique_ptr<security::Sha256> hasher(new security::Sha256());
+  constexpr size_t kBufSize = 512;
+  std::unique_ptr<uint8_t[]> buf(new uint8_t[kBufSize]);
   size_t remaining = static_cast<size_t>(contentLen);
   uint32_t lastProgress = millis();
   // Hold back the final byte until SHA-256 succeeds so Update.isFinished() remains
@@ -810,14 +827,14 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
       delay(5);
       continue;
     }
-    size_t toRead = avail < sizeof(buf) ? avail : sizeof(buf);
+    size_t toRead = avail < kBufSize ? avail : kBufSize;
     if (toRead > remaining) toRead = remaining;
-    int readBytes = stream->readBytes(buf, toRead);
+    int readBytes = stream->readBytes(buf.get(), toRead);
     if (readBytes <= 0) continue;
 
     lastProgress = millis();
     size_t n = static_cast<size_t>(readBytes);
-    hasher.update(buf, n);
+    hasher->update(buf.get(), n);
     remaining -= n;
 
     size_t writeLen = n;
@@ -827,7 +844,7 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
       --writeLen;
     }
 
-    if (writeLen > 0 && Update.write(buf, writeLen) != writeLen) {
+    if (writeLen > 0 && Update.write(buf.get(), writeLen) != writeLen) {
       Update.end(false);
       http.end();
       outError = std::string("Update.write mislukt: ") + Update.getErrorString().c_str();
@@ -843,7 +860,7 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
     return false;
   }
 
-  const std::string actualSha = hasher.finalHex();
+  const std::string actualSha = hasher->finalHex();
   if (!security::constantTimeEquals(actualSha, security::toLowerAscii(expectedSha256Hex))) {
     // Because the last byte was NOT written, isFinished() is false and end(false) calls _reset().
     Update.end(false);

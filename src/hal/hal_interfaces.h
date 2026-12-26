@@ -50,6 +50,8 @@ std::string getHardwareType();
 uint32_t getFreeHeap();
 uint32_t getMaxAllocBlock();
 uint8_t getHeapFragmentation();  // 0 on targets without fragmentation metric
+void resetFreeContStack();       // ESP8266 cont-stack high-water mark reset (no-op on ESP32)
+uint32_t getFreeContStack();     // Minimum free bytes left in ESP8266 cont-stack (0 on ESP32)
 std::string getResetReason();
 std::string getResetInfo();
 void restartDevice();

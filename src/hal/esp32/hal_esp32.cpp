@@ -180,6 +180,10 @@ uint8_t getHeapFragmentation() {
   return static_cast<uint8_t>(((freeHeap - maxBlock) * 100U) / freeHeap);
 }
 
+void resetFreeContStack() {}
+
+uint32_t getFreeContStack() { return 0; }
+
 std::string getResetReason() {
   switch (esp_reset_reason()) {
     case ESP_RST_POWERON: return "POWERON";

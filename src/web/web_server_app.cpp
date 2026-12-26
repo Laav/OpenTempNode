@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <cstring>
+#include <memory>
 
 #if defined(OTN_TARGET_ESP8266)
 #include <Updater.h>
@@ -109,6 +110,7 @@ void WebServerApp::registerRoutes() {
   server_.on("/api/wifi/scan", HTTP_GET, [this]() { handleWifiScan(); });
   server_.on("/api/sensor/read", HTTP_POST, [this]() { handleManualRead(); });
   server_.on("/api/test-send", HTTP_POST, [this]() { handleTestSend(); });
+  server_.on("/api/test-send/status", HTTP_GET, [this]() { handleGetTestSendStatus(); });
   server_.on("/api/reboot", HTTP_POST, [this]() { handleReboot(); });
   server_.on("/api/factory-reset", HTTP_POST, [this]() { handleFactoryReset(); });
   server_.on("/api/ota/check", HTTP_GET, [this]() { handleOtaCheck(); });
@@ -162,8 +164,10 @@ void WebServerApp::handlePostSetup() {
     sendMessage(403, false, "Origin niet toegestaan");
     return;
   }
+  hal::resetFreeContStack();
 
-  JsonDocument doc;
+  std::unique_ptr<JsonDocument> docPtr(new JsonDocument());
+  JsonDocument& doc = *docPtr;
   if (deserializeJson(doc, server_.arg("plain").c_str())) {
     sendMessage(400, false, "Ongeldige gegevens");
     return;
@@ -181,7 +185,8 @@ void WebServerApp::handlePostSetup() {
     return;
   }
 
-  DeviceConfig candidate = configStore_.config();
+  std::unique_ptr<DeviceConfig> candPtr(new DeviceConfig(configStore_.config()));
+  DeviceConfig& candidate = *candPtr;
   candidate.adminUser = "admin";
   candidate.adminPassword = pwd;
 
@@ -209,6 +214,12 @@ void WebServerApp::handlePostSetup() {
   }
 
   diag_.add(LogLevel::Info, "Eerste installatie voltooid: beheerwachtwoord ingesteld");
+#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
+  if (hal::getFreeContStack() > 0) {
+    Serial.print("OTN:CS setup=");
+    Serial.println(hal::getFreeContStack());
+  }
+#endif
   sendMessage(200, true,
               wifiProvided
                   ? "Opgeslagen! De sensor verbindt nu met je WiFi-netwerk. Log daarna in als admin."
@@ -219,12 +230,14 @@ void WebServerApp::handlePostSetup() {
 
 void WebServerApp::handleGetStatus() {
   if (!requireConfiguredAndAuth()) return;
+  hal::resetFreeContStack();
   const auto& cfg = configStore_.config();
   const auto& ts = tempService_.stats();
   const auto& tx = telemetry_.status();
   const OtaUpdateInfo ota = otaInfoProvider_ ? otaInfoProvider_() : OtaUpdateInfo{};
 
-  JsonDocument doc;
+  std::unique_ptr<JsonDocument> docPtr(new JsonDocument());
+  JsonDocument& doc = *docPtr;
   doc["device_name"] = cfg.deviceName;
   doc["device_id"] = cfg.deviceId;
   doc["chip_id"] = hal::getChipIdString();
@@ -315,20 +328,26 @@ void WebServerApp::handleGetStatus() {
 
   JsonArray logs = doc["logs"].to<JsonArray>();
   const size_t cnt = diag_.count();
+  std::unique_ptr<LogEntry> entryPtr(new LogEntry());
   for (size_t i = 0; i < cnt; ++i) {
-    LogEntry entry;
-    if (diag_.get(i, entry)) {
+    if (diag_.get(i, *entryPtr)) {
       JsonObject o = logs.add<JsonObject>();
-      o["up"] = entry.uptimeSec;
-      o["lvl"] = (entry.level == LogLevel::Error) ? "ERR"
-                 : (entry.level == LogLevel::Warn ? "WRN" : "INF");
-      o["msg"] = entry.message;
+      o["up"] = entryPtr->uptimeSec;
+      o["lvl"] = (entryPtr->level == LogLevel::Error) ? "ERR"
+                 : (entryPtr->level == LogLevel::Warn ? "WRN" : "INF");
+      o["msg"] = entryPtr->message;
     }
   }
 
   std::string out;
   serializeJson(doc, out);
   sendJson(200, out);
+#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
+  if (hal::getFreeContStack() > 0) {
+    Serial.print("OTN:CS status=");
+    Serial.println(hal::getFreeContStack());
+  }
+#endif
 }
 
 void WebServerApp::handleGetConfig() {
@@ -344,10 +363,12 @@ void WebServerApp::handlePostConfig() {
     sendMessage(403, false, "Origin niet toegestaan");
     return;
   }
+  hal::resetFreeContStack();
 
   const std::string body = server_.arg("plain").c_str();
   const std::string prevManifestUrl = configStore_.config().otaManifestUrl;
-  DeviceConfig candidate = configStore_.config();
+  std::unique_ptr<DeviceConfig> candPtr(new DeviceConfig(configStore_.config()));
+  DeviceConfig& candidate = *candPtr;
   std::string err;
   if (!deserializeConfigJson(body, candidate, true, err)) {
     sendMessage(400, false, err);
@@ -373,6 +394,11 @@ void WebServerApp::handlePostConfig() {
     return;
   }
 
+#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
+  if (hal::getFreeContStack() > 0) {
+    diag_.add(LogLevel::Info, "Config cs=" + std::to_string(hal::getFreeContStack()));
+  }
+#endif
   diag_.add(LogLevel::Info, "Configuratie bijgewerkt en opgeslagen");
   sendMessage(200, true, "Configuratie opgeslagen");
   // Defer runtime/WiFi reconfiguration so the HTTP 200 response finishes flushing first.
@@ -402,20 +428,29 @@ void WebServerApp::handleTestSend() {
     sendMessage(403, false, "Origin niet toegestaan");
     return;
   }
-  if (!onTestSend_) {
+  if (!onRequestTestSend_) {
     sendMessage(500, false, "Test handler niet beschikbaar");
     return;
   }
-  const SendAttemptResult res = onTestSend_();
-  if (res.ok) {
-    sendMessage(200, true,
-                res.message.empty()
-                    ? ("Verzending geslaagd (HTTP " + std::to_string(res.httpStatus) + ")")
-                    : res.message);
-  } else {
-    const int code = (res.httpStatus >= 400 && res.httpStatus < 600) ? res.httpStatus : 502;
-    sendMessage(code, false, res.message.empty() ? "Verzending mislukt" : res.message);
+  if (!onRequestTestSend_()) {
+    sendMessage(409, false, "Testverzending loopt al");
+    return;
   }
+  sendJson(202, "{\"pending\":true,\"message\":\"Testverzending gestart...\"}");
+}
+
+void WebServerApp::handleGetTestSendStatus() {
+  if (!requireConfiguredAndAuth()) return;
+  const TestSendStatus st = testSendStatusProvider_ ? testSendStatusProvider_() : TestSendStatus{};
+  JsonDocument doc;
+  doc["pending"] = st.pending;
+  doc["done"] = (!st.pending && st.hasResult);
+  doc["ok"] = st.result.ok;
+  doc["http_status"] = st.result.httpStatus;
+  doc["message"] = st.result.message;
+  std::string out;
+  serializeJson(doc, out);
+  sendJson(200, out);
 }
 
 void WebServerApp::handleReboot() {
@@ -493,8 +528,14 @@ void WebServerApp::handleOtaInstall() {
   }
 
   diag_.add(LogLevel::Info, "Start pull-OTA naar " + info.latestVersion);
+  hal::resetFreeContStack();
   std::string err;
   if (!hal::performPullOta(info.downloadUrl, info.sha256Hex, configStore_.config().timeoutSec, err)) {
+#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
+    if (hal::getFreeContStack() > 0) {
+      diag_.add(LogLevel::Warn, "Pull-OTA cs=" + std::to_string(hal::getFreeContStack()));
+    }
+#endif
     diag_.add(LogLevel::Error, std::string("Pull-OTA mislukt: ") + err);
     sendMessage(502, false, err);
     return;

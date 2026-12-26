@@ -21,6 +21,11 @@ class AppController {
 
  private:
   SendAttemptResult performMeasurementAndMaybeSend(bool forceSend);
+  __attribute__((noinline)) void writePreTxSnapshot(const DeviceConfig& cfg,
+                                                    const std::string& deviceId,
+                                                    uint32_t heapBefore);
+  __attribute__((noinline)) void logTxDiag(const HttpResponse& res, uint32_t txDurMs,
+                                           uint32_t heapBefore, uint32_t minContFree);
   void applyRuntimeConfig();
   void checkEsp32OtaHealth();
   void resetLoopStats();
@@ -38,6 +43,10 @@ class AppController {
   OtaUpdateInfo otaInfo_;
   uint32_t nextOtaCheckEpoch_ = 0;
   uint32_t nextOtaCheckMs_ = 0;
+
+  bool pendingTestSend_ = false;
+  bool testSendHasResult_ = false;
+  SendAttemptResult lastTestSendResult_;
 
   uint32_t lastIntervalStartMs_ = 0;
   uint32_t nextSendMs_ = 0;

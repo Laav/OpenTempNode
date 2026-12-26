@@ -3,6 +3,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 
 namespace otn {
 namespace security {
@@ -49,19 +50,8 @@ Sha256::Sha256() {
 }
 
 void Sha256::transform(const uint8_t block[64]) {
-  uint32_t w[64];
-  for (size_t i = 0; i < 16; ++i) {
-    w[i] = (static_cast<uint32_t>(block[i * 4]) << 24) |
-           (static_cast<uint32_t>(block[i * 4 + 1]) << 16) |
-           (static_cast<uint32_t>(block[i * 4 + 2]) << 8) |
-           static_cast<uint32_t>(block[i * 4 + 3]);
-  }
-  for (size_t i = 16; i < 64; ++i) {
-    const uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
-    const uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
-    w[i] = w[i - 16] + s0 + w[i - 7] + s1;
-  }
-
+  // Rotating 16-word schedule reduces stack frame by 192 bytes on ESP8266 cont-stack.
+  uint32_t w[16];
   uint32_t a = state_[0];
   uint32_t b = state_[1];
   uint32_t c = state_[2];
@@ -72,9 +62,24 @@ void Sha256::transform(const uint8_t block[64]) {
   uint32_t h = state_[7];
 
   for (size_t i = 0; i < 64; ++i) {
+    uint32_t wi;
+    if (i < 16) {
+      wi = (static_cast<uint32_t>(block[i * 4]) << 24) |
+           (static_cast<uint32_t>(block[i * 4 + 1]) << 16) |
+           (static_cast<uint32_t>(block[i * 4 + 2]) << 8) |
+           static_cast<uint32_t>(block[i * 4 + 3]);
+    } else {
+      const uint32_t w15 = w[(i - 15) & 15];
+      const uint32_t w2 = w[(i - 2) & 15];
+      const uint32_t s0 = rotr(w15, 7) ^ rotr(w15, 18) ^ (w15 >> 3);
+      const uint32_t s1 = rotr(w2, 17) ^ rotr(w2, 19) ^ (w2 >> 10);
+      wi = w[(i - 16) & 15] + s0 + w[(i - 7) & 15] + s1;
+    }
+    w[i & 15] = wi;
+
     const uint32_t S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
     const uint32_t ch = (e & f) ^ ((~e) & g);
-    const uint32_t temp1 = h + S1 + ch + kRoundConstants[i] + w[i];
+    const uint32_t temp1 = h + S1 + ch + kRoundConstants[i] + wi;
     const uint32_t S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
     const uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
     const uint32_t temp2 = S0 + maj;
@@ -154,34 +159,33 @@ std::string sha256Hex(const std::string& input) {
 }
 
 std::string hmacSha256Hex(const std::string& key, const std::string& message) {
-  uint8_t kBlock[64];
-  std::memset(kBlock, 0, sizeof(kBlock));
+  // Keep pad buffer and Sha256 state on the heap to spare ESP8266 4KB cont-stack.
+  struct HmacScratch {
+    uint8_t pad[64];
+    uint8_t innerDigest[32];
+    Sha256 hash;
+  };
+  std::unique_ptr<HmacScratch> s(new HmacScratch());
+  std::memset(s->pad, 0, sizeof(s->pad));
 
   if (key.size() > 64) {
-    Sha256 kh;
-    kh.update(key);
-    kh.final(kBlock);
+    s->hash.update(key);
+    s->hash.final(s->pad);
+    s->hash = Sha256();
   } else {
-    std::memcpy(kBlock, key.data(), key.size());
+    std::memcpy(s->pad, key.data(), key.size());
   }
 
-  uint8_t iPad[64];
-  uint8_t oPad[64];
-  for (size_t i = 0; i < 64; ++i) {
-    iPad[i] = kBlock[i] ^ 0x36;
-    oPad[i] = kBlock[i] ^ 0x5c;
-  }
+  for (size_t i = 0; i < 64; ++i) s->pad[i] ^= 0x36;
+  s->hash.update(s->pad, sizeof(s->pad));
+  s->hash.update(message);
+  s->hash.final(s->innerDigest);
 
-  uint8_t innerDigest[32];
-  Sha256 inner;
-  inner.update(iPad, sizeof(iPad));
-  inner.update(message);
-  inner.final(innerDigest);
-
-  Sha256 outer;
-  outer.update(oPad, sizeof(oPad));
-  outer.update(innerDigest, sizeof(innerDigest));
-  return outer.finalHex();
+  for (size_t i = 0; i < 64; ++i) s->pad[i] ^= (0x36 ^ 0x5c);
+  s->hash = Sha256();
+  s->hash.update(s->pad, sizeof(s->pad));
+  s->hash.update(s->innerDigest, sizeof(s->innerDigest));
+  return s->hash.finalHex();
 }
 
 std::string buildHmacSigningInput(const std::string& timestamp,

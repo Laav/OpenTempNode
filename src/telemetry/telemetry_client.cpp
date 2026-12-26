@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <algorithm>
+#include <memory>
 #include <time.h>
 
 #include "app_version.h"
@@ -21,20 +22,20 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
     return res;
   }
 
-  std::string body;
-  if (!buildCompatV1Payload(m, body)) {
+  // Keep HttpRequest (~336B of std::string members) on the heap to spare ESP8266 cont-stack.
+  std::unique_ptr<HttpRequest> reqPtr(new HttpRequest());
+  HttpRequest& req = *reqPtr;
+  if (!buildCompatV1Payload(m, req.payload)) {
     res.statusCode = -201;
     res.error = "JSON payload genereren mislukt";
     return res;
   }
 
-  HttpRequest req;
   req.useHttps = cfg.apiUseHttps;
   req.host = cfg.apiHost;
   req.port = cfg.apiPort;
   req.path = cfg.apiPath;
   req.timeoutSec = cfg.timeoutSec;
-  req.payload = body;
   req.contentType = "application/json";
   req.sensorHeader = formatCompatSensorHeader(m.deviceId);
   req.macHeader = hal::getMacString();
