@@ -37,7 +37,7 @@ input[type=checkbox]{width:auto;margin-right:6px}
 .b-ok{background:var(--ok)}.b-bad{background:var(--bad)}.b-warn{background:var(--warn)}
 .hide{display:none}.msg{padding:10px 12px;border-radius:6px;margin-bottom:12px;font-size:.9rem}
 .msg.ok{background:#d1e7dd;color:#0f5132}.msg.bad{background:#f8d7da;color:#842029}.msg.info{background:#cff4fc;color:#055160}
-#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);padding:12px 18px;border-radius:8px;font-size:.92rem;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.22);z-index:9999;max-width:90vw;text-align:center}
+#toast{position:fixed;top:20px;right:20px;padding:14px 20px;border-radius:10px;font-size:.95rem;font-weight:700;box-shadow:0 10px 28px rgba(0,0,0,.28);z-index:9999;max-width:min(420px,90vw);text-align:left;border:1px solid rgba(255,255,255,.22)}
 #toast.ok{background:#198754;color:#fff}#toast.bad{background:#dc3545;color:#fff}#toast.info{background:#0f62fe;color:#fff}
 pre{background:rgba(127,127,127,.1);padding:10px;border-radius:6px;overflow:auto;font-size:.8rem;max-height:240px}
 table{width:100%;border-collapse:collapse;font-size:.88rem}td{padding:6px 4px;border-bottom:1px solid var(--bdr)}
@@ -526,10 +526,10 @@ async function saveCfg(obj){
   const d=await r.json().catch(()=>({}));
   if(r.ok){
     const txt=d.message||'Instellingen opgeslagen';
-    msg(txt,'ok');
+    showToast(txt,'ok',5000);
     try{sessionStorage.setItem('otn_toast',JSON.stringify({t:txt,cls:'ok'}));sessionStorage.setItem('otn_tab',_curTab);}catch{}
-    setTimeout(()=>location.reload(),900);
-  }else msg(d.error||'Opslaan mislukt','bad');
+    setTimeout(()=>location.reload(),1200);
+  }else showToast(d.error||'Opslaan mislukt','bad',6000);
 }
 function saveApi(){saveCfg({
   device_name:val('device_name'),device_id:val('device_id'),sensor_type:val('sensor_type'),

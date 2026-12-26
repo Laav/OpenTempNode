@@ -32,6 +32,51 @@ bool g_staticRootsLoaded = false;
 constexpr const char* kEmbeddedCaArPath = "/otn_ca.ar";
 constexpr const char* kEmbeddedCaShaPath = "/otn_ca.sha";
 
+// Bounded RAII watchdog guard for synchronous BearSSL ECDSA P-384 / CertStore ops.
+// ESP8266 Core 3.1.2 ignores the timeout argument to ESP.wdtEnable(WDTO_8S), leaving
+// SW WDT fixed at ~3.2s and HW WDT at ~6-8s. Software P-384 chain verification runs
+// inside BearSSL's StackThunk (where yield() is forbidden) and can exceed both limits.
+// Timer1 feeds the HW WDT register every 0.5s (100% IRAM-safe) for at most 25s; if a
+// call genuinely hangs longer than 25s, feeding stops and the HW WDT resets the chip.
+constexpr uint32_t kHwWdtFeedReg = 0x60000914UL;
+constexpr uint32_t kHwWdtFeedVal = 0x73UL;
+constexpr int32_t kTlsWdtMaxHalfSecTicks = 50;  // 50 * 0.5s = 25s ceiling
+
+volatile int32_t g_tlsWdtTicks = 0;
+uint8_t g_tlsWdtDepth = 0;
+
+void IRAM_ATTR tlsWdtTimerIsr() {
+  if (g_tlsWdtTicks > 0) {
+    --g_tlsWdtTicks;
+    *reinterpret_cast<volatile uint32_t*>(kHwWdtFeedReg) = kHwWdtFeedVal;
+  }
+}
+
+class TlsWdtGuard {
+ public:
+  TlsWdtGuard() {
+    if (g_tlsWdtDepth == 0) {
+      g_tlsWdtTicks = kTlsWdtMaxHalfSecTicks;
+      ESP.wdtDisable();
+      timer1_isr_init();
+      timer1_attachInterrupt(tlsWdtTimerIsr);
+      timer1_enable(TIM_DIV256, TIM_EDGE, TIM_LOOP);
+      timer1_write(156250);  // 80MHz APB / 256 = 312.5kHz -> 0.5s
+    }
+    ++g_tlsWdtDepth;
+  }
+  ~TlsWdtGuard() {
+    if (g_tlsWdtDepth > 0 && --g_tlsWdtDepth == 0) {
+      timer1_detachInterrupt();
+      timer1_disable();
+      g_tlsWdtTicks = 0;
+      *reinterpret_cast<volatile uint32_t*>(kHwWdtFeedReg) = kHwWdtFeedVal;
+      ESP.wdtEnable(WDTO_8S);
+      ESP.wdtFeed();
+    }
+  }
+};
+
 bool writeProgmemToFile(const char* path, const uint8_t* data, size_t len) {
   File f = LittleFS.open(path, "w");
   if (!f) return false;
@@ -82,7 +127,11 @@ bool ensureEmbeddedCertStoreSynced() {
   }
   ESP.wdtFeed();
   yield();
-  const int count = g_certStore.initCertStore(LittleFS, PSTR("/otn_ca.idx"), PSTR("/otn_ca.ar"));
+  int count = 0;
+  {
+    TlsWdtGuard wdtGuard;
+    count = g_certStore.initCertStore(LittleFS, PSTR("/otn_ca.idx"), PSTR("/otn_ca.ar"));
+  }
   ESP.wdtFeed();
   yield();
   return count > 0;
@@ -107,6 +156,7 @@ bool prepareBearSslTrust(BearSSL::WiFiClientSecure& client, std::string& outErro
     g_certStoreTried = true;
     if (LittleFS.exists(defaults::kCertStoreIdxPath) &&
         LittleFS.exists(defaults::kCertStoreArPath)) {
+      TlsWdtGuard wdtGuard;
       const int count = g_certStore.initCertStore(LittleFS, PSTR("/certs.idx"), PSTR("/certs.ar"));
       g_certStoreLoaded = (count > 0);
     }
@@ -259,7 +309,10 @@ uint16_t configureBearSslBuffers(BearSSL::WiFiClientSecure& client, const std::s
   if (!lookupMflnCache(host, targetPort, mflnSupported)) {
     if (maxBlock >= 20000) {
       setCrashBreadcrumb("TX:PROBE");
-      mflnSupported = client.probeMaxFragmentLength(host.c_str(), targetPort, defaults::kBearSslRxBuf);
+      {
+        TlsWdtGuard wdtGuard;
+        mflnSupported = client.probeMaxFragmentLength(host.c_str(), targetPort, defaults::kBearSslRxBuf);
+      }
       feedWatchdog();
       storeMflnCache(host, targetPort, mflnSupported);
     } else {
@@ -479,8 +532,11 @@ HttpResponse httpPost(const HttpRequest& req) {
                            ? (rxBuf >= 4096 ? "TX:POST-cs-4K" : "TX:POST-cs-2K")
                            : (rxBuf >= 4096 ? "TX:POST-ram-4K" : "TX:POST-ram-2K"));
     feedWatchdog();
-    res.statusCode = http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(req.payload.data())),
-                               req.payload.size());
+    {
+      TlsWdtGuard wdtGuard;
+      res.statusCode = http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(req.payload.data())),
+                                 req.payload.size());
+    }
     feedWatchdog();
     setCrashBreadcrumb("TX:BODY");
     res.mflnNegotiated = client.getMFLNStatus();
@@ -569,7 +625,10 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
     }
     setCrashBreadcrumb("GET:REQ");
     feedWatchdog();
-    res.statusCode = http.GET();
+    {
+      TlsWdtGuard wdtGuard;
+      res.statusCode = http.GET();
+    }
     feedWatchdog();
     res.mflnNegotiated = client.getMFLNStatus();
     if (res.statusCode > 0) {
@@ -696,7 +755,11 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
     return false;
   }
 
-  int code = http.GET();
+  int code = 0;
+  {
+    TlsWdtGuard wdtGuard;
+    code = http.GET();
+  }
   if (code != HTTP_CODE_OK) {
     outError = "OTA download HTTP fout " + std::to_string(code);
     http.end();
