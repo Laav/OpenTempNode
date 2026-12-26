@@ -8,6 +8,7 @@
 #include <ESP8266WiFi.h>
 #include <LittleFS.h>
 #include <WiFiClientSecureBearSSL.h>
+#include <algorithm>
 #include <cstring>
 #include <time.h>
 
@@ -23,9 +24,72 @@ namespace {
 
 bool g_storageMounted = false;
 bool g_certStoreLoaded = false;
+bool g_certStoreTried = false;
 BearSSL::CertStore g_certStore;
 BearSSL::X509List g_staticRoots;
 bool g_staticRootsLoaded = false;
+
+constexpr const char* kEmbeddedCaArPath = "/otn_ca.ar";
+constexpr const char* kEmbeddedCaShaPath = "/otn_ca.sha";
+
+bool writeProgmemToFile(const char* path, const uint8_t* data, size_t len) {
+  File f = LittleFS.open(path, "w");
+  if (!f) return false;
+  uint8_t chunk[256];
+  size_t off = 0;
+  while (off < len) {
+    const size_t n = std::min(sizeof(chunk), len - off);
+    memcpy_P(chunk, data + off, n);
+    if (f.write(chunk, n) != n) {
+      f.close();
+      LittleFS.remove(path);
+      return false;
+    }
+    off += n;
+    ESP.wdtFeed();
+    yield();
+  }
+  f.flush();
+  f.close();
+  return true;
+}
+
+bool ensureEmbeddedCertStoreSynced() {
+#if OTN_CERTS_POPULATED
+  if (!g_storageMounted || certs::kRootCaArSize == 0) return false;
+  std::string savedSha;
+  const bool shaExists = LittleFS.exists(kEmbeddedCaShaPath);
+  if (shaExists) {
+    File f = LittleFS.open(kEmbeddedCaShaPath, "r");
+    if (f) {
+      while (f.available() && savedSha.size() < 80) {
+        savedSha.push_back(static_cast<char>(f.read()));
+      }
+      f.close();
+    }
+  }
+  if (!LittleFS.exists(kEmbeddedCaArPath) || savedSha != certs::kRootCaArSha256) {
+    if (!writeProgmemToFile(kEmbeddedCaArPath, certs::kRootCaAr, certs::kRootCaArSize)) {
+      return false;
+    }
+    File sf = LittleFS.open(kEmbeddedCaShaPath, "w");
+    if (sf) {
+      sf.write(reinterpret_cast<const uint8_t*>(certs::kRootCaArSha256),
+               std::strlen(certs::kRootCaArSha256));
+      sf.flush();
+      sf.close();
+    }
+  }
+  ESP.wdtFeed();
+  yield();
+  const int count = g_certStore.initCertStore(LittleFS, PSTR("/otn_ca.idx"), PSTR("/otn_ca.ar"));
+  ESP.wdtFeed();
+  yield();
+  return count > 0;
+#else
+  return false;
+#endif
+}
 
 bool ensureTlsTimeSynced() {
   return static_cast<uint32_t>(time(nullptr)) >= defaults::kMinValidEpoch;
@@ -37,12 +101,18 @@ bool prepareBearSslTrust(BearSSL::WiFiClientSecure& client, std::string& outErro
     return false;
   }
 
-  // Prefer updatable LittleFS CertStore if present (/certs.idx + /certs.ar).
-  if (g_storageMounted && !g_certStoreLoaded &&
-      LittleFS.exists(defaults::kCertStoreIdxPath) &&
-      LittleFS.exists(defaults::kCertStoreArPath)) {
-    int count = g_certStore.initCertStore(LittleFS, PSTR("/certs.idx"), PSTR("/certs.ar"));
-    g_certStoreLoaded = (count > 0);
+  // Prefer updatable user LittleFS CertStore (/certs.idx + /certs.ar); otherwise sync the
+  // embedded Root CA archive from PROGMEM to LittleFS so only 1 matching CA is ever held in RAM.
+  if (g_storageMounted && !g_certStoreLoaded && !g_certStoreTried) {
+    g_certStoreTried = true;
+    if (LittleFS.exists(defaults::kCertStoreIdxPath) &&
+        LittleFS.exists(defaults::kCertStoreArPath)) {
+      const int count = g_certStore.initCertStore(LittleFS, PSTR("/certs.idx"), PSTR("/certs.ar"));
+      g_certStoreLoaded = (count > 0);
+    }
+    if (!g_certStoreLoaded) {
+      g_certStoreLoaded = ensureEmbeddedCertStoreSynced();
+    }
   }
 
   if (g_certStoreLoaded) {
@@ -175,8 +245,8 @@ void loadPrevBreadcrumbOnce() {
   g_rtcCur.magic = kBreadcrumbMagic;
 }
 
-void configureBearSslBuffers(BearSSL::WiFiClientSecure& client, const std::string& host,
-                             uint16_t port) {
+uint16_t configureBearSslBuffers(BearSSL::WiFiClientSecure& client, const std::string& host,
+                                 uint16_t port) {
   feedWatchdog();
   const uint16_t targetPort = (port == 0) ? 443 : port;
   const uint32_t maxBlock = ESP.getMaxFreeBlockSize();
@@ -193,13 +263,12 @@ void configureBearSslBuffers(BearSSL::WiFiClientSecure& client, const std::strin
       mflnSupported = false;
     }
   }
-  if (mflnSupported) {
-    client.setBufferSizes(defaults::kBearSslRxBuf, defaults::kBearSslTxBuf);
-  } else if (ESP.getMaxFreeBlockSize() >= 22000) {
-    client.setBufferSizes(4096, defaults::kBearSslTxBuf);
-  } else {
-    client.setBufferSizes(defaults::kBearSslRxBuf, defaults::kBearSslTxBuf);
+  uint16_t rxBuf = defaults::kBearSslRxBuf;
+  if (!mflnSupported && ESP.getMaxFreeBlockSize() >= 24000) {
+    rxBuf = 4096;
   }
+  client.setBufferSizes(rxBuf, defaults::kBearSslTxBuf);
+  return rxBuf;
 }
 
 void applyCommonHeaders(HTTPClient& http, const HttpRequest& req) {
@@ -385,7 +454,7 @@ HttpResponse httpPost(const HttpRequest& req) {
       return res;
     }
     client.setTimeout(timeoutMs);
-    configureBearSslBuffers(client, req.host, req.port);
+    const uint16_t rxBuf = configureBearSslBuffers(client, req.host, req.port);
     client.setSSLVersion(BR_TLS12, BR_TLS12);
 
     HTTPClient http;
@@ -400,7 +469,9 @@ HttpResponse httpPost(const HttpRequest& req) {
       return res;
     }
     applyCommonHeaders(http, req);
-    setCrashBreadcrumb("TX:POST");
+    setCrashBreadcrumb(g_certStoreLoaded
+                           ? (rxBuf >= 4096 ? "TX:POST-cs-4K" : "TX:POST-cs-2K")
+                           : (rxBuf >= 4096 ? "TX:POST-ram-4K" : "TX:POST-ram-2K"));
     feedWatchdog();
     res.statusCode = http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(req.payload.data())),
                                req.payload.size());

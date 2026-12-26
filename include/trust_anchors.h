@@ -19,6 +19,8 @@
 #else
 #define OTN_PROGMEM
 #endif
+#include <cstddef>
+#include <cstdint>
 
 #define OTN_CERTS_POPULATED 0
 
@@ -26,6 +28,9 @@ namespace otn {
 namespace certs {
 
 static const char kRootCaBundlePem[] OTN_PROGMEM = "";
+constexpr const char* kRootCaArSha256 = "";
+constexpr size_t kRootCaArSize = 0;
+static const uint8_t kRootCaAr[] OTN_PROGMEM = {0};
 
 }  // namespace certs
 }  // namespace otn

@@ -78,8 +78,39 @@ def fetch_pem(url: str, expected_der_sha256: str | None) -> tuple[str, str]:
     return data, der_sha
 
 
+def build_unix_ar(entries: list[tuple[str, bytes]]) -> bytes:
+    """Build a minimal GNU/Unix ar archive matching ESP8266 BearSSL::CertStore."""
+    parts: list[bytes] = [b"!<arch>\n"]
+    for idx, (label, der) in enumerate(entries):
+        name = f"ca{idx:02d}.der".encode("ascii").ljust(16, b" ")
+        header = (
+            name
+            + b"0".ljust(12, b" ")
+            + b"0".ljust(6, b" ")
+            + b"0".ljust(6, b" ")
+            + b"100644".ljust(8, b" ")
+            + str(len(der)).encode("ascii").ljust(10, b" ")
+            + b"`\n"
+        )
+        assert len(header) == 60, f"Unexpected ar header length for {label}: {len(header)}"
+        parts.append(header)
+        parts.append(der)
+        if len(der) & 1:
+            parts.append(b"\n")
+    return b"".join(parts)
+
+
+def format_c_byte_array(data: bytes, per_line: int = 16) -> str:
+    lines: list[str] = []
+    for i in range(0, len(data), per_line):
+        chunk = ", ".join(f"0x{b:02x}" for b in data[i : i + per_line])
+        lines.append("    " + chunk + ",")
+    return "\n".join(lines)
+
+
 def main() -> int:
     blocks: list[str] = []
+    der_entries: list[tuple[str, bytes]] = []
     manifest_lines: list[str] = []
 
     for label, url, expected_fp in ROOT_SOURCES:
@@ -87,10 +118,15 @@ def main() -> int:
         pem, der_sha = fetch_pem(url, expected_fp)
         print(f"  DER SHA-256: {der_sha}")
         blocks.append(pem)
+        der_entries.append((label, pem_to_der(pem)))
         manifest_lines.append(f"// - {label}: {url}\n//   DER SHA-256: {der_sha}")
 
     bundle = "\n".join(blocks) + "\n"
     OUT_PEM.write_text(bundle, encoding="utf-8")
+
+    ar_bytes = build_unix_ar(der_entries)
+    ar_sha = hashlib.sha256(ar_bytes).hexdigest()
+    print(f"Built ar archive for ESP8266 CertStore: {len(ar_bytes)} bytes (SHA-256: {ar_sha})")
 
     header = (
         "#pragma once\n\n"
@@ -102,13 +138,20 @@ def main() -> int:
         "#define OTN_PROGMEM PROGMEM\n"
         "#else\n"
         "#define OTN_PROGMEM\n"
-        "#endif\n\n"
+        "#endif\n"
+        "#include <cstddef>\n"
+        "#include <cstdint>\n\n"
         "#define OTN_CERTS_POPULATED 1\n\n"
         "namespace otn {\n"
         "namespace certs {\n\n"
         'static const char kRootCaBundlePem[] OTN_PROGMEM = R"PEM(\n'
         + bundle
         + ')PEM";\n\n'
+        f'constexpr const char* kRootCaArSha256 = "{ar_sha}";\n'
+        f"constexpr size_t kRootCaArSize = {len(ar_bytes)};\n"
+        "static const uint8_t kRootCaAr[] OTN_PROGMEM = {\n"
+        + format_c_byte_array(ar_bytes)
+        + "\n};\n\n"
         "}  // namespace certs\n"
         "}  // namespace otn\n"
     )

@@ -37,6 +37,8 @@ input[type=checkbox]{width:auto;margin-right:6px}
 .b-ok{background:var(--ok)}.b-bad{background:var(--bad)}.b-warn{background:var(--warn)}
 .hide{display:none}.msg{padding:10px 12px;border-radius:6px;margin-bottom:12px;font-size:.9rem}
 .msg.ok{background:#d1e7dd;color:#0f5132}.msg.bad{background:#f8d7da;color:#842029}.msg.info{background:#cff4fc;color:#055160}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);padding:12px 18px;border-radius:8px;font-size:.92rem;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.22);z-index:9999;max-width:90vw;text-align:center}
+#toast.ok{background:#198754;color:#fff}#toast.bad{background:#dc3545;color:#fff}#toast.info{background:#0f62fe;color:#fff}
 pre{background:rgba(127,127,127,.1);padding:10px;border-radius:6px;overflow:auto;font-size:.8rem;max-height:240px}
 table{width:100%;border-collapse:collapse;font-size:.88rem}td{padding:6px 4px;border-bottom:1px solid var(--bdr)}
 td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut);margin-top:2px}
@@ -406,15 +408,29 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
     </div>
   </section>
 </main>
+<div id="toast" class="hide" role="status" aria-live="polite"></div>
 <script>
 const $=id=>document.getElementById(id),val=id=>$(id).value;
-function msg(t,cls='ok'){const m=$('msg');m.textContent=t;m.className='msg '+cls;setTimeout(()=>m.classList.add('hide'),7000);}
-document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{
+let _toastTimer=null,_curTab='status';
+function showToast(t,cls='ok',ms=4500){
+  const el=$('toast');if(!el)return;
+  el.textContent=t;el.className=cls;
+  if(_toastTimer)clearTimeout(_toastTimer);
+  _toastTimer=setTimeout(()=>el.classList.add('hide'),ms);
+}
+function msg(t,cls='ok'){const m=$('msg');m.textContent=t;m.className='msg '+cls;showToast(t,cls,5000);setTimeout(()=>m.classList.add('hide'),7000);}
+function selectTab(t){
+  const btn=document.querySelector(`#tabs button[data-t="${t}"]`);
+  const sec=$('tab-'+t);
+  if(!btn||!sec)return;
+  _curTab=t;
   document.querySelectorAll('#tabs button').forEach(x=>x.classList.remove('act'));
-  b.classList.add('act');
+  btn.classList.add('act');
   document.querySelectorAll('main section').forEach(s=>s.classList.add('hide'));
-  $('tab-'+b.dataset.t).classList.remove('hide');
-});
+  sec.classList.remove('hide');
+  try{history.replaceState(null,'','#'+t);}catch{}
+}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>selectTab(b.dataset.t));
 function fmtUp(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return `${d}d ${h}u ${m}m ${s%60}s`;}
 function fmtTime(ep,up){if(ep>0)return new Date(ep*1000).toLocaleString('nl-NL');return up>0?`uptime ${fmtUp(up)}`:'Nog niet';}
 function syncPort(){$('api_port').value=$('api_https').value==='true'?443:80;}
@@ -508,7 +524,12 @@ async function loadCfg(){
 async function saveCfg(obj){
   const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)});
   const d=await r.json().catch(()=>({}));
-  if(r.ok){msg(d.message||'Configuratie opgeslagen','ok');loadCfg();loadStatus();}else msg(d.error||'Opslaan mislukt','bad');
+  if(r.ok){
+    const txt=d.message||'Instellingen opgeslagen';
+    msg(txt,'ok');
+    try{sessionStorage.setItem('otn_toast',JSON.stringify({t:txt,cls:'ok'}));sessionStorage.setItem('otn_tab',_curTab);}catch{}
+    setTimeout(()=>location.reload(),900);
+  }else msg(d.error||'Opslaan mislukt','bad');
 }
 function saveApi(){saveCfg({
   device_name:val('device_name'),device_id:val('device_id'),sensor_type:val('sensor_type'),
@@ -602,6 +623,16 @@ async function initApp(){
           :`Jouw huidige WiFi-netwerk (${s.wifi_ssid||'ingesteld'}) blijft behouden. Vul alleen iets in als je wilt wisselen.`;
         return;
       }
+    }
+  }catch{}
+  try{
+    const savedTab=(location.hash||'').replace('#','')||sessionStorage.getItem('otn_tab')||'';
+    if(savedTab){selectTab(savedTab);sessionStorage.removeItem('otn_tab');}
+    const pendingToast=sessionStorage.getItem('otn_toast');
+    if(pendingToast){
+      sessionStorage.removeItem('otn_toast');
+      const pt=JSON.parse(pendingToast);
+      if(pt&&pt.t)showToast(pt.t,pt.cls||'ok',4500);
     }
   }catch{}
   loadCfg();loadStatus();setInterval(loadStatus,10000);
