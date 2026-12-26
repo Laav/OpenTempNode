@@ -1,6 +1,6 @@
 # OpenTempNode
 
-**OpenTempNode** (huidige stabiele release: **`OTN-1.2.0`**) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**, **DHT22/AM2302** en **BMP280** sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
+**OpenTempNode** (huidige stabiele release: **`OTN-1.2.1`**) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**, **DHT22/AM2302** en **BMP280** sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
 
 ## Belangrijkste eigenschappen
 
@@ -13,8 +13,8 @@
 - **Configureerbare REST-API (HTTP & HTTPS):** géén hardcoded domeinnamen, serveradressen of API-sleutels
 - **Strikte TLS-validatie:** BearSSL (ESP8266, met MFLN-probe en 4096 B fallback) / mbedTLS (ESP32) met **7 ingebouwde Root CA's**: Let's Encrypt Generation X & Y (`ISRG Root X1`, `X2`, `YR`, `YE`), `DigiCert Global Root G2` en Sectigo `USERTrust RSA` + `R46` (met gepinde SHA-256 verificatie), zonder fallback naar `setInsecure()`. *Gebruikt jouw API een andere CA (bijv. Google Trust Services)? Voeg die dan toe via `certs/update_certs.py` of een LittleFS `CertStore` (`/certs.idx` + `/certs.ar`).*
 - **Authenticatie & beveiliging:**
-  - **WPA2-beveiligd setup-AP** met willekeurig wachtwoord via hardware-RNG (alleen via USB uit te lezen)
-  - **Admin-wachtwoord vereist** vóór pull-OTA, handmatige `.bin` upload (ook in AP-fallback) én het wijzigen van de manifest-URL
+  - **WPA2-beveiligd setup-AP** met willekeurig wachtwoord via hardware-RNG (alleen via USB uit te lezen; op ESP32-S3 via zowel native USB als UART)
+  - **Verplicht beheerwachtwoord** via een eenvoudig startscherm bij eerste installatie (en eenmalig bij bestaande toestellen zonder wachtwoord); afgedwongen in de API zelf
   - Optionele `API-key` (`Authorization: Bearer` én `X-API-Key`, HMAC over `ts.body`), apart **`hmac_secret`** en **`hmac_only`-modus** (geen sleutel in klare tekst in headers; vereist apart `hmac_secret`, handtekening over `ts.device_id.body`)
 - **Sensor.Community v1 JSON-compatibiliteit** (`esp8266id`, `software_version`, `sensordatavalues`) + `X-Sensor`, `X-MAC-ID`, `X-PIN`
 - **Veilige updatecontrole (`Stable` / `Beta`):**
