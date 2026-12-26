@@ -12,69 +12,158 @@ static const char kIndexHtml[] PROGMEM = R"HTML(<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>OpenTempNode</title>
 <style>
-:root{--bg:#f4f6f8;--card:#fff;--fg:#1c2530;--mut:#5f6b7a;--pri:#0f62fe;--ok:#198754;--bad:#dc3545;--warn:#d97706;--bdr:#dde2e7;--msg-ok-bg:#d1e7dd;--msg-ok-fg:#0f5132;--msg-bad-bg:#f8d7da;--msg-bad-fg:#842029;--msg-info-bg:#cff4fc;--msg-info-fg:#055160;--hl-bg:#eef4ff;--hl-bdr:#0f62fe}
-@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1419;--card:#182028;--fg:#e8edf2;--mut:#9aa7b5;--bdr:#2c3845;--msg-ok-bg:#143627;--msg-ok-fg:#9ee0be;--msg-bad-bg:#3c181d;--msg-bad-fg:#f5a3ab;--msg-info-bg:#123440;--msg-info-fg:#8fdaf0;--hl-bg:#18283e;--hl-bdr:#4c8dff}}
-:root[data-theme="dark"]{--bg:#0f1419;--card:#182028;--fg:#e8edf2;--mut:#9aa7b5;--bdr:#2c3845;--msg-ok-bg:#143627;--msg-ok-fg:#9ee0be;--msg-bad-bg:#3c181d;--msg-bad-fg:#f5a3ab;--msg-info-bg:#123440;--msg-info-fg:#8fdaf0;--hl-bg:#18283e;--hl-bdr:#4c8dff}
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg);font-size:15px}
-header{background:var(--pri);color:#fff;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
-header h1{margin:0;font-size:1.15rem}header small{opacity:.9}
-.hdr-right{display:flex;align-items:center;gap:8px}
-.theme-btn{background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:16px;padding:4px 10px;font-size:.8rem;font-weight:600;cursor:pointer}
-.theme-btn:hover{background:rgba(255,255,255,.28)}
-nav{display:flex;gap:4px;padding:10px 16px 0;max-width:860px;margin:auto;overflow-x:auto}
-nav button{background:none;border:0;border-bottom:3px solid transparent;padding:10px 14px;color:var(--mut);font-weight:600;cursor:pointer;white-space:nowrap}
+:root{--bg:#eef2f6;--card:#fff;--card2:#f6f8fb;--fg:#14202e;--mut:#526275;--pri:#0b5ed7;--pri-h:#094db3;--pri-bg:#eaf2ff;--ok:#157347;--ok-bg:#e7f5ee;--ok-bdr:#a6d8be;--bad:#b42318;--bad-bg:#fef0f0;--bad-bdr:#f4b7b4;--warn:#b45309;--warn-bg:#fff6e6;--warn-bdr:#f5cf86;--info:#075985;--info-bg:#e8f5fd;--info-bdr:#a6d6f5;--bdr:#d6dfe9;--bdr-s:#e6ecf2;--hdr1:#0b4b99;--hdr2:#0b5ed7;--shd:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.06);--pre-bg:#111827;--pre-fg:#e5e7eb;--rad:10px;--hl-bg:#edf4ff;--hl-bdr:#0b5ed7;--msg-ok-bg:#e7f5ee;--msg-ok-fg:#0f5132;--msg-bad-bg:#fef0f0;--msg-bad-fg:#842029;--msg-info-bg:#e8f5fd;--msg-info-fg:#055160}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0c1219;--card:#141c26;--card2:#192330;--fg:#e7edf4;--mut:#95a4b8;--pri:#4c8dff;--pri-h:#3b7cf0;--pri-bg:#16253b;--ok:#3fb97a;--ok-bg:#132b20;--ok-bdr:#22543d;--bad:#f27474;--bad-bg:#33181a;--bad-bdr:#63292d;--warn:#f0a848;--warn-bg:#332613;--warn-bdr:#614720;--info:#60b8f0;--info-bg:#12293a;--info-bdr:#214d6c;--bdr:#273445;--bdr-s:#1f2a38;--hdr1:#0f1d33;--hdr2:#163158;--shd:0 1px 3px rgba(0,0,0,.35);--pre-bg:#0a0f16;--pre-fg:#dbe4ee;--hl-bg:#15243b;--hl-bdr:#4c8dff;--msg-ok-bg:#132b20;--msg-ok-fg:#9be0bc;--msg-bad-bg:#33181a;--msg-bad-fg:#f7b0b0;--msg-info-bg:#12293a;--msg-info-fg:#9fd4f5}}
+:root[data-theme="dark"]{--bg:#0c1219;--card:#141c26;--card2:#192330;--fg:#e7edf4;--mut:#95a4b8;--pri:#4c8dff;--pri-h:#3b7cf0;--pri-bg:#16253b;--ok:#3fb97a;--ok-bg:#132b20;--ok-bdr:#22543d;--bad:#f27474;--bad-bg:#33181a;--bad-bdr:#63292d;--warn:#f0a848;--warn-bg:#332613;--warn-bdr:#614720;--info:#60b8f0;--info-bg:#12293a;--info-bdr:#214d6c;--bdr:#273445;--bdr-s:#1f2a38;--hdr1:#0f1d33;--hdr2:#163158;--shd:0 1px 3px rgba(0,0,0,.35);--pre-bg:#0a0f16;--pre-fg:#dbe4ee;--hl-bg:#15243b;--hl-bdr:#4c8dff;--msg-ok-bg:#132b20;--msg-ok-fg:#9be0bc;--msg-bad-bg:#33181a;--msg-bad-fg:#f7b0b0;--msg-info-bg:#12293a;--msg-info-fg:#9fd4f5}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;overflow-x:hidden}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg);font-size:14.5px;line-height:1.45}
+header{background:linear-gradient(135deg,var(--hdr1),var(--hdr2));color:#fff;border-bottom:1px solid rgba(255,255,255,.1)}
+.hdr-in{max-width:960px;margin:0 auto;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.brand{display:flex;align-items:center;gap:11px;min-width:0}
+.brand-ico{width:36px;height:36px;border-radius:9px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.brand-txt{min-width:0}
+header h1{margin:0;font-size:1.12rem;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header small{display:block;font-size:.78rem;opacity:.88;font-variant-numeric:tabular-nums;word-break:break-word}
+.hdr-right{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.theme-btn{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.28);border-radius:8px;padding:6px 11px;font-size:.78rem;font-weight:600;cursor:pointer;line-height:1}
+.theme-btn:hover{background:rgba(255,255,255,.24)}
+.nav-wrap{background:var(--card);border-bottom:1px solid var(--bdr);position:sticky;top:0;z-index:20}
+nav{display:flex;gap:2px;max-width:960px;margin:0 auto;padding:0 12px;overflow-x:auto;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav button{background:none;border:0;border-bottom:2.5px solid transparent;padding:12px 14px;color:var(--mut);font-size:.87rem;font-weight:600;cursor:pointer;white-space:nowrap;transition:color .12s,border-color .12s,background .12s}
+nav button:hover{color:var(--fg);background:var(--card2)}
 nav button.act{color:var(--pri);border-bottom-color:var(--pri)}
-main{max-width:860px;margin:0 auto 36px;padding:14px 16px}
-.card{background:var(--card);border:1px solid var(--bdr);border-radius:10px;padding:16px;margin-bottom:14px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
-.kpi{padding:10px;border:1px solid var(--bdr);border-radius:8px}
-.kpi label{display:block;font-size:.78rem;color:var(--mut)}.kpi strong{font-size:1.2rem}
-.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:600px){.row{grid-template-columns:1fr}}
-label.f{display:block;margin:10px 0 4px;font-size:.85rem;font-weight:600}
-input,select{width:100%;padding:8px 10px;border:1px solid var(--bdr);border-radius:6px;background:var(--card);color:var(--fg);font-size:.95rem}
-input:disabled{opacity:.5;cursor:not-allowed}
-input[type=checkbox]{width:auto;margin-right:6px}
-.chk{display:flex;align-items:center;margin:10px 0;font-size:.9rem}
-.api-box{margin:14px 0 10px;padding:12px 14px;border:1.5px solid var(--hl-bdr);border-radius:8px;background:var(--hl-bg)}
-.api-box h4{margin:0 0 4px;font-size:.95rem;color:var(--fg)}
-.api-box .chk{margin:4px 0 2px;font-weight:700;font-size:.95rem}
-.btn{background:var(--pri);color:#fff;border:0;border-radius:6px;padding:9px 15px;font-weight:600;cursor:pointer;margin-right:6px;margin-top:8px}
-.btn.sec{background:#5f6b7a}.btn.bad{background:var(--bad)}.btn.ok{background:var(--ok)}
-.badge{display:inline-block;padding:2px 8px;border-radius:12px;font-size:.78rem;font-weight:600;color:#fff}
-.b-ok{background:var(--ok)}.b-bad{background:var(--bad)}.b-warn{background:var(--warn)}
-.hide{display:none}.msg{padding:10px 12px;border-radius:6px;margin-bottom:12px;font-size:.9rem}
-.msg.ok{background:var(--msg-ok-bg);color:var(--msg-ok-fg)}.msg.bad{background:var(--msg-bad-bg);color:var(--msg-bad-fg)}.msg.info{background:var(--msg-info-bg);color:var(--msg-info-fg)}
-#toast{position:fixed;top:20px;right:20px;padding:14px 20px;border-radius:10px;font-size:.95rem;font-weight:700;box-shadow:0 10px 28px rgba(0,0,0,.28);z-index:9999;max-width:min(420px,90vw);text-align:left;border:1px solid rgba(255,255,255,.22)}
-#toast.ok{background:#198754;color:#fff}#toast.bad{background:#dc3545;color:#fff}#toast.info{background:#0f62fe;color:#fff}
-pre{background:rgba(127,127,127,.12);padding:10px;border-radius:6px;overflow:auto;font-size:.8rem;max-height:240px}
-table{width:100%;border-collapse:collapse;font-size:.88rem}td{padding:6px 4px;border-bottom:1px solid var(--bdr)}
-td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut);margin-top:2px}
-a{color:var(--pri)}
+main{max-width:960px;margin:0 auto 42px;padding:18px 16px}
+.card{background:var(--card);border:1px solid var(--bdr);border-radius:var(--rad);padding:18px;margin-bottom:14px;box-shadow:var(--shd)}
+.card h2{margin:0 0 8px;font-size:1.18rem;font-weight:700;letter-spacing:-.01em}
+.card h3{margin:0 0 12px;font-size:.98rem;font-weight:700;color:var(--fg);display:flex;align-items:center;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--bdr-s)}
+.sub-h{margin:16px 0 4px;padding-top:14px;border-top:1px solid var(--bdr-s);font-size:.76rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+.grid{display:grid;grid-template-columns:1.25fr 1fr 1fr 1fr;gap:12px}
+.kpi{background:var(--card);border:1px solid var(--bdr);border-radius:var(--rad);padding:15px 16px;box-shadow:var(--shd);display:flex;flex-direction:column;justify-content:space-between;min-height:92px}
+.kpi-hero{border-top:3px solid var(--pri);background:linear-gradient(180deg,var(--pri-bg) 0%,var(--card) 58%)}
+.kpi label{display:block;font-size:.74rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin-bottom:8px}
+.kpi strong{font-size:1.28rem;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;color:var(--fg);line-height:1.15;word-break:break-word}
+.kpi-hero strong{font-size:1.95rem;color:var(--pri)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label.f{display:block;margin:10px 0 4px;font-size:.82rem;font-weight:600;color:var(--fg)}
+input,select{width:100%;padding:9px 11px;min-height:40px;border:1px solid var(--bdr);border-radius:7px;background:var(--card2);color:var(--fg);font-size:.9rem;font-family:inherit;outline:none;transition:border-color .12s,box-shadow .12s}
+input:focus,select:focus{border-color:var(--pri);box-shadow:0 0 0 3px var(--pri-bg);background:var(--card)}
+input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
+input[type=file]{padding:7px;min-height:40px;cursor:pointer}
+input[type=checkbox]{width:17px;height:17px;min-height:auto;margin:0 8px 0 0;accent-color:var(--pri);flex-shrink:0;cursor:pointer}
+.chk{display:flex;align-items:center;margin:10px 0;font-size:.89rem;font-weight:500;cursor:pointer}
+.api-box{margin:16px 0 12px;padding:13px 15px;border:1.5px solid var(--hl-bdr);border-radius:9px;background:var(--hl-bg)}
+.api-box h4{margin:0 0 4px;font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;color:var(--pri);font-weight:700}
+.api-box .chk{margin:5px 0 3px;font-weight:700;font-size:.93rem}
+.btn-bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--bdr-s)}
+.btn{background:var(--pri);color:#fff;border:1px solid transparent;border-radius:7px;padding:9px 15px;min-height:38px;font-size:.86rem;font-weight:600;cursor:pointer;font-family:inherit;line-height:1.15;transition:background .12s,transform .06s}
+.btn:hover:not(:disabled){background:var(--pri-h)}
+.btn:active:not(:disabled){transform:translateY(1px)}
+.btn:disabled{opacity:.48;cursor:not-allowed}
+.btn.sec{background:var(--card2);color:var(--fg);border-color:var(--bdr)}
+.btn.sec:hover:not(:disabled){background:var(--bdr-s)}
+.btn.bad{background:var(--bad-bg);color:var(--bad);border-color:var(--bad-bdr)}
+.btn.bad:hover:not(:disabled){background:var(--bad);color:#fff;border-color:var(--bad)}
+.btn.ok{background:var(--ok);color:#fff}
+.btn.ok:hover:not(:disabled){filter:brightness(.93)}
+.btn:focus-visible,.theme-btn:focus-visible,nav button:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+.badge{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:.74rem;font-weight:700;letter-spacing:.02em;white-space:nowrap;border:1px solid transparent}
+.b-ok{background:var(--ok);color:#fff}.b-bad{background:var(--bad);color:#fff}.b-warn{background:var(--warn);color:#fff}.b-mut{background:var(--card2);color:var(--mut);border-color:var(--bdr)}
+.pill{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:.78rem;font-weight:700;border:1px solid transparent}
+.pill-ok{background:var(--ok-bg);color:var(--ok);border-color:var(--ok-bdr)}
+.pill-bad{background:var(--bad-bg);color:var(--bad);border-color:var(--bad-bdr)}
+.pill-warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn-bdr)}
+.pill-mut{background:var(--card2);color:var(--mut);border-color:var(--bdr)}
+.hide{display:none!important}
+.msg{padding:11px 14px;border-radius:8px;margin-bottom:14px;font-size:.89rem;font-weight:500;border:1px solid transparent;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.msg.ok{background:var(--msg-ok-bg);color:var(--msg-ok-fg);border-color:var(--ok-bdr)}
+.msg.bad{background:var(--msg-bad-bg);color:var(--msg-bad-fg);border-color:var(--bad-bdr)}
+.msg.info{background:var(--msg-info-bg);color:var(--msg-info-fg);border-color:var(--info-bdr)}
+#toast{position:fixed;top:16px;right:16px;padding:12px 18px;border-radius:9px;font-size:.89rem;font-weight:600;box-shadow:0 12px 30px rgba(0,0,0,.28);z-index:9999;max-width:min(420px,calc(100vw - 32px));text-align:left;border:1px solid rgba(255,255,255,.2)}
+#toast.ok{background:#157347;color:#fff}#toast.bad{background:#b42318;color:#fff}#toast.info{background:#0b5ed7;color:#fff}
+pre{background:var(--pre-bg);color:var(--pre-fg);padding:12px 14px;border-radius:8px;border:1px solid var(--bdr);overflow:auto;font-size:.79rem;line-height:1.5;max-height:260px;margin:0;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+table{width:100%;border-collapse:collapse;font-size:.88rem}
+td{padding:8px 4px;border-bottom:1px solid var(--bdr-s);vertical-align:top;word-break:break-word}
+tr:last-child td{border-bottom:0}
+td:first-child{color:var(--mut);width:44%;font-weight:500}
+td:last-child{font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
+.hint{font-size:.79rem;color:var(--mut);margin-top:4px;line-height:1.45}
+.scan-grid{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.scan-grid .btn{margin:0;font-size:.8rem;padding:6px 11px;min-height:34px}
+.bin-box{background:var(--card2);border:1px solid var(--bdr-s);border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:.82rem;line-height:1.55;color:var(--mut)}
+.bin-box strong{color:var(--fg)}
+.upd-out:not(:empty){margin-top:10px;padding:9px 12px;border-radius:7px;background:var(--card2);border:1px solid var(--bdr);color:var(--fg)}
+.svg-wrap{background:#f8fafc;border:1px solid var(--bdr);border-radius:8px;padding:10px;display:flex;justify-content:center}
+.note-box{margin-top:10px;padding:9px 12px;border-radius:7px;background:var(--warn-bg);border:1px solid var(--warn-bdr);color:var(--warn);font-size:.82rem;line-height:1.45}
+.danger-card{border-color:var(--bad-bdr)}
+.danger-card h3{color:var(--bad)}
+code{background:var(--card2);border:1px solid var(--bdr-s);padding:1px 5px;border-radius:4px;font-size:.88em;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+a{color:var(--pri);text-decoration:none}a:hover{text-decoration:underline}
+.btn-wrap-plain .btn{margin:0}
+.kpi-gap{margin-bottom:14px}
+@media(max-width:780px){.grid{grid-template-columns:1fr 1fr}.kpi-hero strong{font-size:1.75rem}}
+@media(max-width:600px){
+  .hdr-in{padding:12px 14px}
+  main{padding:14px 12px}
+  .card{padding:14px}
+  .row{grid-template-columns:1fr;gap:4px}
+  td:first-child{width:46%}
+  td:last-child{text-align:right}
+  .btn{min-height:42px}
+  input,select{min-height:42px;font-size:.95rem}
+  .btn-bar .btn{flex:1 1 auto;text-align:center}
+}
+@media(max-width:480px){
+  .hdr-in{gap:8px}
+  .hdr-right{width:100%;justify-content:space-between}
+  .grid{grid-template-columns:1fr}
+  .kpi{min-height:auto;flex-direction:row;align-items:center;justify-content:space-between}
+  .kpi label{margin-bottom:0}
+  .kpi-hero strong{font-size:1.55rem}
+  td:first-child,td:last-child{display:block;width:100%;text-align:left;padding:2px 0}
+  tr{display:block;padding:7px 0;border-bottom:1px solid var(--bdr-s)}
+  tr:last-child{border-bottom:0}
+  td{border-bottom:0}
+  .btn-bar .btn{width:100%}
+}
 </style>
 <script>try{const t=localStorage.getItem('otn_theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch{}</script>
 </head>
 <body>
 <header>
-  <div><h1 id="hdrName">OpenTempNode</h1><small id="hdrMeta">Laden...</small></div>
-  <div class="hdr-right">
-    <button id="btnTheme" class="theme-btn" type="button" onclick="toggleTheme()" aria-label="Thema wisselen">Donker</button>
-    <span id="hdrBadge" class="badge b-warn">Status</span>
+  <div class="hdr-in">
+    <div class="brand">
+      <div class="brand-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>
+      </div>
+      <div class="brand-txt">
+        <h1 id="hdrName">OpenTempNode</h1>
+        <small id="hdrMeta">Laden...</small>
+      </div>
+    </div>
+    <div class="hdr-right">
+      <button id="btnTheme" class="theme-btn" type="button" onclick="toggleTheme()" aria-label="Thema wisselen">Donker</button>
+      <span id="hdrBadge" class="badge b-warn">Status</span>
+    </div>
   </div>
 </header>
-<nav id="tabs">
-  <button class="act" data-t="status">Status</button>
-  <button data-t="wifi">Netwerk</button>
-  <button data-t="api">API &amp; Auth</button>
-  <button data-t="sys">Systeem</button>
-  <button data-t="maint">Onderhoud</button>
-  <button data-t="help">Hulp</button>
-</nav>
+<div class="nav-wrap">
+  <nav id="tabs">
+    <button class="act" data-t="status">Status</button>
+    <button data-t="wifi">Netwerk</button>
+    <button data-t="api">API &amp; Auth</button>
+    <button data-t="sys">Systeem</button>
+    <button data-t="maint">Onderhoud</button>
+    <button data-t="help">Hulp</button>
+  </nav>
+</div>
 <main>
   <div id="msg" class="msg hide"></div>
   <section id="tab-setup" class="hide">
     <div class="card">
-      <h2 style="margin-top:0">Eerste keer instellen</h2>
-      <p class="hint" style="font-size:.94rem;line-height:1.5;margin-bottom:14px">
+      <h2>Eerste keer instellen</h2>
+      <p class="hint" style="font-size:.9rem;margin-bottom:14px">
         Kies eerst een eigen wachtwoord om de instellingen van deze sensor te beveiligen.
         Je logt straks in met gebruikersnaam <strong><code>admin</code></strong> en dit wachtwoord.
       </p>
@@ -90,11 +179,11 @@ a{color:var(--pri)}
       </div>
       <label class="chk"><input type="checkbox" id="setup_show_pwd" onchange="toggleSetupPwd()"> Wachtwoord tonen tijdens typen</label>
 
-      <div id="setupWifiBox" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--bdr)">
-        <h3 style="margin:0 0 6px">Jouw WiFi-netwerk</h3>
-        <p id="setupWifiHint" class="hint" style="font-size:.88rem;margin:0 0 8px"></p>
+      <div id="setupWifiBox" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--bdr-s)">
+        <h3 style="border-bottom:0;padding-bottom:4px;margin-bottom:4px">Jouw WiFi-netwerk</h3>
+        <p id="setupWifiHint" class="hint" style="font-size:.86rem;margin:0 0 10px"></p>
         <button class="btn sec" type="button" onclick="scanSetupWifi()">Netwerken scannen</button>
-        <div id="setupScanList"></div>
+        <div id="setupScanList" class="scan-grid"></div>
         <div class="row">
           <div>
             <label class="f" for="setup_ssid">WiFi-naam (SSID)</label>
@@ -107,24 +196,24 @@ a{color:var(--pri)}
         </div>
       </div>
 
-      <button class="btn ok" style="margin-top:14px" type="button" onclick="submitSetup()">Opslaan &amp; starten</button>
-      <button id="btnSetupReload" class="btn hide" type="button" onclick="location.reload()">Doorgaan naar inloggen</button>
+      <div class="btn-bar">
+        <button class="btn ok" type="button" onclick="submitSetup()">Opslaan &amp; starten</button>
+        <button id="btnSetupReload" class="btn hide" type="button" onclick="location.reload()">Doorgaan naar inloggen</button>
+      </div>
     </div>
   </section>
 
   <div id="updBanner" class="msg info hide">
     <span id="updBannerTxt"></span>
-    <button class="btn ok" style="margin:0 0 0 10px;padding:5px 10px" onclick="installOta()">OK &ndash; installeer</button>
+    <button class="btn ok" style="min-height:32px;padding:6px 12px" onclick="installOta()">OK &ndash; installeer</button>
   </div>
 
   <section id="tab-status">
-    <div class="card">
-      <div class="grid">
-        <div class="kpi"><label>Actuele temperatuur</label><strong id="sTemp">-</strong></div>
-        <div class="kpi"><label>Min / Max</label><strong id="sMinMax">-</strong></div>
-        <div class="kpi"><label>Geldige metingen</label><strong id="sCount">0</strong></div>
-        <div class="kpi"><label>WiFi signaal (RSSI)</label><strong id="sRssi">-</strong></div>
-      </div>
+    <div class="grid kpi-gap">
+      <div class="kpi kpi-hero"><label>Actuele temperatuur</label><strong id="sTemp">-</strong></div>
+      <div class="kpi"><label>Min / Max</label><strong id="sMinMax">-</strong></div>
+      <div class="kpi"><label>Geldige metingen</label><strong id="sCount">0</strong></div>
+      <div class="kpi"><label>WiFi signaal (RSSI)</label><strong id="sRssi">-</strong></div>
     </div>
     <div class="card">
       <h3>Sensor &amp; Verzendstatus</h3>
@@ -140,35 +229,51 @@ a{color:var(--pri)}
         <tr><td>Firmware-update</td><td id="sOta">-</td></tr>
         <tr id="rowErr" class="hide"><td>Laatste foutmelding</td><td id="sErr">-</td></tr>
       </table>
-      <button class="btn" onclick="doPost('/api/sensor/read','Meting uitgevoerd')">Nu meten</button>
-      <button class="btn ok" onclick="runTestSend()">Test API-verzending</button>
+      <div class="btn-bar">
+        <button class="btn" onclick="doPost('/api/sensor/read','Meting uitgevoerd')">Nu meten</button>
+        <button class="btn ok" onclick="runTestSend()">Test API-verzending</button>
+      </div>
     </div>
   </section>
 
   <section id="tab-wifi" class="hide">
     <div class="card">
-      <h3>WiFi-netwerk</h3>
+      <h3>Huidige verbinding</h3>
       <table>
         <tr><td>Status</td><td id="wStatus">-</td></tr>
         <tr><td>IP-adres</td><td id="wIp">-</td></tr>
         <tr><td>RSSI</td><td id="wRssi">-</td></tr>
         <tr><td>AP fallback</td><td id="wAp">-</td></tr>
       </table>
-      <button class="btn sec" onclick="scanWifi()">Netwerken scannen</button>
-      <div id="scanList"></div>
-      <label class="f" for="wifi_ssid">SSID</label>
-      <input id="wifi_ssid" maxlength="32">
-      <label class="f" for="wifi_password">WiFi-wachtwoord</label>
-      <input id="wifi_password" type="password" maxlength="64" placeholder="Leeg laten om huidige te behouden">
-      <div class="hint" id="wifiPwdHint"></div>
-      <button class="btn" onclick="saveCfg({wifi_ssid:val('wifi_ssid'),wifi_password:val('wifi_password')})">WiFi opslaan</button>
-      <button class="btn bad" onclick="if(confirm('WiFi-wachtwoord wissen (bijv. voor een open netwerk)?'))saveCfg({clear_wifi_password:true})">WiFi-wachtwoord wissen</button>
+      <div class="btn-bar">
+        <button class="btn sec" onclick="scanWifi()">Netwerken scannen</button>
+      </div>
+      <div id="scanList" class="scan-grid"></div>
+    </div>
+    <div class="card">
+      <h3>WiFi-netwerk instellen</h3>
+      <div class="row">
+        <div>
+          <label class="f" for="wifi_ssid">SSID</label>
+          <input id="wifi_ssid" maxlength="32">
+        </div>
+        <div>
+          <label class="f" for="wifi_password">WiFi-wachtwoord</label>
+          <input id="wifi_password" type="password" maxlength="64" placeholder="Leeg laten om huidige te behouden">
+          <div class="hint" id="wifiPwdHint"></div>
+        </div>
+      </div>
+      <div class="btn-bar">
+        <button class="btn" onclick="saveCfg({wifi_ssid:val('wifi_ssid'),wifi_password:val('wifi_password')})">WiFi opslaan</button>
+        <button class="btn bad" onclick="if(confirm('WiFi-wachtwoord wissen (bijv. voor een open netwerk)?'))saveCfg({clear_wifi_password:true})">WiFi-wachtwoord wissen</button>
+      </div>
     </div>
   </section>
 
   <section id="tab-api" class="hide">
     <div class="card">
       <h3>Apparaat, Sensor &amp; API-instellingen</h3>
+      <div class="sub-h" style="margin-top:0;padding-top:0;border-top:0">Apparaat &amp; Sensor</div>
       <div class="row">
         <div>
           <label class="f" for="device_name">Apparaatnaam</label>
@@ -203,6 +308,7 @@ a{color:var(--pri)}
         <label class="chk"><input type="checkbox" id="api_enabled"> API-verzending inschakelen</label>
         <div class="hint">Schakel dit in om meetgegevens automatisch naar jouw eigen server te versturen.</div>
       </div>
+      <div class="sub-h" style="margin-top:6px">Server &amp; Verbinding</div>
       <div class="row">
         <div><label class="f" for="api_https">Protocol</label>
           <select id="api_https" onchange="syncPort()">
@@ -218,24 +324,38 @@ a{color:var(--pri)}
       </div>
       <div class="row">
         <div><label class="f" for="timeout_sec">HTTP time-out (sec)</label><input id="timeout_sec" type="number" min="3" max="60"></div>
-        <div><label class="f" for="api_key">API-key (optioneel)</label><input id="api_key" type="password" maxlength="128" placeholder="Leeg laten om huidige te behouden"></div>
+        <div></div>
       </div>
-      <div class="hint" id="apiKeyHint"></div>
-      <div class="hint">Alleen invullen als jouw server een token vereist.</div>
+      <div class="sub-h">Authenticatie &amp; Beveiliging</div>
       <div class="row">
-        <div><label class="f" for="auth_mode">Authenticatiemodus</label>
+        <div>
+          <label class="f" for="api_key">API-key (optioneel)</label>
+          <input id="api_key" type="password" maxlength="128" placeholder="Leeg laten om huidige te behouden">
+          <div class="hint" id="apiKeyHint"></div>
+          <div class="hint">Alleen invullen als jouw server een token vereist.</div>
+        </div>
+        <div>
+          <label class="f" for="auth_mode">Authenticatiemodus</label>
           <select id="auth_mode" onchange="toggleAuthMode()">
             <option value="bearer">Bearer / X-API-Key (standaard, compatibel)</option>
             <option value="hmac_only">Alleen HMAC-SHA256 (geen sleutel in header)</option>
           </select>
         </div>
-        <div><label class="f" for="hmac_secret">HMAC-secret (optioneel, apart)</label><input id="hmac_secret" type="password" maxlength="128" placeholder="Leeg laten om huidige te behouden"></div>
       </div>
-      <div class="hint" id="hmacSecretHint"></div>
+      <div class="row">
+        <div>
+          <label class="f" for="hmac_secret">HMAC-secret (optioneel, apart)</label>
+          <input id="hmac_secret" type="password" maxlength="128" placeholder="Leeg laten om huidige te behouden">
+          <div class="hint" id="hmacSecretHint"></div>
+        </div>
+        <div></div>
+      </div>
       <div id="hmacChkRow"><label class="chk"><input type="checkbox" id="api_hmac"> Verzend extra HMAC-SHA256 handtekening (X-Signature)</label></div>
-      <button class="btn" onclick="saveApi()">Instellingen opslaan</button>
-      <button class="btn bad" onclick="if(confirm('API-key wissen?'))saveCfg({clear_api_key:true})">API-key wissen</button>
-      <button class="btn bad" onclick="if(confirm('HMAC-secret wissen?'))saveCfg({clear_hmac_secret:true})">HMAC-secret wissen</button>
+      <div class="btn-bar">
+        <button class="btn" onclick="saveApi()">Instellingen opslaan</button>
+        <button class="btn bad" onclick="if(confirm('API-key wissen?'))saveCfg({clear_api_key:true})">API-key wissen</button>
+        <button class="btn bad" onclick="if(confirm('HMAC-secret wissen?'))saveCfg({clear_hmac_secret:true})">HMAC-secret wissen</button>
+      </div>
     </div>
   </section>
 
@@ -251,23 +371,23 @@ a{color:var(--pri)}
         <tr><td>Vrij geheugen (heap)</td><td id="yHeap">-</td></tr>
         <tr><td>Heap fragmentatie</td><td id="yFrag">-</td></tr>
         <tr><td>Reset-reden</td><td id="yReset">-</td></tr>
-        <tr id="rowResetInfo" class="hide"><td>Reset-info (epc1)</td><td id="yResetInfo" style="word-break:break-all;font-family:monospace;font-size:.82rem">-</td></tr>
+        <tr id="rowResetInfo" class="hide"><td>Reset-info (epc1)</td><td id="yResetInfo" style="word-break:break-all;font-family:monospace;font-size:.8rem">-</td></tr>
         <tr id="rowPrevStop" class="hide"><td>Vorige stop (RTC)</td><td id="yPrevStop">-</td></tr>
         <tr><td>NTP gesynchroniseerd</td><td id="yNtp">-</td></tr>
       </table>
     </div>
     <div class="card">
       <h3>Recente meldingen &amp; foutlog</h3>
-      <div id="yDebugNote" class="hint hide" style="margin-bottom:6px"><strong>BETA DEBUG actief:</strong> uitgebreide sensor-, netwerk- en heap-logging (24 regels + RTC/flash snapshot).</div>
+      <div id="yDebugNote" class="note-box hide" style="margin:0 0 10px"><strong>BETA DEBUG actief:</strong> uitgebreide sensor-, netwerk- en heap-logging (24 regels + RTC/flash snapshot).</div>
       <pre id="yLog">Laden...</pre>
-      <div id="yPrevLogWrap" class="hide" style="margin-top:10px">
-        <div class="hint" style="margin-bottom:4px"><strong>Opgeslagen log vóór laatste TX/herstart:</strong></div>
+      <div id="yPrevLogWrap" class="hide" style="margin-top:12px">
+        <div class="hint" style="margin-bottom:5px"><strong>Opgeslagen log vóór laatste TX/herstart:</strong></div>
         <pre id="yPrevLog"></pre>
       </div>
     </div>
     <div class="card">
       <h3>Over OpenTempNode</h3>
-      <p class="hint" style="font-size:.88rem;line-height:1.5">
+      <p class="hint" style="font-size:.86rem;line-height:1.55;margin:0">
         Compacte open-source firmware (MIT) voor DS18B20-, DHT22- en BMP280-sensoren op ESP8266, ESP32 en ESP32-S3.
         Ontwikkeld voor betrouwbare, zelfstandige werking met strikte HTTPS/TLS-validatie en handmatig bevestigde OTA-updates.
         Met dank aan Sensor.Community, OneWireNg, DHTesp, ArduinoJson en ESP Web Tools.
@@ -292,14 +412,16 @@ a{color:var(--pri)}
       <input id="ota_manifest_url" maxlength="192" placeholder="bijv. https://domein.nl/ota">
       <div class="hint">Bij een basis-URL wordt automatisch <code>/stable.json</code> of <code>/beta.json</code> gebruikt.</div>
       <label class="chk"><input type="checkbox" id="ota_report_header"> <span>Stuur header <code>X-Update-Available</code> mee naar API (standaard uit)</span></label>
-      <button class="btn" onclick="saveOta()">Update-instellingen opslaan</button>
-      <button class="btn sec" onclick="checkUpdate()">Nu controleren</button>
-      <button class="btn ok hide" id="btnInstallOta" onclick="installOta()">Installeer update</button>
-      <div id="updOut" class="hint" style="margin-top:8px"></div>
+      <div class="btn-bar">
+        <button class="btn" onclick="saveOta()">Update-instellingen opslaan</button>
+        <button class="btn sec" onclick="checkUpdate()">Nu controleren</button>
+        <button class="btn ok hide" id="btnInstallOta" onclick="installOta()">Installeer update</button>
+      </div>
+      <div id="updOut" class="hint upd-out"></div>
     </div>
     <div id="otaUploadCard" class="card">
       <h3>Handmatige firmware-upload (.bin)</h3>
-      <div id="otaBinInfo" class="hint" style="margin-bottom:8px;line-height:1.5">
+      <div id="otaBinInfo" class="bin-box">
         Benodigd bestand voor dit bordje: <strong id="otaBinName">-</strong><br>
         <a href="https://github.com/Laav/OpenTempNode/releases" target="_blank" rel="noopener">Alle releases bekijken op GitHub</a>
         <span id="otaDirectLinks"></span>
@@ -307,10 +429,12 @@ a{color:var(--pri)}
       <form id="otaForm" onsubmit="return uploadOta(event)">
         <label class="f" for="otaFile">Upload firmwarebestand (.bin)</label>
         <input type="file" id="otaFile" accept=".bin" required>
-        <button class="btn" id="btnUploadOta" type="submit">Firmware uploaden &amp; bijwerken</button>
+        <div class="btn-bar">
+          <button class="btn" id="btnUploadOta" type="submit">Firmware uploaden &amp; bijwerken</button>
+        </div>
       </form>
-      <div id="otaNoSupport" class="hint hide">Dit bordje ondersteunt geen zelfstandige firmware-update (OTA). Controleren op nieuwe versies blijft beschikbaar; updaten gaat via USB.</div>
-      <div id="otaAdminReq" class="hint hide">Let op: stel eerst een admin-wachtwoord in onder <em>Webinterface beveiliging</em> om OTA-updates, firmware-upload (.bin) en de manifest-URL te gebruiken.</div>
+      <div id="otaNoSupport" class="note-box hide">Dit bordje ondersteunt geen zelfstandige firmware-update (OTA). Controleren op nieuwe versies blijft beschikbaar; updaten gaat via USB.</div>
+      <div id="otaAdminReq" class="note-box hide">Let op: stel eerst een admin-wachtwoord in onder <em>Webinterface beveiliging</em> om OTA-updates, firmware-upload (.bin) en de manifest-URL te gebruiken.</div>
       <div id="otaPct" class="hint"></div>
     </div>
     <div class="card">
@@ -320,45 +444,51 @@ a{color:var(--pri)}
         <div><label class="f" for="admin_password">Nieuw admin-wachtwoord</label><input id="admin_password" type="password" maxlength="64" placeholder="Leeg laten om te behouden"></div>
       </div>
       <div class="hint" id="admHint"></div>
-      <button class="btn" onclick="saveCfg({admin_user:val('admin_user'),admin_password:val('admin_password')})">Beveiliging opslaan</button>
-      <div class="hint" style="margin-top:6px">Een beheerwachtwoord is verplicht. Wachtwoord vergeten? Sluit het bordje aan via USB en kies op de flasherpagina <em>Erase device</em>.</div>
+      <div class="btn-bar">
+        <button class="btn" onclick="saveCfg({admin_user:val('admin_user'),admin_password:val('admin_password')})">Beveiliging opslaan</button>
+      </div>
+      <div class="hint" style="margin-top:8px">Een beheerwachtwoord is verplicht. Wachtwoord vergeten? Sluit het bordje aan via USB en kies op de flasherpagina <em>Erase device</em>.</div>
     </div>
-    <div class="card">
+    <div class="card danger-card">
       <h3>Apparaatbeheer</h3>
-      <button class="btn sec" onclick="if(confirm('Apparaat herstarten?'))doPost('/api/reboot','Herstarten gestart')">Herstart apparaat</button>
-      <button class="btn bad" onclick="if(confirm('Alle instellingen wissen en terug naar fabrieksinstellingen?'))doPost('/api/factory-reset','Fabrieksinstellingen hersteld')">Fabrieksinstellingen herstellen</button>
+      <div class="btn-bar" style="border-top:0;padding-top:0;margin-top:0">
+        <button class="btn sec" onclick="if(confirm('Apparaat herstarten?'))doPost('/api/reboot','Herstarten gestart')">Herstart apparaat</button>
+        <button class="btn bad" onclick="if(confirm('Alle instellingen wissen en terug naar fabrieksinstellingen?'))doPost('/api/factory-reset','Fabrieksinstellingen hersteld')">Fabrieksinstellingen herstellen</button>
+      </div>
     </div>
   </section>
 
   <section id="tab-help" class="hide">
     <div class="card">
       <h3>Sensoren herkennen &amp; aansluiten</h3>
-      <p class="hint" style="font-size:.88rem">Standaardpinnen voor ESP8266 (NodeMCU / D1 mini). Gebruik je een andere pin? Pas die dan aan onder <strong>API &amp; Auth</strong>.</p>
+      <p class="hint" style="font-size:.87rem;margin:0">Standaardpinnen voor ESP8266 (NodeMCU / D1 mini). Gebruik je een andere pin? Pas die dan aan onder <strong>API &amp; Auth</strong>.</p>
     </div>
 
     <div class="card">
       <h3>1. DS18B20 (temperatuur, 1-Wire)</h3>
       <div class="row" style="align-items:center">
-        <svg viewBox="0 0 260 110" width="100%" style="max-width:260px" aria-label="DS18B20 aansluitschema">
-          <rect x="12" y="18" width="76" height="58" rx="6" fill="#2b3440"/>
-          <text x="50" y="45" fill="#fff" font-size="11" text-anchor="middle" font-family="sans-serif">DS18B20</text>
-          <text x="50" y="60" fill="#9fb0c3" font-size="9" text-anchor="middle" font-family="sans-serif">TO-92 / kabel</text>
-          <line x1="88" y1="28" x2="185" y2="28" stroke="#dc3545" stroke-width="2.5"/>
-          <line x1="88" y1="47" x2="185" y2="47" stroke="#d97706" stroke-width="2.5"/>
-          <line x1="88" y1="66" x2="185" y2="66" stroke="#475569" stroke-width="2.5"/>
-          <line x1="138" y1="28" x2="138" y2="33" stroke="#0f62fe" stroke-width="2"/>
-          <rect x="131" y="33" width="14" height="9" rx="2" fill="#e2e8f0" stroke="#0f62fe" stroke-width="1.5"/>
-          <line x1="138" y1="42" x2="138" y2="47" stroke="#0f62fe" stroke-width="2"/>
-          <text x="150" y="40" fill="#0f62fe" font-size="8.5" font-family="sans-serif">4.7k&Omega;</text>
-          <rect x="185" y="16" width="65" height="62" rx="6" fill="#eef2f6" stroke="#94a3b8"/>
-          <text x="192" y="32" fill="#dc3545" font-size="10" font-weight="bold" font-family="sans-serif">3V3</text>
-          <text x="192" y="51" fill="#b45309" font-size="10" font-weight="bold" font-family="sans-serif">D7 (G13)</text>
-          <text x="192" y="70" fill="#334155" font-size="10" font-weight="bold" font-family="sans-serif">GND</text>
-          <text x="130" y="98" fill="#5f6b7a" font-size="9" text-anchor="middle" font-family="sans-serif">Rood = 3V3 &bull; Geel/Wit = Data &bull; Zwart = GND</text>
-        </svg>
+        <div class="svg-wrap">
+          <svg viewBox="0 0 260 110" width="100%" style="max-width:260px" aria-label="DS18B20 aansluitschema">
+            <rect x="12" y="18" width="76" height="58" rx="6" fill="#2b3440"/>
+            <text x="50" y="45" fill="#fff" font-size="11" text-anchor="middle" font-family="sans-serif">DS18B20</text>
+            <text x="50" y="60" fill="#9fb0c3" font-size="9" text-anchor="middle" font-family="sans-serif">TO-92 / kabel</text>
+            <line x1="88" y1="28" x2="185" y2="28" stroke="#dc3545" stroke-width="2.5"/>
+            <line x1="88" y1="47" x2="185" y2="47" stroke="#d97706" stroke-width="2.5"/>
+            <line x1="88" y1="66" x2="185" y2="66" stroke="#475569" stroke-width="2.5"/>
+            <line x1="138" y1="28" x2="138" y2="33" stroke="#0f62fe" stroke-width="2"/>
+            <rect x="131" y="33" width="14" height="9" rx="2" fill="#e2e8f0" stroke="#0f62fe" stroke-width="1.5"/>
+            <line x1="138" y1="42" x2="138" y2="47" stroke="#0f62fe" stroke-width="2"/>
+            <text x="150" y="40" fill="#0f62fe" font-size="8.5" font-family="sans-serif">4.7k&Omega;</text>
+            <rect x="185" y="16" width="65" height="62" rx="6" fill="#eef2f6" stroke="#94a3b8"/>
+            <text x="192" y="32" fill="#dc3545" font-size="10" font-weight="bold" font-family="sans-serif">3V3</text>
+            <text x="192" y="51" fill="#b45309" font-size="10" font-weight="bold" font-family="sans-serif">D7 (G13)</text>
+            <text x="192" y="70" fill="#334155" font-size="10" font-weight="bold" font-family="sans-serif">GND</text>
+            <text x="130" y="98" fill="#5f6b7a" font-size="9" text-anchor="middle" font-family="sans-serif">Rood = 3V3 &bull; Geel/Wit = Data &bull; Zwart = GND</text>
+          </svg>
+        </div>
         <div>
-          <p style="margin:0 0 6px;font-size:.92rem"><strong>Herkenning:</strong> kleine zwarte halfronde transistor (3 pootjes) óf waterdichte stalen probe aan een 3-aderige kabel.</p>
-          <p class="hint" style="font-size:.86rem">Meestal aangesloten op <strong><code>D7</code> (<code>GPIO13</code>)</strong>. Plaats een 4,7 k&Omega; weerstand tussen <code>3V3</code> en <code>DATA</code> als die nog niet op het bordje zit.</p>
+          <p style="margin:0 0 6px;font-size:.91rem"><strong>Herkenning:</strong> kleine zwarte halfronde transistor (3 pootjes) óf waterdichte stalen probe aan een 3-aderige kabel.</p>
+          <p class="hint" style="font-size:.85rem">Meestal aangesloten op <strong><code>D7</code> (<code>GPIO13</code>)</strong>. Plaats een 4,7 k&Omega; weerstand tussen <code>3V3</code> en <code>DATA</code> als die nog niet op het bordje zit.</p>
         </div>
       </div>
     </div>
@@ -366,24 +496,26 @@ a{color:var(--pri)}
     <div class="card">
       <h3>2. DHT22 / AM2302 (temperatuur + luchtvochtigheid)</h3>
       <div class="row" style="align-items:center">
-        <svg viewBox="0 0 260 110" width="100%" style="max-width:260px" aria-label="DHT22 aansluitschema">
-          <rect x="12" y="14" width="76" height="66" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
-          <line x1="24" y1="26" x2="76" y2="26" stroke="#cbd5e1" stroke-width="3"/>
-          <line x1="24" y1="35" x2="76" y2="35" stroke="#cbd5e1" stroke-width="3"/>
-          <line x1="24" y1="44" x2="76" y2="44" stroke="#cbd5e1" stroke-width="3"/>
-          <text x="50" y="65" fill="#334155" font-size="11" font-weight="bold" text-anchor="middle" font-family="sans-serif">DHT22</text>
-          <line x1="88" y1="28" x2="185" y2="28" stroke="#dc3545" stroke-width="2.5"/>
-          <line x1="88" y1="47" x2="185" y2="47" stroke="#d97706" stroke-width="2.5"/>
-          <line x1="88" y1="66" x2="185" y2="66" stroke="#475569" stroke-width="2.5"/>
-          <rect x="185" y="16" width="65" height="62" rx="6" fill="#eef2f6" stroke="#94a3b8"/>
-          <text x="192" y="32" fill="#dc3545" font-size="10" font-weight="bold" font-family="sans-serif">3V3</text>
-          <text x="192" y="51" fill="#b45309" font-size="10" font-weight="bold" font-family="sans-serif">D7 (G13)</text>
-          <text x="192" y="70" fill="#334155" font-size="10" font-weight="bold" font-family="sans-serif">GND</text>
-          <text x="130" y="98" fill="#5f6b7a" font-size="9" text-anchor="middle" font-family="sans-serif">Pin 1: VCC &bull; Pin 2: DATA &bull; Pin 4: GND (pin 3 leeg)</text>
-        </svg>
+        <div class="svg-wrap">
+          <svg viewBox="0 0 260 110" width="100%" style="max-width:260px" aria-label="DHT22 aansluitschema">
+            <rect x="12" y="14" width="76" height="66" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+            <line x1="24" y1="26" x2="76" y2="26" stroke="#cbd5e1" stroke-width="3"/>
+            <line x1="24" y1="35" x2="76" y2="35" stroke="#cbd5e1" stroke-width="3"/>
+            <line x1="24" y1="44" x2="76" y2="44" stroke="#cbd5e1" stroke-width="3"/>
+            <text x="50" y="65" fill="#334155" font-size="11" font-weight="bold" text-anchor="middle" font-family="sans-serif">DHT22</text>
+            <line x1="88" y1="28" x2="185" y2="28" stroke="#dc3545" stroke-width="2.5"/>
+            <line x1="88" y1="47" x2="185" y2="47" stroke="#d97706" stroke-width="2.5"/>
+            <line x1="88" y1="66" x2="185" y2="66" stroke="#475569" stroke-width="2.5"/>
+            <rect x="185" y="16" width="65" height="62" rx="6" fill="#eef2f6" stroke="#94a3b8"/>
+            <text x="192" y="32" fill="#dc3545" font-size="10" font-weight="bold" font-family="sans-serif">3V3</text>
+            <text x="192" y="51" fill="#b45309" font-size="10" font-weight="bold" font-family="sans-serif">D7 (G13)</text>
+            <text x="192" y="70" fill="#334155" font-size="10" font-weight="bold" font-family="sans-serif">GND</text>
+            <text x="130" y="98" fill="#5f6b7a" font-size="9" text-anchor="middle" font-family="sans-serif">Pin 1: VCC &bull; Pin 2: DATA &bull; Pin 4: GND (pin 3 leeg)</text>
+          </svg>
+        </div>
         <div>
-          <p style="margin:0 0 6px;font-size:.92rem"><strong>Herkenning:</strong> witte geribbelde kunststof behuizing met 4 pootjes (of 3 pinnen op een klein printje: <code>+</code>, <code>out</code>, <code>-</code>).</p>
-          <p class="hint" style="font-size:.86rem">Meestal aangesloten op <strong><code>D7</code> (<code>GPIO13</code>)</strong>. Kies in <em>API &amp; Auth</em> sensortype <code>DHT22</code>.</p>
+          <p style="margin:0 0 6px;font-size:.91rem"><strong>Herkenning:</strong> witte geribbelde kunststof behuizing met 4 pootjes (of 3 pinnen op een klein printje: <code>+</code>, <code>out</code>, <code>-</code>).</p>
+          <p class="hint" style="font-size:.85rem">Meestal aangesloten op <strong><code>D7</code> (<code>GPIO13</code>)</strong>. Kies in <em>API &amp; Auth</em> sensortype <code>DHT22</code>.</p>
         </div>
       </div>
     </div>
@@ -391,31 +523,33 @@ a{color:var(--pri)}
     <div class="card">
       <h3>3. BMP280 (temperatuur + luchtdruk, I2C)</h3>
       <div class="row" style="align-items:center">
-        <svg viewBox="0 0 260 120" width="100%" style="max-width:260px" aria-label="BMP280 aansluitschema">
-          <rect x="12" y="14" width="76" height="76" rx="6" fill="#4c1d95"/>
-          <rect x="38" y="32" width="18" height="18" rx="2" fill="#cbd5e1"/>
-          <text x="50" y="74" fill="#fff" font-size="11" font-weight="bold" text-anchor="middle" font-family="sans-serif">BMP280</text>
-          <line x1="88" y1="24" x2="185" y2="24" stroke="#dc3545" stroke-width="2.5"/>
-          <line x1="88" y1="42" x2="185" y2="42" stroke="#475569" stroke-width="2.5"/>
-          <line x1="88" y1="60" x2="185" y2="60" stroke="#0f62fe" stroke-width="2.5"/>
-          <line x1="88" y1="78" x2="185" y2="78" stroke="#198754" stroke-width="2.5"/>
-          <rect x="185" y="12" width="65" height="78" rx="6" fill="#eef2f6" stroke="#94a3b8"/>
-          <text x="192" y="28" fill="#dc3545" font-size="10" font-weight="bold" font-family="sans-serif">3V3</text>
-          <text x="192" y="46" fill="#334155" font-size="10" font-weight="bold" font-family="sans-serif">GND</text>
-          <text x="192" y="64" fill="#0f62fe" font-size="10" font-weight="bold" font-family="sans-serif">D2 (SDA)</text>
-          <text x="192" y="82" fill="#198754" font-size="10" font-weight="bold" font-family="sans-serif">D1 (SCL)</text>
-          <text x="130" y="108" fill="#5f6b7a" font-size="9" text-anchor="middle" font-family="sans-serif">VCC &bull; GND &bull; SDA (GPIO4) &bull; SCL (GPIO5)</text>
-        </svg>
+        <div class="svg-wrap">
+          <svg viewBox="0 0 260 120" width="100%" style="max-width:260px" aria-label="BMP280 aansluitschema">
+            <rect x="12" y="14" width="76" height="76" rx="6" fill="#4c1d95"/>
+            <rect x="38" y="32" width="18" height="18" rx="2" fill="#cbd5e1"/>
+            <text x="50" y="74" fill="#fff" font-size="11" font-weight="bold" text-anchor="middle" font-family="sans-serif">BMP280</text>
+            <line x1="88" y1="24" x2="185" y2="24" stroke="#dc3545" stroke-width="2.5"/>
+            <line x1="88" y1="42" x2="185" y2="42" stroke="#475569" stroke-width="2.5"/>
+            <line x1="88" y1="60" x2="185" y2="60" stroke="#0f62fe" stroke-width="2.5"/>
+            <line x1="88" y1="78" x2="185" y2="78" stroke="#198754" stroke-width="2.5"/>
+            <rect x="185" y="12" width="65" height="78" rx="6" fill="#eef2f6" stroke="#94a3b8"/>
+            <text x="192" y="28" fill="#dc3545" font-size="10" font-weight="bold" font-family="sans-serif">3V3</text>
+            <text x="192" y="46" fill="#334155" font-size="10" font-weight="bold" font-family="sans-serif">GND</text>
+            <text x="192" y="64" fill="#0f62fe" font-size="10" font-weight="bold" font-family="sans-serif">D2 (SDA)</text>
+            <text x="192" y="82" fill="#198754" font-size="10" font-weight="bold" font-family="sans-serif">D1 (SCL)</text>
+            <text x="130" y="108" fill="#5f6b7a" font-size="9" text-anchor="middle" font-family="sans-serif">VCC &bull; GND &bull; SDA (GPIO4) &bull; SCL (GPIO5)</text>
+          </svg>
+        </div>
         <div>
-          <p style="margin:0 0 6px;font-size:.92rem"><strong>Herkenning:</strong> klein paars of blauw printplaatje met een minuscuul zilveren metalen chipje (met gaatje) en 4 of 6 pinnen.</p>
-          <p class="hint" style="font-size:.86rem">Gebruikt I2C: <strong><code>D2</code> (<code>GPIO4</code>) = SDA</strong> en <strong><code>D1</code> (<code>GPIO5</code>) = SCL</strong>. Adres <code>0x76</code> of <code>0x77</code> wordt automatisch gevonden. Kies in <em>API &amp; Auth</em> sensortype <code>BMP280</code>.</p>
+          <p style="margin:0 0 6px;font-size:.91rem"><strong>Herkenning:</strong> klein paars of blauw printplaatje met een minuscuul zilveren metalen chipje (met gaatje) en 4 of 6 pinnen.</p>
+          <p class="hint" style="font-size:.85rem">Gebruikt I2C: <strong><code>D2</code> (<code>GPIO4</code>) = SDA</strong> en <strong><code>D1</code> (<code>GPIO5</code>) = SCL</strong>. Adres <code>0x76</code> of <code>0x77</code> wordt automatisch gevonden. Kies in <em>API &amp; Auth</em> sensortype <code>BMP280</code>.</p>
         </div>
       </div>
     </div>
 
     <div class="card">
       <h3>WiFi-wachtwoord van het tijdelijke netwerk opzoeken</h3>
-      <p class="hint" style="font-size:.88rem;line-height:1.5">
+      <p class="hint" style="font-size:.86rem;line-height:1.55;margin:0">
         Ieder bordje heeft een eigen willekeurig WPA2-wachtwoord voor <code>OpenTempNode-&lt;chip-id&gt;</code>.
         Om veiligheidsredenen staat dit wachtwoord <strong>nooit</strong> in deze webinterface.
         Sluit het bordje via een USB-datakabel aan op de computer, open de
@@ -471,6 +605,7 @@ function toggleTheme(){
 }
 function rssiPct(r){return Math.max(0,Math.min(100,Math.round(2*(r+100))));}
 function fmtRssi(r){return `${r} dBm (${rssiPct(r)}%)`;}
+function setPill(el,text,cls){el.textContent='';const sp=document.createElement('span');sp.className='pill '+cls;sp.textContent=text;el.appendChild(sp);}
 function updateOtaAdminUi(){
   const otaOk=window._otaSupported!==false;
   const needAdm=window._admSet===false;
@@ -499,7 +634,7 @@ async function loadStatus(){
   $('sMinMax').textContent=d.has_reading?`${d.temp_min.toFixed(1)} / ${d.temp_max.toFixed(1)} °C`:'-';
   $('sCount').textContent=`${d.valid_reads} (${d.temp_errors} fouten)`;
   $('sRssi').textContent=d.wifi_connected?d.rssi+' dBm':'-';
-  $('sSensor').textContent=d.sensor_status;
+  setPill($('sSensor'),d.sensor_status||'-',d.sensor_ok?'pill-ok':'pill-bad');
   const st=(d.sensor_type||'ds18b20').toUpperCase();
   $('sOw').textContent=st==='BMP280'?`${st} • ${d.sensor_addr||'-'} (SDA ${d.i2c_sda_pin}/SCL ${d.i2c_scl_pin})`:`${st} • ${d.sensor_addr||'-'} (GPIO${d.onewire_pin})`;
   const showHum=(st==='DHT22'||!!d.has_humidity);
@@ -510,9 +645,14 @@ async function loadStatus(){
   $('sPres').textContent=d.has_pressure?`${d.pressure_hpa.toFixed(1)} hPa (min ${d.pressure_min_hpa.toFixed(1)} / max ${d.pressure_max_hpa.toFixed(1)})`:'-';
   $('sLastRead').textContent=fmtTime(d.last_read_epoch,d.last_read_uptime);
   $('sLastSend').textContent=fmtTime(d.last_send_epoch,d.last_send_uptime);
-  $('sHttp').textContent=d.last_http_status?(d.last_http_status+(d.last_tls?' (TLS'+(d.last_mfln?'+MFLN':'')+')':'')):'-';
+  if(d.last_http_status){
+    const hc=d.last_http_status;
+    setPill($('sHttp'),hc+(d.last_tls?' (TLS'+(d.last_mfln?'+MFLN':'')+')':''),(hc>=200&&hc<300)?'pill-ok':'pill-bad');
+  }else{$('sHttp').textContent='-';}
   $('sTxStats').textContent=`${d.tx_ok} / ${d.tx_fail}`;
-  $('sOta').textContent=d.ota_update_available?`Update beschikbaar: ${d.ota_latest_version} (${d.ota_channel})`:(d.ota_message||'Geen controle uitgevoerd');
+  if(d.ota_update_available){
+    setPill($('sOta'),`Update beschikbaar: ${d.ota_latest_version} (${d.ota_channel})`,'pill-warn');
+  }else{$('sOta').textContent=d.ota_message||'Geen controle uitgevoerd';}
   const errTxt=d.last_tx_error||d.last_log_error||'';
   $('rowErr').classList.toggle('hide',!errTxt);
   $('sErr').textContent=errTxt||'-';
@@ -521,7 +661,8 @@ async function loadStatus(){
   $('btnInstallOta').classList.toggle('hide',!(d.ota_update_available&&d.ota_can_install));
   window._otaSupported=d.ota_supported!==false;
   updateOtaAdminUi();
-  $('wStatus').textContent=d.wifi_status;$('wIp').textContent=d.ip;$('wRssi').textContent=d.wifi_connected?fmtRssi(d.rssi):'-';
+  setPill($('wStatus'),d.wifi_status||'-',d.wifi_connected?'pill-ok':(d.ap_active?'pill-warn':'pill-mut'));
+  $('wIp').textContent=d.ip;$('wRssi').textContent=d.wifi_connected?fmtRssi(d.rssi):'-';
   $('wAp').textContent=d.ap_active?`${d.ap_ssid} (${d.ap_ip})`:'Uit';
   $('yFw').textContent=d.firmware_version;$('yHw').textContent=d.hardware_type;
   $('yId').textContent=`${d.chip_id} / ${d.mac}`;
