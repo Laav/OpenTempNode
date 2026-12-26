@@ -31,7 +31,30 @@ namespace hal {
 namespace {
 
 bool g_storageMounted = false;
+bool g_wdtSubscribed = false;
 constexpr uint32_t kWdtTimeoutSec = 15;
+
+// Temporarily unsubscribes the current task from the ESP32 task watchdog during
+// blocking network/TLS operations (which may legitimately wait up to 60s).
+class ScopedWdtPause {
+ public:
+  ScopedWdtPause() : active_(g_wdtSubscribed) {
+    if (active_) {
+      esp_task_wdt_delete(nullptr);
+      g_wdtSubscribed = false;
+    }
+  }
+  ~ScopedWdtPause() {
+    if (active_) {
+      esp_task_wdt_add(nullptr);
+      g_wdtSubscribed = true;
+      esp_task_wdt_reset();
+    }
+  }
+
+ private:
+  bool active_;
+};
 
 bool ensureTlsTimeSynced() {
   return static_cast<uint32_t>(time(nullptr)) >= defaults::kMinValidEpoch;
@@ -100,10 +123,13 @@ void initWatchdog() {
     esp_task_wdt_init(&cfg);
   }
   esp_task_wdt_add(nullptr);
+  g_wdtSubscribed = true;
 }
 
 void feedWatchdog() {
-  esp_task_wdt_reset();
+  if (g_wdtSubscribed) {
+    esp_task_wdt_reset();
+  }
   yield();
 }
 
@@ -214,6 +240,7 @@ bool storageRemove(const char* path) {
 }
 
 HttpResponse httpPost(const HttpRequest& req) {
+  ScopedWdtPause wdtPause;
   HttpResponse res;
   res.tlsUsed = req.useHttps;
   const std::string url = buildUrl(req.useHttps, req.host, req.port, req.path);
@@ -274,6 +301,7 @@ HttpResponse httpPost(const HttpRequest& req) {
 }
 
 HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec) {
+  ScopedWdtPause wdtPause;
   HttpResponse res;
   res.tlsUsed = useHttps;
   const uint32_t timeoutMs = static_cast<uint32_t>(timeoutSec) * 1000UL;
@@ -364,6 +392,7 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
     return false;
   }
 
+  ScopedWdtPause wdtPause;
   WiFiClientSecure client;
   if (!prepareMbedTlsTrust(client, outError)) return false;
   client.setTimeout(timeoutSec);
