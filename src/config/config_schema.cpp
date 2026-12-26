@@ -132,6 +132,7 @@ void sanitizeConfig(DeviceConfig& cfg) {
 
   cfg.wifiSsid = clampLen(cfg.wifiSsid, 32);
   cfg.wifiPassword = clampLen(cfg.wifiPassword, 64);
+  cfg.apPassword = clampLen(cfg.apPassword, 64);
   cfg.apiHost = clampLen(trimCopy(cfg.apiHost), 128);
   cfg.apiPath = clampLen(trimCopy(cfg.apiPath), 128);
   cfg.apiKey = clampLen(trimCopy(cfg.apiKey), 128);
@@ -186,6 +187,9 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
   doc["wifi_password_set"] = !cfg.wifiPassword.empty();
   if (includeSecrets) {
     doc["wifi_password"] = cfg.wifiPassword;
+    if (!cfg.apPassword.empty()) {
+      doc["ap_password"] = cfg.apPassword;
+    }
   }
 
   doc["api_enabled"] = cfg.apiEnabled;
@@ -340,6 +344,10 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   }
   if (doc["clear_wifi_password"].is<bool>() && doc["clear_wifi_password"].as<bool>()) {
     cfg.wifiPassword.clear();
+  }
+  // AP password is flash-only: ignore it on Web UI updates (strictValidation == true).
+  if (!strictValidation && doc["ap_password"].is<const char*>()) {
+    cfg.apPassword = doc["ap_password"].as<const char*>();
   }
 
   if (doc["api_enabled"].is<bool>()) cfg.apiEnabled = doc["api_enabled"].as<bool>();

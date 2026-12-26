@@ -34,7 +34,7 @@ std::string buildHmacSigningInputForMode(const std::string& authMode,
                                          const std::string& timestamp,
                                          const std::string& deviceId,
                                          const std::string& body);
-std::string deriveApPassword(const std::string& chipId, const std::string& mac);
+std::string formatRandomApPassword(const uint8_t randomBytes[10]);
 std::string toLowerAscii(const std::string& in);
 bool constantTimeEquals(const std::string& a, const std::string& b);
 

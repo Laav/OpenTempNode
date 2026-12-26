@@ -13,6 +13,7 @@ class NetworkManager {
   void begin(const DeviceConfig& cfg, const std::string& chipId);
   void loop();
   void applyConfig(const DeviceConfig& cfg);
+  void setApPassword(const std::string& pwd) { apPassword_ = pwd; }
   void startApPortal();
   void stopApPortal();
 

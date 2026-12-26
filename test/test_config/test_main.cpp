@@ -226,6 +226,33 @@ void test_legacy_config_load_preserves_settings_and_fixes_bad_pin() {
   TEST_ASSERT_EQUAL_UINT8(defaults::kMinOtaCheckDays, cfg.otaCheckDays);
 }
 
+void test_ap_password_flash_only_never_in_public_json() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "12345678");
+  cfg.apPassword = "RndApPass9";
+
+  std::string pub;
+  TEST_ASSERT_TRUE(serializeConfigJson(cfg, pub, false));
+  TEST_ASSERT_TRUE(pub.find("RndApPass9") == std::string::npos);
+  TEST_ASSERT_TRUE(pub.find("ap_password") == std::string::npos);
+
+  // Flash serialization MUST include ap_password.
+  std::string flashJson;
+  TEST_ASSERT_TRUE(serializeConfigJson(cfg, flashJson, true));
+  TEST_ASSERT_TRUE(flashJson.find("RndApPass9") != std::string::npos);
+
+  // Web UI (strictValidation = true) MUST ignore ap_password attempts.
+  std::string err;
+  TEST_ASSERT_TRUE(deserializeConfigJson(R"({"ap_password":"AttackerPwd"})", cfg, true, err, true));
+  TEST_ASSERT_EQUAL_STRING("RndApPass9", cfg.apPassword.c_str());
+
+  // Flash load (strictValidation = false) MUST load ap_password.
+  DeviceConfig loaded;
+  initDefaultConfig(loaded, "12345678");
+  TEST_ASSERT_TRUE(deserializeConfigJson(flashJson, loaded, false, err, false));
+  TEST_ASSERT_EQUAL_STRING("RndApPass9", loaded.apPassword.c_str());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_secrets_are_masked_when_include_secrets_false);
@@ -238,5 +265,6 @@ int main() {
   RUN_TEST(test_wifi_ssid_change_and_clear_password_buttons);
   RUN_TEST(test_hmac_secret_and_auth_mode);
   RUN_TEST(test_legacy_config_load_preserves_settings_and_fixes_bad_pin);
+  RUN_TEST(test_ap_password_flash_only_never_in_public_json);
   return UNITY_END();
 }

@@ -20,6 +20,7 @@ namespace otn {
 void NetworkManager::begin(const DeviceConfig& cfg, const std::string& chipId) {
   chipId_ = chipId;
   apSsid_ = std::string(defaults::kDefaultApPrefix) + chipId_;
+  apPassword_ = cfg.apPassword;
   initialized_ = false;
   applyConfig(cfg);
 }
@@ -79,7 +80,12 @@ void NetworkManager::startStaConnect() {
 
 void NetworkManager::startApPortal() {
   if (apActive_) return;
-  apPassword_ = security::deriveApPassword(chipId_, hal::getMacString());
+  if (apPassword_.size() < 8) {
+    // Fallback safety: should already be initialized by AppController after RF enable.
+    uint8_t rnd[10] = {};
+    hal::fillRandomBytes(rnd, sizeof(rnd));
+    apPassword_ = security::formatRandomApPassword(rnd);
+  }
   WiFi.mode(ssid_.empty() ? WIFI_AP : WIFI_AP_STA);
   WiFi.softAP(apSsid_.c_str(), apPassword_.c_str());
   delay(50);

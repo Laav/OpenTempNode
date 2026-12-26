@@ -24,14 +24,16 @@ void test_constant_time_equals() {
   TEST_ASSERT_FALSE(constantTimeEquals("abc", "abcd"));
 }
 
-void test_derive_ap_password_properties() {
-  const std::string p1 = deriveApPassword("12345678", "AA:BB:CC:DD:EE:FF");
-  const std::string p2 = deriveApPassword("12345678", "aa:bb:cc:dd:ee:ff");
-  const std::string p3 = deriveApPassword("87654321", "AA:BB:CC:DD:EE:FF");
+void test_format_random_ap_password_properties() {
+  const uint8_t b1[10] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+  const uint8_t b2[10] = {10, 11, 12, 13, 14, 15, 16, 17, 18, 19};
+  const std::string p1 = formatRandomApPassword(b1);
+  const std::string p2 = formatRandomApPassword(b2);
   TEST_ASSERT_EQUAL_UINT32(10, p1.size());
-  TEST_ASSERT_EQUAL_STRING(p1.c_str(), p2.c_str());  // Case-insensitive MAC
-  TEST_ASSERT_NOT_EQUAL(0, p1.compare(p3));          // Unique per device
+  TEST_ASSERT_EQUAL_UINT32(10, p2.size());
+  TEST_ASSERT_NOT_EQUAL(0, p1.compare(p2));
   TEST_ASSERT_TRUE(p1.find_first_of("0O1Il") == std::string::npos);
+  TEST_ASSERT_TRUE(p2.find_first_of("0O1Il") == std::string::npos);
 }
 
 void test_build_hmac_signing_input_binds_device_id() {
@@ -54,7 +56,7 @@ int main() {
   RUN_TEST(test_sha256_abc_vector);
   RUN_TEST(test_hmac_sha256_rfc4231_tc2);
   RUN_TEST(test_constant_time_equals);
-  RUN_TEST(test_derive_ap_password_properties);
+  RUN_TEST(test_format_random_ap_password_properties);
   RUN_TEST(test_build_hmac_signing_input_binds_device_id);
   return UNITY_END();
 }

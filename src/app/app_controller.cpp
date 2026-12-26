@@ -9,6 +9,7 @@
 #include "default_config.h"
 #include "hal/hal_interfaces.h"
 #include "ota/semver.h"
+#include "security/hmac_helper.h"
 
 namespace otn {
 
@@ -34,6 +35,19 @@ void AppController::begin() {
                                 hal::getHardwareType() + ", reset=" + hal::getResetReason() + ")");
   if (otaPendingVerify_) {
     diag_.add(LogLevel::Warn, "OTA pending verify actief; wacht op health check");
+  }
+
+  // Ensure each device has a persistent random WPA2 AP password generated via hardware TRNG.
+  auto& mutCfg = configStore_.mutableConfig();
+  if (mutCfg.apPassword.size() < 8) {
+    hal::enableEntropySource();
+    uint8_t rnd[10] = {};
+    hal::fillRandomBytes(rnd, sizeof(rnd));
+    mutCfg.apPassword = security::formatRandomApPassword(rnd);
+    std::string saveErr;
+    if (!configStore_.save(saveErr)) {
+      diag_.add(LogLevel::Warn, "AP-wachtwoord opslaan mislukt: " + saveErr);
+    }
   }
 
   const auto& cfg = configStore_.config();

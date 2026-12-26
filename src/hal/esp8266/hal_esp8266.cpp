@@ -236,6 +236,18 @@ std::string getResetReason() {
   return std::string(ESP.getResetReason().c_str());
 }
 
+extern "C" int os_get_random(unsigned char* buf, size_t len);
+
+void enableEntropySource() {
+  WiFi.mode(WIFI_STA);
+  delay(20);
+}
+
+void fillRandomBytes(uint8_t* out, size_t len) {
+  if (!out || len == 0) return;
+  os_get_random(out, len);
+}
+
 void restartDevice() {
   delay(150);
   ESP.restart();

@@ -49,6 +49,9 @@ uint32_t getMaxAllocBlock();
 uint8_t getHeapFragmentation();  // 0 on targets without fragmentation metric
 std::string getResetReason();
 void restartDevice();
+// Ensures the WiFi/RF entropy source is active before sampling fillRandomBytes().
+void enableEntropySource();
+void fillRandomBytes(uint8_t* out, size_t len);
 
 // Filesystem (LittleFS)
 bool storageBegin();

@@ -21,6 +21,8 @@ struct DeviceConfig {
   // WiFi settings
   std::string wifiSsid;
   std::string wifiPassword;
+  // Setup AP WPA2 password: flash-only, random via hardware RNG (never exposed via web API).
+  std::string apPassword;
 
   // API settings (no hardcoded domains or keys)
   bool apiEnabled = false;

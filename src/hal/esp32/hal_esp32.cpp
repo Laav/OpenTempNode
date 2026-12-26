@@ -8,7 +8,9 @@
 #include <Update.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <esp_mac.h>
 #include <esp_ota_ops.h>
+#include <esp_random.h>
 #include <esp_system.h>
 #include <esp_task_wdt.h>
 #include <time.h>
@@ -144,7 +146,17 @@ std::string getChipIdString() {
 }
 
 std::string getMacString() {
-  return std::string(WiFi.macAddress().c_str());
+  String m = WiFi.macAddress();
+  if (m.length() == 0 || m == "00:00:00:00:00:00") {
+    uint8_t raw[6] = {};
+    if (esp_read_mac(raw, ESP_MAC_WIFI_STA) == ESP_OK) {
+      char buf[18];
+      snprintf(buf, sizeof(buf), "%02X:%02X:%02X:%02X:%02X:%02X",
+               raw[0], raw[1], raw[2], raw[3], raw[4], raw[5]);
+      return std::string(buf);
+    }
+  }
+  return std::string(m.c_str());
 }
 
 std::string getHardwareType() {
@@ -184,6 +196,19 @@ std::string getResetReason() {
 void restartDevice() {
   delay(150);
   ESP.restart();
+}
+
+void enableEntropySource() {
+  // RF subsystem provides full hardware TRNG entropy on ESP32 / ESP32-S3.
+  if (WiFi.getMode() == WIFI_MODE_NULL) {
+    WiFi.mode(WIFI_STA);
+    delay(20);
+  }
+}
+
+void fillRandomBytes(uint8_t* out, size_t len) {
+  if (!out || len == 0) return;
+  esp_fill_random(out, len);
 }
 
 bool storageBegin() {
