@@ -230,10 +230,17 @@ void WebServerApp::handlePostConfig() {
   }
 
   const std::string body = server_.arg("plain").c_str();
+  const std::string prevManifestUrl = configStore_.config().otaManifestUrl;
   DeviceConfig candidate = configStore_.config();
   std::string err;
   if (!deserializeConfigJson(body, candidate, true, err)) {
     sendMessage(400, false, err);
+    return;
+  }
+
+  // Require an existing admin password before changing the OTA manifest URL (prevents hijacking pull-OTA).
+  if (candidate.otaManifestUrl != prevManifestUrl && configStore_.config().adminPassword.empty()) {
+    sendMessage(403, false, "Stel eerst een admin-wachtwoord in onder Onderhoud voordat je de OTA manifest-URL wijzigt");
     return;
   }
 
@@ -342,6 +349,10 @@ void WebServerApp::handleOtaInstall() {
     sendMessage(400, false, "OTA is niet beschikbaar op 1 MB flash; update via USB");
     return;
   }
+  if (configStore_.config().adminPassword.empty()) {
+    sendMessage(403, false, "Stel eerst een admin-wachtwoord in onder Onderhoud voordat je firmware installeert");
+    return;
+  }
   if (!onOtaCheck_) {
     sendMessage(500, false, "OTA handler niet beschikbaar");
     return;
@@ -392,7 +403,8 @@ void WebServerApp::handleOtaUploadChunk() {
       otaError_ = "OTA is niet beschikbaar op 1 MB flash; update via USB";
       return;
     }
-    if (!network_.isApActive() && configStore_.config().adminPassword.empty()) {
+    // Require admin password unconditionally (even during AP+STA fallback reachable on LAN).
+    if (configStore_.config().adminPassword.empty()) {
       otaError_ = "Stel eerst een admin-wachtwoord in onder Onderhoud voordat je firmware uploadt";
       return;
     }

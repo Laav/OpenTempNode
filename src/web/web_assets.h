@@ -239,7 +239,7 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
         <button class="btn" id="btnUploadOta" type="submit">Firmware uploaden &amp; bijwerken</button>
       </form>
       <div id="otaNoSupport" class="hint hide">OTA is niet beschikbaar op 1 MB flash (firmware past niet 2&times;). Update dit bord via USB.</div>
-      <div id="otaAdminReq" class="hint hide">Let op: stel eerst een admin-wachtwoord in onder <em>Webinterface beveiliging</em> om handmatige firmware-upload (.bin) toe te staan.</div>
+      <div id="otaAdminReq" class="hint hide">Let op: stel eerst een admin-wachtwoord in onder <em>Webinterface beveiliging</em> om OTA-updates, firmware-upload (.bin) en de manifest-URL te gebruiken.</div>
       <div id="otaPct" class="hint"></div>
     </div>
     <div class="card">
@@ -356,6 +356,15 @@ function fmtUp(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.
 function fmtTime(ep,up){if(ep>0)return new Date(ep*1000).toLocaleString('nl-NL');return up>0?`uptime ${fmtUp(up)}`:'Nog niet';}
 function syncPort(){$('api_port').value=$('api_https').value==='true'?443:80;}
 function toggleOtaDays(){$('ota_check_days').disabled=!$('ota_check_enabled').checked;}
+function updateOtaAdminUi(){
+  const otaOk=window._otaSupported!==false;
+  const needAdm=window._admSet===false;
+  $('otaFile').disabled=!otaOk||needAdm;$('btnUploadOta').disabled=!otaOk||needAdm;
+  $('ota_manifest_url').disabled=needAdm;
+  $('btnInstallOta').disabled=!otaOk||needAdm;
+  $('otaNoSupport').classList.toggle('hide',otaOk);
+  $('otaAdminReq').classList.toggle('hide',!needAdm);
+}
 function toggleAuthMode(){$('hmacChkRow').classList.toggle('hide',val('auth_mode')==='hmac_only');}
 function toggleSensorPins(){
   const isI2c=val('sensor_type')==='bmp280';
@@ -387,11 +396,8 @@ async function loadStatus(){
   $('updBanner').classList.toggle('hide',!(d.ota_update_available&&d.ota_can_install));
   $('updBannerTxt').textContent=`Nieuwe firmware beschikbaar: ${d.ota_latest_version} (${d.ota_channel}).`;
   $('btnInstallOta').classList.toggle('hide',!(d.ota_update_available&&d.ota_can_install));
-  const otaOk=d.ota_supported!==false;
-  const needAdm=otaOk&&!d.ap_active&&window._admSet===false;
-  $('otaFile').disabled=!otaOk||needAdm;$('btnUploadOta').disabled=!otaOk||needAdm;
-  $('otaNoSupport').classList.toggle('hide',otaOk);
-  $('otaAdminReq').classList.toggle('hide',!needAdm);
+  window._otaSupported=d.ota_supported!==false;
+  updateOtaAdminUi();
   $('wStatus').textContent=d.wifi_status;$('wIp').textContent=d.ip;$('wRssi').textContent=d.wifi_connected?d.rssi+' dBm':'-';
   $('wAp').textContent=d.ap_active?`${d.ap_ssid} (${d.ap_ip})`:'Uit';
   $('yFw').textContent=d.firmware_version;$('yHw').textContent=d.hardware_type;
@@ -417,6 +423,7 @@ async function loadCfg(){
   $('hmacSecretHint').textContent=c.hmac_secret_set?'Status: HMAC-secret ingesteld (verborgen).':'Status: geen apart HMAC-secret ingesteld (verplicht voor modus Alleen HMAC-SHA256).';
   $('admHint').textContent=c.admin_password_set?'Status: admin-wachtwoord actief.':'Status: geen admin-wachtwoord ingesteld (open lokale toegang).';
   window._admSet=!!c.admin_password_set;
+  updateOtaAdminUi();
   $('wifi_password').value='';$('api_key').value='';$('hmac_secret').value='';$('admin_password').value='';
 }
 async function saveCfg(obj){
