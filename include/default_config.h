@@ -59,13 +59,13 @@ constexpr uint32_t kWifiRetryMaxMs = 300000;      // 5 minutes
 constexpr uint32_t kApPortalIdleTimeoutMs = 0;    // 0 = keep AP active when unconfigured
 constexpr uint8_t kMaxConsecutiveFailuresBeforeRestart = 24;
 
-// Diagnostics ring buffer capacity (larger on beta builds for easier debugging).
+// Diagnostics ring buffer capacity (kept compact to protect ESP8266 TLS heap headroom).
 #if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
-constexpr size_t kDiagLogCapacity = 40;
-constexpr size_t kDiagLogLineMaxLen = 120;
+constexpr size_t kDiagLogCapacity = 24;
+constexpr size_t kDiagLogLineMaxLen = 104;
 #else
-constexpr size_t kDiagLogCapacity = 20;
-constexpr size_t kDiagLogLineMaxLen = 96;
+constexpr size_t kDiagLogCapacity = 16;
+constexpr size_t kDiagLogLineMaxLen = 88;
 #endif
 
 // LittleFS paths
@@ -73,6 +73,7 @@ constexpr const char* kConfigFilePath = "/config.json";
 constexpr const char* kConfigBackupPath = "/config.bak";
 constexpr const char* kCertStoreIdxPath = "/certs.idx";
 constexpr const char* kCertStoreArPath = "/certs.ar";
+constexpr const char* kPrevDiagLogPath = "/diag_prev.log";
 
 // BearSSL buffer defaults on ESP8266 (conserves ~28 KB heap vs 16K/16K defaults)
 constexpr uint16_t kBearSslRxBuf = 2048;

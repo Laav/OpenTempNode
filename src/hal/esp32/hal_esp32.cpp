@@ -13,6 +13,7 @@
 #include <esp_random.h>
 #include <esp_system.h>
 #include <esp_task_wdt.h>
+#include <cstring>
 #include <time.h>
 
 #include "app_version.h"
@@ -193,7 +194,56 @@ std::string getResetReason() {
   }
 }
 
+constexpr uint32_t kBreadcrumbMagic = 0x4F544E31UL;
+
+struct RtcBreadcrumbData {
+  uint32_t magic;
+  uint32_t bootCount;
+  uint32_t freeHeap;
+  uint32_t maxBlock;
+  char stage[24];
+};
+
+RTC_DATA_ATTR RtcBreadcrumbData g_rtcData = {};
+CrashBreadcrumb g_prevBreadcrumb = {};
+bool g_prevBreadcrumbLoaded = false;
+
+void loadPrevBreadcrumbOnce() {
+  if (g_prevBreadcrumbLoaded) return;
+  g_prevBreadcrumbLoaded = true;
+  if (g_rtcData.magic == kBreadcrumbMagic) {
+    g_prevBreadcrumb.valid = true;
+    g_prevBreadcrumb.bootCount = g_rtcData.bootCount;
+    g_prevBreadcrumb.freeHeap = g_rtcData.freeHeap;
+    g_prevBreadcrumb.maxBlock = g_rtcData.maxBlock;
+    strncpy(g_prevBreadcrumb.stage, g_rtcData.stage, sizeof(g_prevBreadcrumb.stage) - 1);
+    g_prevBreadcrumb.stage[sizeof(g_prevBreadcrumb.stage) - 1] = '\0';
+    g_rtcData.bootCount += 1;
+  } else {
+    g_rtcData.magic = kBreadcrumbMagic;
+    g_rtcData.bootCount = 1;
+  }
+}
+
+void setCrashBreadcrumb(const char* stage) {
+  loadPrevBreadcrumbOnce();
+  g_rtcData.freeHeap = ESP.getFreeHeap();
+  g_rtcData.maxBlock = ESP.getMaxAllocHeap();
+  if (stage) {
+    strncpy(g_rtcData.stage, stage, sizeof(g_rtcData.stage) - 1);
+    g_rtcData.stage[sizeof(g_rtcData.stage) - 1] = '\0';
+  } else {
+    g_rtcData.stage[0] = '\0';
+  }
+}
+
+CrashBreadcrumb getPreviousCrashBreadcrumb() {
+  loadPrevBreadcrumbOnce();
+  return g_prevBreadcrumb;
+}
+
 void restartDevice() {
+  setCrashBreadcrumb("REBOOT:CLEAN");
   delay(150);
   ESP.restart();
 }

@@ -53,6 +53,17 @@ void restartDevice();
 void enableEntropySource();
 void fillRandomBytes(uint8_t* out, size_t len);
 
+// Zero-wear RTC crash breadcrumb (survives Software/System restart, exceptions, WDT).
+struct CrashBreadcrumb {
+  bool valid = false;
+  uint32_t bootCount = 0;
+  uint32_t freeHeap = 0;
+  uint32_t maxBlock = 0;
+  char stage[24] = {};
+};
+void setCrashBreadcrumb(const char* stage);
+CrashBreadcrumb getPreviousCrashBreadcrumb();
+
 // Filesystem (LittleFS)
 bool storageBegin();
 bool storageExists(const char* path);

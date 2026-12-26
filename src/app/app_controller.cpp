@@ -35,6 +35,17 @@ void AppController::begin() {
     diag_.add(LogLevel::Warn, "Config gecorrigeerd bij laden: " + configStore_.lastLoadWarning());
   }
 
+  hal::setCrashBreadcrumb("BOOT");
+  const CrashBreadcrumb prevBc = hal::getPreviousCrashBreadcrumb();
+  if (prevBc.valid && std::string(prevBc.stage) != "REBOOT:CLEAN") {
+    diag_.add(LogLevel::Warn,
+              "Vorige stop: #" + std::to_string(prevBc.bootCount) + " bij " + prevBc.stage +
+                  " (heap=" + std::to_string(prevBc.freeHeap) + " max=" +
+                  std::to_string(prevBc.maxBlock) + ")");
+  } else if (prevBc.valid) {
+    diag_.add(LogLevel::Info, "Vorige stop: nette herstart (#" + std::to_string(prevBc.bootCount) + ")");
+  }
+
   diag_.add(LogLevel::Info, std::string("Start ") + kFirmwareVersion + " (" +
                                 hal::getHardwareType() + ", reset=" + hal::getResetReason() + ")");
 #if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
@@ -131,7 +142,9 @@ OtaUpdateInfo AppController::runUpdateCheck() {
   diag_.add(LogLevel::Info, "OTA check: " + manifestUrl + " (heap=" +
                                 std::to_string(hal::getFreeHeap()) + ")");
 #endif
+  hal::setCrashBreadcrumb("OTA:CHECK");
   HttpResponse res = hal::httpGet(true, manifestUrl, cfg.timeoutSec);
+  hal::setCrashBreadcrumb("IDLE");
   const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
   info.lastCheckEpoch = (nowEpoch >= defaults::kMinValidEpoch) ? nowEpoch : 0;
 
@@ -201,7 +214,9 @@ void AppController::maybeCheckForUpdate() {
 
 SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) {
   SendAttemptResult out;
+  hal::setCrashBreadcrumb("SENSOR:READ");
   const bool readOk = tempService_.readNow();
+  hal::setCrashBreadcrumb("IDLE");
   const auto& ts = tempService_.stats();
   const auto& cfg = configStore_.config();
 
@@ -270,15 +285,35 @@ SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) 
 #if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
   const uint32_t txStartMs = millis();
   const uint32_t heapBefore = hal::getFreeHeap();
+  // Persist compact diagnostic snapshot before risky TLS handshake so it survives a crash.
+  {
+    std::string snap;
+    snap.reserve(1024);
+    const size_t cnt = diag_.count();
+    const size_t start = (cnt > 12) ? (cnt - 12) : 0;
+    for (size_t i = start; i < cnt; ++i) {
+      LogEntry e;
+      if (diag_.get(i, e)) {
+        snap += "[" + std::to_string(e.uptimeSec) + "s] " + e.message + "\n";
+      }
+    }
+    snap += "-> TX " + std::string(cfg.apiUseHttps ? "HTTPS" : "HTTP") + " " + cfg.apiHost +
+            ":" + std::to_string(cfg.apiPort) + " x-sensor=" + formatCompatSensorHeader(m.deviceId) +
+            " heap=" + std::to_string(heapBefore) + " max=" + std::to_string(hal::getMaxAllocBlock()) + "\n";
+    hal::storageWriteFileAtomic(defaults::kPrevDiagLogPath, nullptr, snap);
+  }
 #endif
+  hal::setCrashBreadcrumb("TX:PREP");
   HttpResponse res = telemetry_.sendMeasurement(cfg, m, forceSend, updHeader, forceSend);
+  hal::setCrashBreadcrumb("IDLE");
 #if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
   const uint32_t txDurMs = millis() - txStartMs;
   diag_.add(res.ok ? LogLevel::Info : LogLevel::Warn,
             "TX " + std::string(cfg.apiUseHttps ? "HTTPS" : "HTTP") + " " + cfg.apiHost +
-                ":" + std::to_string(cfg.apiPort) + " rc=" + std::to_string(res.statusCode) +
+                ":" + std::to_string(cfg.apiPort) + " hdr=" + formatCompatSensorHeader(m.deviceId) +
+                " rc=" + std::to_string(res.statusCode) +
                 " " + std::to_string(txDurMs) + "ms mfln=" + (res.mflnNegotiated ? "1" : "0") +
-                " heap=" + std::to_string(heapBefore) + "->" + std::to_string(hal::getFreeHeap()));
+                " h=" + std::to_string(heapBefore) + "->" + std::to_string(hal::getFreeHeap()));
 #endif
   out.ok = res.ok;
   out.httpStatus = res.statusCode;

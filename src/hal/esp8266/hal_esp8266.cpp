@@ -142,18 +142,60 @@ void storeMflnCache(const std::string& host, uint16_t port, bool mfln) {
   g_mflnNextSlot = (g_mflnNextSlot + 1) % kMflnCacheSize;
 }
 
+constexpr uint32_t kBreadcrumbMagic = 0x4F544E31UL;  // "OTN1"
+
+struct RtcBreadcrumbData {
+  uint32_t magic;
+  uint32_t bootCount;
+  uint32_t freeHeap;
+  uint32_t maxBlock;
+  char stage[24];
+};
+
+RtcBreadcrumbData g_rtcCur = {};
+CrashBreadcrumb g_prevBreadcrumb = {};
+bool g_prevBreadcrumbLoaded = false;
+
+void loadPrevBreadcrumbOnce() {
+  if (g_prevBreadcrumbLoaded) return;
+  g_prevBreadcrumbLoaded = true;
+  RtcBreadcrumbData raw = {};
+  if (ESP.rtcUserMemoryRead(0, reinterpret_cast<uint32_t*>(&raw), sizeof(raw)) &&
+      raw.magic == kBreadcrumbMagic) {
+    g_prevBreadcrumb.valid = true;
+    g_prevBreadcrumb.bootCount = raw.bootCount;
+    g_prevBreadcrumb.freeHeap = raw.freeHeap;
+    g_prevBreadcrumb.maxBlock = raw.maxBlock;
+    std::strncpy(g_prevBreadcrumb.stage, raw.stage, sizeof(g_prevBreadcrumb.stage) - 1);
+    g_prevBreadcrumb.stage[sizeof(g_prevBreadcrumb.stage) - 1] = '\0';
+    g_rtcCur.bootCount = raw.bootCount + 1;
+  } else {
+    g_rtcCur.bootCount = 1;
+  }
+  g_rtcCur.magic = kBreadcrumbMagic;
+}
+
 void configureBearSslBuffers(BearSSL::WiFiClientSecure& client, const std::string& host,
                              uint16_t port) {
   feedWatchdog();
   const uint16_t targetPort = (port == 0) ? 443 : port;
+  const uint32_t maxBlock = ESP.getMaxFreeBlockSize();
   bool mflnSupported = false;
   if (!lookupMflnCache(host, targetPort, mflnSupported)) {
-    mflnSupported = client.probeMaxFragmentLength(host.c_str(), targetPort, defaults::kBearSslRxBuf);
-    storeMflnCache(host, targetPort, mflnSupported);
+    if (maxBlock >= 20000) {
+      setCrashBreadcrumb("TX:PROBE");
+      mflnSupported = client.probeMaxFragmentLength(host.c_str(), targetPort, defaults::kBearSslRxBuf);
+      feedWatchdog();
+      storeMflnCache(host, targetPort, mflnSupported);
+    } else {
+      // Avoid extra TLS probe handshake when contiguous heap is tight.
+      setCrashBreadcrumb("TX:PROBE-SKIP");
+      mflnSupported = false;
+    }
   }
   if (mflnSupported) {
     client.setBufferSizes(defaults::kBearSslRxBuf, defaults::kBearSslTxBuf);
-  } else if (ESP.getMaxFreeBlockSize() >= 18000) {
+  } else if (ESP.getMaxFreeBlockSize() >= 22000) {
     client.setBufferSizes(4096, defaults::kBearSslTxBuf);
   } else {
     client.setBufferSizes(defaults::kBearSslRxBuf, defaults::kBearSslTxBuf);
@@ -248,7 +290,27 @@ void fillRandomBytes(uint8_t* out, size_t len) {
   os_get_random(out, len);
 }
 
+void setCrashBreadcrumb(const char* stage) {
+  loadPrevBreadcrumbOnce();
+  g_rtcCur.magic = kBreadcrumbMagic;
+  g_rtcCur.freeHeap = ESP.getFreeHeap();
+  g_rtcCur.maxBlock = ESP.getMaxFreeBlockSize();
+  if (stage) {
+    std::strncpy(g_rtcCur.stage, stage, sizeof(g_rtcCur.stage) - 1);
+    g_rtcCur.stage[sizeof(g_rtcCur.stage) - 1] = '\0';
+  } else {
+    g_rtcCur.stage[0] = '\0';
+  }
+  ESP.rtcUserMemoryWrite(0, reinterpret_cast<uint32_t*>(&g_rtcCur), sizeof(g_rtcCur));
+}
+
+CrashBreadcrumb getPreviousCrashBreadcrumb() {
+  loadPrevBreadcrumbOnce();
+  return g_prevBreadcrumb;
+}
+
 void restartDevice() {
+  setCrashBreadcrumb("REBOOT:CLEAN");
   delay(150);
   ESP.restart();
 }
@@ -314,13 +376,10 @@ HttpResponse httpPost(const HttpRequest& req) {
   const std::string url = buildUrl(req.useHttps, req.host, req.port, req.path);
   const uint32_t timeoutMs = static_cast<uint32_t>(req.timeoutSec) * 1000UL;
 
-  HTTPClient http;
-  http.setTimeout(timeoutMs);
-  http.setReuse(false);
-  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
-
   if (req.useHttps) {
+    // Declare client BEFORE HTTPClient so HTTPClient is destroyed first (LIFO).
     BearSSL::WiFiClientSecure client;
+    setCrashBreadcrumb("TX:TRUST");
     if (!prepareBearSslTrust(client, res.error)) {
       res.statusCode = -100;
       return res;
@@ -329,14 +388,24 @@ HttpResponse httpPost(const HttpRequest& req) {
     configureBearSslBuffers(client, req.host, req.port);
     client.setSSLVersion(BR_TLS12, BR_TLS12);
 
+    HTTPClient http;
+    http.setTimeout(timeoutMs);
+    http.setReuse(false);
+    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+
+    setCrashBreadcrumb("TX:BEGIN");
     if (!http.begin(client, url.c_str())) {
       res.statusCode = -1;
       res.error = "HTTPS begin() mislukt";
       return res;
     }
     applyCommonHeaders(http, req);
+    setCrashBreadcrumb("TX:POST");
+    feedWatchdog();
     res.statusCode = http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(req.payload.data())),
                                req.payload.size());
+    feedWatchdog();
+    setCrashBreadcrumb("TX:BODY");
     res.mflnNegotiated = client.getMFLNStatus();
     if (res.statusCode > 0) {
       storeMflnCache(req.host, (req.port == 0) ? 443 : req.port, res.mflnNegotiated);
@@ -356,17 +425,24 @@ HttpResponse httpPost(const HttpRequest& req) {
       }
     }
     http.end();
+    setCrashBreadcrumb("TX:END");
     return res;
   }
 
   WiFiClient client;
   client.setTimeout(timeoutMs);
+  HTTPClient http;
+  http.setTimeout(timeoutMs);
+  http.setReuse(false);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  setCrashBreadcrumb("TX:HTTP-BEGIN");
   if (!http.begin(client, url.c_str())) {
     res.statusCode = -1;
     res.error = "HTTP begin() mislukt";
     return res;
   }
   applyCommonHeaders(http, req);
+  setCrashBreadcrumb("TX:HTTP-POST");
   res.statusCode = http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(req.payload.data())),
                              req.payload.size());
   if (res.statusCode > 0) {
@@ -380,6 +456,7 @@ HttpResponse httpPost(const HttpRequest& req) {
     res.error = std::string(http.errorToString(res.statusCode).c_str());
   }
   http.end();
+  setCrashBreadcrumb("TX:END");
   return res;
 }
 
@@ -388,12 +465,9 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
   res.tlsUsed = useHttps;
   const uint32_t timeoutMs = static_cast<uint32_t>(timeoutSec) * 1000UL;
 
-  HTTPClient http;
-  http.setTimeout(timeoutMs);
-  http.setReuse(false);
-
   if (useHttps) {
     BearSSL::WiFiClientSecure client;
+    setCrashBreadcrumb("GET:TRUST");
     if (!prepareBearSslTrust(client, res.error)) {
       res.statusCode = -100;
       return res;
@@ -407,12 +481,19 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
       client.setBufferSizes(defaults::kBearSslRxBuf, defaults::kBearSslTxBuf);
     }
     client.setSSLVersion(BR_TLS12, BR_TLS12);
+    HTTPClient http;
+    http.setTimeout(timeoutMs);
+    http.setReuse(false);
+    setCrashBreadcrumb("GET:BEGIN");
     if (!http.begin(client, url.c_str())) {
       res.statusCode = -1;
       res.error = "HTTPS begin() mislukt";
       return res;
     }
+    setCrashBreadcrumb("GET:REQ");
+    feedWatchdog();
     res.statusCode = http.GET();
+    feedWatchdog();
     res.mflnNegotiated = client.getMFLNStatus();
     if (res.statusCode > 0) {
       if (!probeHost.empty()) {
@@ -441,11 +522,15 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
                       : std::string(http.errorToString(res.statusCode).c_str());
     }
     http.end();
+    setCrashBreadcrumb("GET:END");
     return res;
   }
 
   WiFiClient client;
   client.setTimeout(timeoutMs);
+  HTTPClient http;
+  http.setTimeout(timeoutMs);
+  http.setReuse(false);
   if (!http.begin(client, url.c_str())) {
     res.statusCode = -1;
     res.error = "HTTP begin() mislukt";
