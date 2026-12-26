@@ -163,7 +163,9 @@ void sanitizeConfig(DeviceConfig& cfg) {
                             std::min(cfg.timeoutSec, defaults::kMaxTimeoutSec));
 
   if (cfg.adminUser.empty()) cfg.adminUser = "admin";
-  if (cfg.ntpServer1.empty()) cfg.ntpServer1 = defaults::kDefaultNtp1;
+  if (cfg.ntpServer1.empty() || cfg.ntpServer1 == "pool.ntp.org") {
+    cfg.ntpServer1 = defaults::kDefaultNtp1;
+  }
   if (cfg.ntpServer2.empty()) cfg.ntpServer2 = defaults::kDefaultNtp2;
 
   if (cfg.apiHost.empty()) {

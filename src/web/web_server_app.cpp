@@ -257,6 +257,7 @@ void WebServerApp::handleGetStatus() {
   doc["max_alloc"] = hal::getMaxAllocBlock();
   doc["heap_frag"] = hal::getHeapFragmentation();
   doc["reset_reason"] = hal::getResetReason();
+#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
   doc["reset_info"] = hal::getResetInfo();
   const hal::CrashBreadcrumb prevBc = hal::getPreviousCrashBreadcrumb();
   if (prevBc.valid) {
@@ -272,6 +273,7 @@ void WebServerApp::handleGetStatus() {
     if (prevLog.size() > 1536) prevLog = prevLog.substr(prevLog.size() - 1536);
   }
   doc["prev_log"] = prevLog;
+#endif
   doc["ntp_synced"] = network_.isTimeSynced();
 
   doc["wifi_connected"] = network_.isConnected();

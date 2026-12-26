@@ -240,6 +240,21 @@ jobs:
             cp dist/opentempnode-esp8266-nodemcu.bin dist/opentempnode-esp32dev.bin \
                dist/opentempnode-esp32s3.bin pages/beta/
           fi
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          python - <<'PYEOF'
+          import os, pathlib, re
+          tag = os.environ["GITHUB_REF_NAME"]
+          cl = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8") if pathlib.Path("CHANGELOG.md").exists() else ""
+          pattern = rf"(?ms)^## `{re.escape(tag)}`[^\n]*\n(.*?)(?=^## `|\Z)"
+          m = re.search(pattern, cl)
+          if m:
+              notes = f"# OpenTempNode {tag}\n\n" + m.group(1).strip() + "\n"
+          else:
+              notes = f"# OpenTempNode {tag}\n\nZie [CHANGELOG.md](https://github.com/Laav/OpenTempNode/blob/main/CHANGELOG.md) voor alle wijzigingen.\n"
+          pathlib.Path("dist/RELEASE_NOTES.md").write_text(notes, encoding="utf-8")
+          print(notes)
+          PYEOF
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
@@ -249,6 +264,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           prerelease: ${{ env.IS_PRERELEASE == 'true' }}
+          body_path: dist/RELEASE_NOTES.md
           files: dist/*
 
   deploy-pages:

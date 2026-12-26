@@ -12,11 +12,15 @@ static const char kIndexHtml[] PROGMEM = R"HTML(<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>OpenTempNode</title>
 <style>
-:root{--bg:#f4f6f8;--card:#fff;--fg:#1c2530;--mut:#5f6b7a;--pri:#0f62fe;--ok:#198754;--bad:#dc3545;--warn:#d97706;--bdr:#dde2e7}
-@media(prefers-color-scheme:dark){:root{--bg:#0f1419;--card:#182028;--fg:#e8edf2;--mut:#9aa7b5;--bdr:#2c3845}}
+:root{--bg:#f4f6f8;--card:#fff;--fg:#1c2530;--mut:#5f6b7a;--pri:#0f62fe;--ok:#198754;--bad:#dc3545;--warn:#d97706;--bdr:#dde2e7;--msg-ok-bg:#d1e7dd;--msg-ok-fg:#0f5132;--msg-bad-bg:#f8d7da;--msg-bad-fg:#842029;--msg-info-bg:#cff4fc;--msg-info-fg:#055160;--hl-bg:#eef4ff;--hl-bdr:#0f62fe}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1419;--card:#182028;--fg:#e8edf2;--mut:#9aa7b5;--bdr:#2c3845;--msg-ok-bg:#143627;--msg-ok-fg:#9ee0be;--msg-bad-bg:#3c181d;--msg-bad-fg:#f5a3ab;--msg-info-bg:#123440;--msg-info-fg:#8fdaf0;--hl-bg:#18283e;--hl-bdr:#4c8dff}}
+:root[data-theme="dark"]{--bg:#0f1419;--card:#182028;--fg:#e8edf2;--mut:#9aa7b5;--bdr:#2c3845;--msg-ok-bg:#143627;--msg-ok-fg:#9ee0be;--msg-bad-bg:#3c181d;--msg-bad-fg:#f5a3ab;--msg-info-bg:#123440;--msg-info-fg:#8fdaf0;--hl-bg:#18283e;--hl-bdr:#4c8dff}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg);font-size:15px}
 header{background:var(--pri);color:#fff;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
 header h1{margin:0;font-size:1.15rem}header small{opacity:.9}
+.hdr-right{display:flex;align-items:center;gap:8px}
+.theme-btn{background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:16px;padding:4px 10px;font-size:.8rem;font-weight:600;cursor:pointer}
+.theme-btn:hover{background:rgba(255,255,255,.28)}
 nav{display:flex;gap:4px;padding:10px 16px 0;max-width:860px;margin:auto;overflow-x:auto}
 nav button{background:none;border:0;border-bottom:3px solid transparent;padding:10px 14px;color:var(--mut);font-weight:600;cursor:pointer;white-space:nowrap}
 nav button.act{color:var(--pri);border-bottom-color:var(--pri)}
@@ -31,23 +35,31 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--bdr);border-radi
 input:disabled{opacity:.5;cursor:not-allowed}
 input[type=checkbox]{width:auto;margin-right:6px}
 .chk{display:flex;align-items:center;margin:10px 0;font-size:.9rem}
+.api-box{margin:14px 0 10px;padding:12px 14px;border:1.5px solid var(--hl-bdr);border-radius:8px;background:var(--hl-bg)}
+.api-box h4{margin:0 0 4px;font-size:.95rem;color:var(--fg)}
+.api-box .chk{margin:4px 0 2px;font-weight:700;font-size:.95rem}
 .btn{background:var(--pri);color:#fff;border:0;border-radius:6px;padding:9px 15px;font-weight:600;cursor:pointer;margin-right:6px;margin-top:8px}
 .btn.sec{background:#5f6b7a}.btn.bad{background:var(--bad)}.btn.ok{background:var(--ok)}
 .badge{display:inline-block;padding:2px 8px;border-radius:12px;font-size:.78rem;font-weight:600;color:#fff}
 .b-ok{background:var(--ok)}.b-bad{background:var(--bad)}.b-warn{background:var(--warn)}
 .hide{display:none}.msg{padding:10px 12px;border-radius:6px;margin-bottom:12px;font-size:.9rem}
-.msg.ok{background:#d1e7dd;color:#0f5132}.msg.bad{background:#f8d7da;color:#842029}.msg.info{background:#cff4fc;color:#055160}
+.msg.ok{background:var(--msg-ok-bg);color:var(--msg-ok-fg)}.msg.bad{background:var(--msg-bad-bg);color:var(--msg-bad-fg)}.msg.info{background:var(--msg-info-bg);color:var(--msg-info-fg)}
 #toast{position:fixed;top:20px;right:20px;padding:14px 20px;border-radius:10px;font-size:.95rem;font-weight:700;box-shadow:0 10px 28px rgba(0,0,0,.28);z-index:9999;max-width:min(420px,90vw);text-align:left;border:1px solid rgba(255,255,255,.22)}
 #toast.ok{background:#198754;color:#fff}#toast.bad{background:#dc3545;color:#fff}#toast.info{background:#0f62fe;color:#fff}
-pre{background:rgba(127,127,127,.1);padding:10px;border-radius:6px;overflow:auto;font-size:.8rem;max-height:240px}
+pre{background:rgba(127,127,127,.12);padding:10px;border-radius:6px;overflow:auto;font-size:.8rem;max-height:240px}
 table{width:100%;border-collapse:collapse;font-size:.88rem}td{padding:6px 4px;border-bottom:1px solid var(--bdr)}
 td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut);margin-top:2px}
+a{color:var(--pri)}
 </style>
+<script>try{const t=localStorage.getItem('otn_theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch{}</script>
 </head>
 <body>
 <header>
   <div><h1 id="hdrName">OpenTempNode</h1><small id="hdrMeta">Laden...</small></div>
-  <span id="hdrBadge" class="badge b-warn">Status</span>
+  <div class="hdr-right">
+    <button id="btnTheme" class="theme-btn" type="button" onclick="toggleTheme()" aria-label="Thema wisselen">Donker</button>
+    <span id="hdrBadge" class="badge b-warn">Status</span>
+  </div>
 </header>
 <nav id="tabs">
   <button class="act" data-t="status">Status</button>
@@ -119,14 +131,14 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
       <table>
         <tr><td>Sensorstatus</td><td id="sSensor">-</td></tr>
         <tr><td>Sensortype / adres</td><td id="sOw">-</td></tr>
-        <tr><td>Luchtvochtigheid (DHT22)</td><td id="sHum">-</td></tr>
-        <tr><td>Luchtdruk (BMP280)</td><td id="sPres">-</td></tr>
+        <tr id="rowHum" class="hide"><td>Luchtvochtigheid (DHT22)</td><td id="sHum">-</td></tr>
+        <tr id="rowPres" class="hide"><td>Luchtdruk (BMP280)</td><td id="sPres">-</td></tr>
         <tr><td>Laatste geldige meting</td><td id="sLastRead">-</td></tr>
         <tr><td>Laatste succesvolle verzending</td><td id="sLastSend">-</td></tr>
         <tr><td>Laatste API HTTP-code</td><td id="sHttp">-</td></tr>
         <tr><td>Verzonden / Mislukt</td><td id="sTxStats">-</td></tr>
         <tr><td>Firmware-update</td><td id="sOta">-</td></tr>
-        <tr><td>Laatste foutmelding</td><td id="sErr">-</td></tr>
+        <tr id="rowErr" class="hide"><td>Laatste foutmelding</td><td id="sErr">-</td></tr>
       </table>
       <button class="btn" onclick="doPost('/api/sensor/read','Meting uitgevoerd')">Nu meten</button>
       <button class="btn ok" onclick="runTestSend()">Test API-verzending</button>
@@ -186,7 +198,11 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
         <div><label class="f" for="i2c_sda_pin">I2C SDA-pin (BMP280)</label><input id="i2c_sda_pin" type="number" min="0" max="48"></div>
         <div><label class="f" for="i2c_scl_pin">I2C SCL-pin (BMP280)</label><input id="i2c_scl_pin" type="number" min="0" max="48"></div>
       </div>
-      <label class="chk"><input type="checkbox" id="api_enabled"> API-verzending inschakelen</label>
+      <div class="api-box">
+        <h4>Dataverzending naar server</h4>
+        <label class="chk"><input type="checkbox" id="api_enabled"> API-verzending inschakelen</label>
+        <div class="hint">Schakel dit in om meetgegevens automatisch naar jouw eigen server te versturen.</div>
+      </div>
       <div class="row">
         <div><label class="f" for="api_https">Protocol</label>
           <select id="api_https" onchange="syncPort()">
@@ -235,8 +251,8 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
         <tr><td>Vrij geheugen (heap)</td><td id="yHeap">-</td></tr>
         <tr><td>Heap fragmentatie</td><td id="yFrag">-</td></tr>
         <tr><td>Reset-reden</td><td id="yReset">-</td></tr>
-        <tr><td>Reset-info (epc1)</td><td id="yResetInfo" style="word-break:break-all;font-family:monospace;font-size:.82rem">-</td></tr>
-        <tr><td>Vorige stop (RTC)</td><td id="yPrevStop">-</td></tr>
+        <tr id="rowResetInfo" class="hide"><td>Reset-info (epc1)</td><td id="yResetInfo" style="word-break:break-all;font-family:monospace;font-size:.82rem">-</td></tr>
+        <tr id="rowPrevStop" class="hide"><td>Vorige stop (RTC)</td><td id="yPrevStop">-</td></tr>
         <tr><td>NTP gesynchroniseerd</td><td id="yNtp">-</td></tr>
       </table>
     </div>
@@ -281,7 +297,7 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
       <button class="btn ok hide" id="btnInstallOta" onclick="installOta()">Installeer update</button>
       <div id="updOut" class="hint" style="margin-top:8px"></div>
     </div>
-    <div class="card">
+    <div id="otaUploadCard" class="card">
       <h3>Handmatige firmware-upload (.bin)</h3>
       <div id="otaBinInfo" class="hint" style="margin-bottom:8px;line-height:1.5">
         Benodigd bestand voor dit bordje: <strong id="otaBinName">-</strong><br>
@@ -293,7 +309,7 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
         <input type="file" id="otaFile" accept=".bin" required>
         <button class="btn" id="btnUploadOta" type="submit">Firmware uploaden &amp; bijwerken</button>
       </form>
-      <div id="otaNoSupport" class="hint hide">OTA is niet beschikbaar op 1 MB flash (firmware past niet 2&times;). Update dit bord via USB.</div>
+      <div id="otaNoSupport" class="hint hide">Dit bordje ondersteunt geen zelfstandige firmware-update (OTA). Controleren op nieuwe versies blijft beschikbaar; updaten gaat via USB.</div>
       <div id="otaAdminReq" class="hint hide">Let op: stel eerst een admin-wachtwoord in onder <em>Webinterface beveiliging</em> om OTA-updates, firmware-upload (.bin) en de manifest-URL te gebruiken.</div>
       <div id="otaPct" class="hint"></div>
     </div>
@@ -436,14 +452,35 @@ function fmtUp(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.
 function fmtTime(ep,up){if(ep>0)return new Date(ep*1000).toLocaleString('nl-NL');return up>0?`uptime ${fmtUp(up)}`:'Nog niet';}
 function syncPort(){$('api_port').value=$('api_https').value==='true'?443:80;}
 function toggleOtaDays(){$('ota_check_days').disabled=!$('ota_check_enabled').checked;}
+function effectiveTheme(){
+  const attr=document.documentElement.getAttribute('data-theme');
+  if(attr==='dark'||attr==='light')return attr;
+  return window.matchMedia&&window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';
+}
+function syncThemeBtn(){
+  const btn=$('btnTheme');if(!btn)return;
+  const dark=effectiveTheme()==='dark';
+  btn.textContent=dark?'☀ Licht':'☾ Donker';
+  btn.title=dark?'Schakel naar lichte modus':'Schakel naar donkere modus';
+}
+function toggleTheme(){
+  const next=effectiveTheme()==='dark'?'light':'dark';
+  document.documentElement.setAttribute('data-theme',next);
+  try{localStorage.setItem('otn_theme',next);}catch{}
+  syncThemeBtn();
+}
+function rssiPct(r){return Math.max(0,Math.min(100,Math.round(2*(r+100))));}
+function fmtRssi(r){return `${r} dBm (${rssiPct(r)}%)`;}
 function updateOtaAdminUi(){
   const otaOk=window._otaSupported!==false;
   const needAdm=window._admSet===false;
+  $('otaForm').classList.toggle('hide',!otaOk);
   $('otaFile').disabled=!otaOk||needAdm;$('btnUploadOta').disabled=!otaOk||needAdm;
   $('ota_manifest_url').disabled=needAdm;
+  if(!otaOk)$('btnInstallOta').classList.add('hide');
   $('btnInstallOta').disabled=!otaOk||needAdm;
   $('otaNoSupport').classList.toggle('hide',otaOk);
-  $('otaAdminReq').classList.toggle('hide',!needAdm);
+  $('otaAdminReq').classList.toggle('hide',!otaOk||!needAdm);
 }
 function toggleAuthMode(){$('hmacChkRow').classList.toggle('hide',val('auth_mode')==='hmac_only');}
 function toggleSensorPins(){
@@ -465,6 +502,10 @@ async function loadStatus(){
   $('sSensor').textContent=d.sensor_status;
   const st=(d.sensor_type||'ds18b20').toUpperCase();
   $('sOw').textContent=st==='BMP280'?`${st} • ${d.sensor_addr||'-'} (SDA ${d.i2c_sda_pin}/SCL ${d.i2c_scl_pin})`:`${st} • ${d.sensor_addr||'-'} (GPIO${d.onewire_pin})`;
+  const showHum=(st==='DHT22'||!!d.has_humidity);
+  const showPres=(st==='BMP280'||!!d.has_pressure);
+  $('rowHum').classList.toggle('hide',!showHum);
+  $('rowPres').classList.toggle('hide',!showPres);
   $('sHum').textContent=d.has_humidity?`${d.humidity_pct.toFixed(1)} % (min ${d.humidity_min.toFixed(1)} / max ${d.humidity_max.toFixed(1)} %)`:'-';
   $('sPres').textContent=d.has_pressure?`${d.pressure_hpa.toFixed(1)} hPa (min ${d.pressure_min_hpa.toFixed(1)} / max ${d.pressure_max_hpa.toFixed(1)})`:'-';
   $('sLastRead').textContent=fmtTime(d.last_read_epoch,d.last_read_uptime);
@@ -472,13 +513,15 @@ async function loadStatus(){
   $('sHttp').textContent=d.last_http_status?(d.last_http_status+(d.last_tls?' (TLS'+(d.last_mfln?'+MFLN':'')+')':'')):'-';
   $('sTxStats').textContent=`${d.tx_ok} / ${d.tx_fail}`;
   $('sOta').textContent=d.ota_update_available?`Update beschikbaar: ${d.ota_latest_version} (${d.ota_channel})`:(d.ota_message||'Geen controle uitgevoerd');
-  $('sErr').textContent=d.last_tx_error||d.last_log_error||'-';
+  const errTxt=d.last_tx_error||d.last_log_error||'';
+  $('rowErr').classList.toggle('hide',!errTxt);
+  $('sErr').textContent=errTxt||'-';
   $('updBanner').classList.toggle('hide',!(d.ota_update_available&&d.ota_can_install));
   $('updBannerTxt').textContent=`Nieuwe firmware beschikbaar: ${d.ota_latest_version} (${d.ota_channel}).`;
   $('btnInstallOta').classList.toggle('hide',!(d.ota_update_available&&d.ota_can_install));
   window._otaSupported=d.ota_supported!==false;
   updateOtaAdminUi();
-  $('wStatus').textContent=d.wifi_status;$('wIp').textContent=d.ip;$('wRssi').textContent=d.wifi_connected?d.rssi+' dBm':'-';
+  $('wStatus').textContent=d.wifi_status;$('wIp').textContent=d.ip;$('wRssi').textContent=d.wifi_connected?fmtRssi(d.rssi):'-';
   $('wAp').textContent=d.ap_active?`${d.ap_ssid} (${d.ap_ip})`:'Uit';
   $('yFw').textContent=d.firmware_version;$('yHw').textContent=d.hardware_type;
   $('yId').textContent=`${d.chip_id} / ${d.mac}`;
@@ -487,12 +530,15 @@ async function loadStatus(){
   $('yHeap').textContent=`${d.free_heap} B (max blok ${d.max_alloc} B)`;
   $('yFrag').textContent=d.heap_frag+'%';
   $('yReset').textContent=d.reset_reason;
+  const dbg=!!d.debug_mode;
+  $('rowResetInfo').classList.toggle('hide',!dbg);
+  $('rowPrevStop').classList.toggle('hide',!dbg);
   $('yResetInfo').textContent=d.reset_info||'-';
   $('yPrevStop').textContent=d.prev_stop||'-';
   $('yNtp').textContent=d.ntp_synced?'Ja':'Nee (vereist voor HTTPS)';
-  $('yDebugNote').classList.toggle('hide',!d.debug_mode);
+  $('yDebugNote').classList.toggle('hide',!dbg);
   $('yLog').textContent=(d.logs||[]).map(l=>`[${l.up}s ${l.lvl}] ${l.msg}`).join('\n')||'Geen meldingen';
-  const pl=d.prev_log||'';
+  const pl=dbg?(d.prev_log||''):'';
   $('yPrevLogWrap').classList.toggle('hide',!pl);
   $('yPrevLog').textContent=pl;
   const binMap={'esp8266-nodemcu':'opentempnode-esp8266-nodemcu.bin','esp8266-1m':'opentempnode-esp8266-1m.bin','esp32':'opentempnode-esp32dev.bin','esp32-s3':'opentempnode-esp32s3.bin'};
@@ -660,7 +706,8 @@ async function initApp(){
   }catch{}
   loadCfg();loadStatus();setInterval(loadStatus,10000);
 }
-initApp();
+initApp();syncThemeBtn();
+if(window.matchMedia){const mq=window.matchMedia('(prefers-color-scheme:dark)');if(mq.addEventListener)mq.addEventListener('change',syncThemeBtn);}
 </script>
 </body>
 </html>

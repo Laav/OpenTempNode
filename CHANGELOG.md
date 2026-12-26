@@ -1,6 +1,23 @@
 # Changelog
 
-Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd.
+Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
+
+## `OTN-1.2.3` (stable)
+
+Kleine update met gerichte verbeteringen in de webinterface, Nederlandse NTP-server en automatische release-notes op GitHub. De onderliggende sensor-, HTTPS- en OTA-architectuur uit `OTN-1.2.2` is bewust ongewijzigd gelaten.
+
+### Webinterface & UX
+- **Donkere & lichte modus:** volgt standaard de browser-/systeeminstelling (`prefers-color-scheme`) en is direct in de header handmatig te wisselen (`Donker` / `Licht`), opgeslagen in `localStorage`.
+- **Tabblad *Status*:** toont bij *Sensor & Verzendstatus* alleen nog de meetwaarden van het aangesloten sensortype (geen lege DHT22- of BMP280-rijen bij een DS18B20) en verbergt *Laatste foutmelding* zodra er geen fout te melden is.
+- **Tabblad *Netwerk*:** toont de WiFi-signaalsterkte (RSSI) voortaan zowel in dBm als in procenten (bijv. `-71 dBm (58%)`).
+- **Tabblad *API & Auth*:** de essentiële schakelaar **API-verzending inschakelen** is nu duidelijk gemarkeerd onder een eigen kopje *Dataverzending naar server*.
+- **Tabblad *Systeem*:** in stable releases zijn `Reset-info (epc1)`, `Vorige stop (RTC)` en `Opgeslagen log vóór laatste TX/herstart` verwijderd; de logging keert terug naar het standaard overzicht zonder extra snapshots op flash (op beta-releases blijft debug-info wel beschikbaar).
+- **Tabblad *Onderhoud*:** op bordjes zonder OTA-ondersteuning (`esp8266_1m`) worden de installatieknop, update-banner en het handmatige uploadformulier volledig verborgen; controleren op nieuwe versies blijft beschikbaar met een duidelijke melding om via USB te updaten.
+
+### Overig
+- **Standaard NTP-server:** gewijzigd van `pool.ntp.org` naar **`ntppool.time.nl`** (bestaande toestellen met de oude standaard `pool.ntp.org` worden bij opstarten automatisch bijgewerkt; handmatig ingestelde NTP-servers blijven behouden).
+- **Opruiming op stable:** eventueel achtergebleven `/diag_prev.log` van eerdere beta-installaties wordt eenmalig verwijderd bij opstarten.
+- **Release-workflow:** `.github/workflows/release.yml` leest vanaf nu automatisch de bijbehorende sectie uit `CHANGELOG.md` als release-notes bij elke GitHub Release.
 
 ## `OTN-1.2.2` (stable)
 
@@ -9,29 +26,49 @@ Gebaseerd op de hardwaretestreeks `OTN-1.2.2-beta.1` t/m `OTN-1.2.2-beta.7`. All
 ### Opgelost & verbeterd (ESP8266 / HTTPS / OTA)
 - **LittleFS BearSSL `CertStore` vanuit `PROGMEM`:** voorkomt dat alle Root CA's tegelijk in RAM staan, wat het vrije en aaneengesloten geheugen (`max_alloc`) tijdens HTTPS-POST en pull-OTA sterk verbetert.
 - **ESP8266 op 160 MHz (`board_build.f_cpu = 160000000L`):** snellere TLS 1.2 / ECDSA-verificatie zonder verlies van strikte certificaatvalidatie.
-- **RTC crash-breadcrumb verplaatst naar offset `64`:** voorkomt dat het wegschrijven van statusdata bij herstart het wachtende `eboot_command` in RTC-geheugen (`0..31`) overschrijft (lost het stil mislukken van OTA-updates op).
-- **Grote vermindering van `cont`-stackgebruik (4 KB op ESP8266):** heap-allocatie voor HTTP/TLS-objecten en payload-buffers (`CompatMeasurement`, `HttpRequest`, `HttpResponse`, `HmacScratch`, `WiFiClientSecure`, `HTTPClient`, `JsonDocument` in webhandlers), roterend `w[16]`-schema in `Sha256::transform`, en asynchrone uitvoering van **Test API-verzending** vanuit `loop()`. Lost de `Stack smashing detected`- en `Panic __yield`-crashes op die in `beta.6` optraden.
+- **RTC crash-breadcrumb verplaatst naar offset `64`:** voorkomt dat het wegschrijven van statusdata bij herstart het wachtende `eboot_command` in RTC-geheugen (`0..31`) overschrijft.
+- **Grote vermindering van `cont`-stackgebruik (4 KB op ESP8266):** heap-allocatie voor HTTP/TLS-objecten en payload-buffers (`CompatMeasurement`, `HttpRequest`, `HttpResponse`, `HmacScratch`, `WiFiClientSecure`, `HTTPClient`, `JsonDocument` in webhandlers), roterend `w[16]`-schema in `Sha256::transform`, en asynchrone uitvoering van **Test API-verzending** vanuit `loop()`. Lost de `Stack smashing detected`- en `Panic __yield`-crashes uit `beta.6` op.
 - **Bounded `TlsWdtGuard` rond BearSSL-handshakes:** voorkomt onterechte software-watchdogs tijdens langdurige TLS-operaties.
 - **OTA-jitter & DS18B20-diagnostiek:** betrouwbaardere timing voor updatecontrole en DS18B20-uitlezing met automatische pin-herkenning en standaard OTA manifest-URL (`https://laav.github.io/OpenTempNode/ota`).
 
 ### Webinterface
-- **Asynchrone Test API-verzending** (`POST /api/test-send` -> `202` + `GET /api/test-send/status`).
+- **Asynchrone Test API-verzending** (`POST /api/test-send` → `202` + `GET /api/test-send/status`).
 - **Zwevende toast-melding** bij opslaan van instellingen en automatische herlading met behoud van het actieve tabblad.
 - **Onderhoud:** toont exact de benodigde `.bin`-bestandsnaam voor het bordje met directe links naar GitHub Releases en de laatste stable/beta `.bin`.
-- **Debug-UI alleen op beta:** in `OTN-1.2.2` stable worden `• DEBUG`, de uitgebreide beta-logmelding, `OTN:RESETINFO`, `TX rc=...` en `/diag_prev.log` snapshots uitgeschakeld.
-
-### Teststatus & openstaande aandachtspunten
-- Alle unit tests (`pio test -e native`) en alle 4 PlatformIO-targets (`esp8266_nodemcu`, `esp8266_1m`, `esp32dev`, `esp32s3`) worden gebouwd via GitHub Actions CI (`ubuntu-latest`).
-- **Praktijktest:** op `OTN-1.2.2-beta.7` (ESP8266 NodeMCU, DS18B20 GPIO13, HTTPS ECDSA P-384, 60 s interval) zijn **13 opeenvolgende HTTPS-verzendingen (ca. 13 min) + 1 OTA-check** zonder reset of crash afgerond (`HTTP 200`, vlakke heap rond `29,5 KB`). Deze stable release wordt nu ingezet voor een **meerurige duurtest** (inclusief de resterende doelstelling van 100 opeenvolgende verzendingen).
-- **Bekend gedrag:** `nextSendMs_` wordt pas ná sensoruitlezing + synchrone TX opnieuw gezet, waardoor een interval van 60 s over HTTPS op ESP8266 in de praktijk elke ~67–71 s vuurt.
 
 ## `OTN-1.2.1` (stable)
-- Strenge scheiding tussen webinvoer-validatie en veilige flash-sanering van GPIO-pinnen (incl. ESP8266 `GPIO16` en ESP32 `GPIO2`).
-- Willekeurig WPA2-wachtwoord voor het setup-AP via hardware-TRNG, op te halen over USB (`OTN?AP` → `OTN:AP {...}`).
-- Verplicht beheerwachtwoord afgedwongen in de API (`HTTP 428` op beheerroutes totdat ingesteld via `POST /api/setup`).
-- Consistente `bearer` vs. `hmac_only` HMAC-modus en MySQL 8-compatibele `ALTER TABLE` in `backend_example/migration.sql`.
+
+- Strenge scheiding tussen webinvoer-validatie en veilige flash-sanering van GPIO-pinnen (incl. ESP8266 `GPIO16` en ESP32 `GPIO2`), zodat upgrades vanaf `1.1.5` geen configuratie kunnen wissen.
+- Willekeurig WPA2-wachtwoord voor het setup-AP via hardware-TRNG, alleen op te halen over USB (`OTN?AP` → `OTN:AP {...}`, op ESP32-S3 zowel via native USB als UART).
+- Verplicht beheerwachtwoord afgedwongen in de API (`HTTP 428` op beheerroutes totdat ingesteld via `POST /api/setup`), met een eenvoudig startscherm bij eerste installatie.
+- Consistente `bearer` (`ts.body`) vs. `hmac_only` (`ts.device_id.body`) HMAC-modus en MySQL 8-compatibele `ALTER TABLE` in `backend_example/migration.sql`.
+- Flasherpagina vernieuwd met automatische ophaling van het tijdelijke WiFi-wachtwoord na installatie, kopieerknop, afdrukbaar label en uitgebreide Nederlandstalige stappen.
 
 ## `OTN-1.2.0` (stable)
-- SHA-256-verificatie met vastgehouden laatste byte op ESP8266 pull-OTA.
-- Unieke ESP32 chip-ID (`ESP.getEfuseMac() >> 16`) en `ScopedWdtPause`.
-- GPIO-pin whitelist per hardwaretype, `esp8266_1m` zonder OTA, release-workflow met tag/versie-controle.
+
+- SHA-256-verificatie met vastgehouden laatste byte op ESP8266 pull-OTA zodat een afgekeurde image nooit geactiveerd wordt.
+- Unieke ESP32 chip-ID (`ESP.getEfuseMac() >> 16`) en `ScopedWdtPause` rond trage netwerkaanroepen.
+- GPIO-pin whitelist per hardwaretype (blokkeert flash-/UART-/USB-pinnen en `SDA == SCL`).
+- `esp8266_1m` zonder OTA vanwege 1 MB flashruimte.
+- Release-workflow uitgebreid met tag/versie-controle, 6 uur retry bij mislukte updatecheck en automatische promotie van nieuwere stable releases naar het beta-kanaal.
+- Wachtwoord-wisknoppen (open WiFi / admin), fixes voor dubbele auth-responses, AP-reconnect bij WiFi-hapering en `DiagLog::lastError()`.
+
+## `OTN-1.1.5` (stable)
+
+- Vernieuwde handleiding en online flasherpagina voor niet-technische gebruikers (duidelijk 5-stappenplan, Microsoft Edge, losse footer).
+- Tabblad **Hulp** toegevoegd in de webinterface met offline SVG-aansluitschema's voor DS18B20, DHT22 en BMP280.
+- `device_id` automatisch afgeleid uit het chip-id; `API-key` duidelijk als optioneel gemarkeerd.
+
+## `OTN-1.1.0` (stable)
+
+- Automatische updatecontrole voor zowel `stable` als `beta` kanalen (instelbaar `1–93` dagen, standaard 21 dagen, uit te schakelen via vinkje — altijd alleen melden, nooit automatisch installeren).
+- Eén-klik **OK – installeer** direct in de webinterface met HTTPS en SHA-256-controle.
+- Optionele header `X-Update-Available` naar de eigen API (standaard uit).
+- Ondersteuning voor **BMP280** (I2C, temperatuur + luchtdruk) naast DS18B20 en DHT22.
+
+## `OTN-1.0.0` (stable)
+
+- Eerste stabiele release van **OpenTempNode** voor ESP8266 (NodeMCU/D1 mini, 1 MB), ESP32 en ESP32-S3.
+- Ondersteuning voor DS18B20 en DHT22/AM2302 met Sensor.Community v1 JSON-compatibiliteit.
+- Configureerbare HTTP/HTTPS-API met strikte TLS-certificaatvalidatie, optionele API-key en HMAC-SHA256.
+- Offline-first webinterface, captive portal, LittleFS opslag, GitHub Actions CI en online browser-flasher via GitHub Pages.

@@ -23,7 +23,7 @@ namespace defaults {
 constexpr const char* kEmpty = "";
 constexpr const char* kDefaultDeviceNamePrefix = "OpenTempNode";
 constexpr const char* kDefaultApPrefix = "OpenTempNode-";
-constexpr const char* kDefaultNtp1 = "pool.ntp.org";
+constexpr const char* kDefaultNtp1 = "ntppool.time.nl";
 constexpr const char* kDefaultNtp2 = "time.cloudflare.com";
 constexpr const char* kDefaultApiPath = "/api/ingest";
 constexpr uint16_t kDefaultHttpPort = 80;

@@ -37,6 +37,7 @@ void AppController::begin() {
   }
 
   hal::setCrashBreadcrumb("BOOT");
+#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
   const hal::CrashBreadcrumb prevBc = hal::getPreviousCrashBreadcrumb();
   if (prevBc.valid && std::string(prevBc.stage) != "REBOOT:CLEAN") {
     diag_.add(LogLevel::Warn,
@@ -46,6 +47,11 @@ void AppController::begin() {
   } else if (prevBc.valid) {
     diag_.add(LogLevel::Info, "Vorige stop: nette herstart (#" + std::to_string(prevBc.bootCount) + ")");
   }
+#else
+  if (hal::storageExists(defaults::kPrevDiagLogPath)) {
+    hal::storageRemove(defaults::kPrevDiagLogPath);
+  }
+#endif
 
   diag_.add(LogLevel::Info, std::string("Start ") + kFirmwareVersion + " (" +
                                 hal::getHardwareType() + ", reset=" + hal::getResetReason() + ")");
