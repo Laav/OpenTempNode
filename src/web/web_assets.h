@@ -341,6 +341,17 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
         </div>
       </div>
     </div>
+
+    <div class="card">
+      <h3>WiFi-wachtwoord van het tijdelijke netwerk opzoeken</h3>
+      <p class="hint" style="font-size:.88rem;line-height:1.5">
+        Ieder bordje heeft een eigen willekeurig WPA2-wachtwoord voor <code>OpenTempNode-&lt;chip-id&gt;</code>.
+        Om veiligheidsredenen staat dit wachtwoord <strong>nooit</strong> in deze webinterface.
+        Sluit het bordje via een USB-datakabel aan op de computer, open de
+        <strong>OpenTempNode Firmware Flasher</strong> in <strong>Microsoft Edge</strong> en klik op
+        <strong>Toon WiFi-wachtwoord</strong>.
+      </p>
+    </div>
   </section>
 </main>
 <script>

@@ -48,13 +48,16 @@ Je hoeft **zelf niets te downloaden**: de website herkent het type bordje automa
 
 ---
 
-## Stap 2 – Verbinden met het tijdelijke WiFi-netwerk & lokaal netwerk instellen
+## Stap 2 – Het unieke WiFi-wachtwoord ophalen & lokaal netwerk instellen
 
-1. Open de WiFi-instellingen op je laptop, tablet of telefoon en verbind met het **met WPA2 beveiligde** netwerk **`OpenTempNode-<chip-id>`**.
-   - Het unieke 10-teken wachtwoord voor jouw bordje lees je direct af in Microsoft Edge via **Logs & Console** (klik na het flashen op *Logs & Console* terwijl de USB-kabel nog aangesloten is) of in de seriële monitor op `115200` baud.
-2. Open **Microsoft Edge** en ga naar `http://192.168.4.1/`.
+1. Sluit het installatievenster in **Microsoft Edge** zodra de installatie klaar is.
+   - De flasherpagina vraagt daarna **automatisch via USB** de netwerknaam (`OpenTempNode-<chip-id>`) en het unieke willekeurige WPA2-wachtwoord op (tot 30 seconden wachten bij eerste start).
+   - Zie je de gegevens niet direct (bijvoorbeeld bij een `ESP32-S3` die na herstart op een andere COM-poort verschijnt, of bij een eerder geflasht bordje)? Klik dan op de knop **Toon WiFi-wachtwoord** en kies de juiste USB-poort.
+   - Je kunt het wachtwoord direct kopiëren of als **afdrukbaar label** bewaren. Het wordt alleen lokaal via USB gelezen en nergens opgeslagen of verzonden.
+2. Verbind op je telefoon of laptop met **`OpenTempNode-<chip-id>`** met dat wachtwoord en open **Microsoft Edge** op `http://192.168.4.1/`.
 3. Ga naar **Netwerk**, kies jouw lokale WiFi-netwerk, vul het wachtwoord in en klik op **WiFi opslaan**.
    - Zodra de sensor verbindt met jouw WiFi-netwerk verdwijnt het tijdelijke netwerk automatisch.
+   - Bij een firmware-update *zonder* wissen blijven je instellingen én het AP-wachtwoord behouden. Na fabrieksinstellingen of volledig wissen wordt automatisch een nieuw wachtwoord gemaakt.
    - Wil je naar een **open WiFi-netwerk**? Wijzig de SSID met een leeg wachtwoordveld of gebruik de knop **WiFi-wachtwoord wissen**.
    - Zoek het nieuwe IP-adres op met een **IP-scanner** (of in het overzicht van je router).
 
@@ -100,8 +103,8 @@ Toont firmwareversie, hardwaretype, chip-ID, MAC-adres, actieve partitie/rollbac
    - Manifest basis-URL: bijv. `https://laav.github.io/OpenTempNode/ota` (kiest automatisch `/stable.json` of `/beta.json`).
    - Optionele checkbox voor header `X-Update-Available` (standaard **uit**).
    - Bij een gevonden update verschijnt een melding met **OK – installeer** direct in de web-GUI (HTTPS + SHA-256 verificatie).
-2. **Handmatige firmware-upload (.bin)** voor directe lokale updates *(niet beschikbaar op `esp8266_1m`; buiten AP-modus is eerst een admin-wachtwoord vereist)*.
-3. **Webinterface beveiliging:** stel een admin-wachtwoord in op gedeelde WiFi-locaties (en voor handmatige firmware-upload). Je kunt dit later ook weer verwijderen via **Admin-wachtwoord wissen**.
+2. **Handmatige firmware-upload (.bin)** voor directe lokale updates *(niet beschikbaar op `esp8266_1m`; een admin-wachtwoord is altijd vereist voor pull-OTA, handmatige upload én het wijzigen van de manifest-URL)*.
+3. **Webinterface beveiliging:** stel een admin-wachtwoord in op gedeelde WiFi-locaties (en verplicht voor OTA-updates/upload/manifest-URL). Je kunt dit later ook weer verwijderen via **Admin-wachtwoord wissen**.
 4. **Apparaatbeheer:** herstart of fabrieksinstellingen herstellen.
 
 ![Tabblad Onderhoud](screenshots/05-onderhoud.png)

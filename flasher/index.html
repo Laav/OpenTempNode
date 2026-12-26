@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OpenTempNode Firmware Flasher</title>
-  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
   <style>
-    :root { --bg:#f4f6f8; --card:#fff; --fg:#1c2530; --mut:#5f6b7a; --pri:#0f62fe; --bdr:#dde2e7; }
+    :root { --bg:#f4f6f8; --card:#fff; --fg:#1c2530; --mut:#5f6b7a; --pri:#0f62fe; --ok:#198754; --bad:#dc3545; --bdr:#dde2e7; }
     @media(prefers-color-scheme:dark){ :root { --bg:#0f1419; --card:#182028; --fg:#e8edf2; --mut:#9aa7b5; --bdr:#2c3845; } }
     * { box-sizing: border-box; }
     body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--fg); line-height:1.55; }
@@ -15,19 +15,48 @@
     h1 { margin:0 0 8px; font-size:1.5rem; }
     h2 { margin:0 0 12px; font-size:1.2rem; }
     .mut { color:var(--mut); margin-top:0; }
+    .btn-row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:12px; }
+    button[slot="activate"], .btn {
+      background:var(--pri); color:#fff; border:0; border-radius:8px;
+      padding:12px 20px; font-size:1rem; font-weight:600; cursor:pointer;
+    }
+    .btn.sec { background:#475569; }
+    .btn.ok { background:var(--ok); }
+    .btn:disabled { opacity:.55; cursor:not-allowed; }
     .note { background:rgba(15,98,254,.07); border-left:4px solid var(--pri); padding:10px 14px; border-radius:6px; margin-top:14px; font-size:.92rem; }
-    button[slot="activate"] { background:var(--pri); color:#fff; border:0; border-radius:8px; padding:12px 20px; font-size:1rem; font-weight:600; cursor:pointer; }
+    .status { padding:10px 14px; border-radius:8px; margin-top:14px; font-size:.94rem; }
+    .status.info { background:#cff4fc; color:#055160; }
+    .status.bad { background:#f8d7da; color:#842029; }
+    .status.ok { background:#d1e7dd; color:#0f5132; }
+    .hide { display:none; }
+    .cred-box {
+      border:2px solid var(--pri); border-radius:10px; padding:18px; margin-top:12px;
+      background:rgba(15,98,254,.04);
+    }
+    .cred-label { font-size:.85rem; color:var(--mut); font-weight:600; text-transform:uppercase; letter-spacing:.03em; }
+    .cred-val {
+      font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+      font-size:1.55rem; font-weight:700; letter-spacing:.04em;
+      margin:2px 0 14px; word-break:break-all; user-select:all;
+    }
     ol { padding-left:20px; margin:0; }
     li { margin-bottom:8px; }
     code { background:rgba(127,127,127,.15); padding:2px 5px; border-radius:4px; font-size:.92em; }
     footer { max-width:740px; margin:0 auto 36px; padding:8px 16px; text-align:center; color:var(--mut); font-size:.88rem; }
     footer a { color:var(--pri); text-decoration:none; }
     footer a:hover { text-decoration:underline; }
+    @media print {
+      body { background:#fff; color:#000; }
+      main { margin:0; max-width:none; }
+      .no-print, footer { display:none !important; }
+      .card { border:0; padding:0; }
+      .cred-box { border:2px solid #000; background:#fff; }
+    }
   </style>
 </head>
 <body>
   <main>
-    <div class="card">
+    <div class="card no-print">
       <h1>OpenTempNode Firmware Flasher</h1>
       <p class="mut">
         Met deze pagina zet je de nieuwste firmware rechtstreeks via USB op jouw sensorbordje —
@@ -36,29 +65,58 @@
         (<code>ESP8266</code>, <code>ESP32</code> of <code>ESP32-S3</code>) en kiest zij vanzelf de juiste firmware.
       </p>
       <p class="mut" style="font-size:.9rem"><strong>Getest op Microsoft Edge.</strong></p>
-      <esp-web-install-button manifest="manifest.json">
-        <button slot="activate">Verbind sensor &amp; installeer firmware</button>
-        <span slot="unsupported">
-          Deze browser ondersteunt het rechtstreeks verbinden via USB niet. Open deze pagina in <strong>Microsoft Edge</strong> op Windows, macOS of Linux.
-        </span>
-        <span slot="not-allowed">
-          Deze pagina moet via <code>https://</code> (of <code>http://localhost</code>) geopend worden.
-        </span>
-      </esp-web-install-button>
+      <div class="btn-row">
+        <esp-web-install-button manifest="manifest.json">
+          <button slot="activate">Verbind sensor &amp; installeer firmware</button>
+          <span slot="unsupported">
+            Deze browser ondersteunt het rechtstreeks verbinden via USB niet. Open deze pagina in <strong>Microsoft Edge</strong> op Windows, macOS of Linux.
+          </span>
+          <span slot="not-allowed">
+            Deze pagina moet via <code>https://</code> (of <code>http://localhost</code>) geopend worden.
+          </span>
+        </esp-web-install-button>
+        <button id="btnShowAp" class="btn sec" type="button">Toon WiFi-wachtwoord</button>
+      </div>
+      <div id="apStatus" class="status info hide" role="status" aria-live="polite"></div>
     </div>
 
-    <div class="card">
+    <div id="apCard" class="card hide">
+      <h2>Tijdelijk WiFi-netwerk van jouw sensor</h2>
+      <div class="cred-box">
+        <div class="cred-label">Netwerknaam (SSID)</div>
+        <div id="apSsid" class="cred-val">-</div>
+        <div class="cred-label">Wachtwoord (WPA2)</div>
+        <div id="apPwd" class="cred-val">-</div>
+        <div class="cred-label">Instellingenpagina</div>
+        <div id="apUrl" class="cred-val" style="font-size:1.15rem;margin-bottom:0">http://192.168.4.1/</div>
+      </div>
+      <div class="btn-row no-print">
+        <button id="btnCopyPwd" class="btn ok" type="button">Kopieer wachtwoord</button>
+        <button id="btnPrintLabel" class="btn sec" type="button">Afdrukbaar label</button>
+      </div>
+      <ol style="margin-top:16px">
+        <li>Verbind op je telefoon of laptop met het WiFi-netwerk <strong id="stepSsid">-</strong> met het wachtwoord hierboven.</li>
+        <li>Open <code id="stepUrl">http://192.168.4.1/</code> in Microsoft Edge.</li>
+        <li>Kies onder <strong>Netwerk</strong> jouw eigen WiFi-netwerk, vul je wachtwoord in en sla op.</li>
+      </ol>
+      <p class="mut no-print" style="font-size:.86rem;margin-top:12px;margin-bottom:0">
+        Het wachtwoord wordt alleen rechtstreeks via USB gelezen en nergens opgeslagen of verzonden.
+        <span id="apFwNote"></span>
+      </p>
+    </div>
+
+    <div class="card no-print">
       <h2>Werkwijze (stappenplan)</h2>
       <ol>
         <li>Sluit het bordje (ESP8266 zoals NodeMCU/D1 mini, ESP32 of ESP32-S3) met een <strong>USB-datakabel</strong> aan op de computer.</li>
         <li>Klik op <em>Verbind sensor &amp; installeer firmware</em> en kies in Microsoft Edge de juiste COM-/seriële poort. De site downloadt en installeert automatisch de juiste firmware (ca. 30&ndash;60 seconden).</li>
-        <li>Na het flashen start het bordje opnieuw op en verschijnt er een <strong>met WPA2 beveiligd</strong> tijdelijk WiFi-netwerk <code>OpenTempNode-&lt;chip-id&gt;</code>. Het unieke wachtwoord voor jouw bordje zie je direct in Microsoft Edge via <strong>Logs &amp; Console</strong> (klik na het flashen op <em>Logs &amp; Console</em> terwijl de USB-kabel nog aangesloten is).</li>
-        <li>Verbind met dat tijdelijke netwerk en open <code>http://192.168.4.1/</code>. Kies onder <strong>Netwerk</strong> jouw lokale WiFi-netwerk, vul het wachtwoord in en sla op. Het tijdelijke netwerk verdwijnt zodra de verbinding lukt. Zoek het nieuwe IP-adres van het bordje op met een <strong>IP-scanner</strong> (of in het overzicht van je router).</li>
-        <li>Open dat nieuwe IP-adres in Microsoft Edge en ga naar <strong>API &amp; Auth</strong>. Vul het serveradres (bijv. <code>domein.nl</code>), het API-pad en <em>eventueel</em> een optionele <code>API-key</code> in (alleen nodig als jouw server daarom vraagt). Het <code>device_id</code> wordt automatisch opgehaald uit het bordje en hoef je normaal gesproken niet te wijzigen. Stel onder <strong>Onderhoud</strong> ook een admin-wachtwoord in als je later handmatig firmware (.bin) wilt uploaden.</li>
+        <li>Sluit het installatievenster zodra de installatie klaar is. Deze pagina vraagt daarna automatisch de netwerknaam en het unieke WPA2-wachtwoord op via USB (tot 30 seconden wachten bij eerste start). Lukt dat niet meteen — bijvoorbeeld bij een <code>ESP32-S3</code> die opnieuw opkomt op een andere COM-poort — klik dan op <strong>Toon WiFi-wachtwoord</strong>.</li>
+        <li>Verbind met dat tijdelijke netwerk, open <code>http://192.168.4.1/</code>, kies onder <strong>Netwerk</strong> jouw lokale WiFi-netwerk, vul het wachtwoord in en sla op. Zoek daarna het nieuwe IP-adres op met een <strong>IP-scanner</strong> (of in het overzicht van je router).</li>
+        <li>Open dat nieuwe IP-adres in Microsoft Edge en ga naar <strong>API &amp; Auth</strong>. Vul het serveradres (bijv. <code>domein.nl</code>), het API-pad en <em>eventueel</em> een optionele <code>API-key</code> in. Het <code>device_id</code> wordt automatisch opgehaald uit het bordje. Stel onder <strong>Onderhoud</strong> een admin-wachtwoord in om OTA-updates, firmware-upload (.bin) en de manifest-URL te gebruiken.</li>
       </ol>
       <div class="note">
         <strong>Goed om te weten:</strong> Op het tabblad <strong>Hulp</strong> in de webinterface van het bordje vind je korte uitleg en tekeningen om een <code>DS18B20</code>, <code>DHT22</code> of <code>BMP280</code> te herkennen en op de juiste pinnen aan te sluiten.
-        Bij een eerste overstap vanaf Sensor.Community worden oude instellingen niet automatisch overgenomen; het chip-id op een ESP8266 blijft wel automatisch gelijk.
+        Bij een update <em>zonder</em> wissen blijven je instellingen én het AP-wachtwoord behouden. Bij fabrieksinstellingen of volledig wissen wordt een nieuw wachtwoord gemaakt.
       </div>
     </div>
   </main>
@@ -67,5 +125,255 @@
     Met dank aan <a href="https://sensor.community/" target="_blank" rel="noopener">Sensor.Community</a> en <a href="https://esphome.github.io/esp-web-tools/" target="_blank" rel="noopener">ESP Web Tools</a> &middot;
     <a href="https://github.com/Laav/OpenTempNode" target="_blank" rel="noopener">Broncode op GitHub</a>
   </footer>
+
+  <script>
+    (() => {
+      const btnShowAp = document.getElementById('btnShowAp');
+      const btnCopyPwd = document.getElementById('btnCopyPwd');
+      const btnPrintLabel = document.getElementById('btnPrintLabel');
+      const apStatus = document.getElementById('apStatus');
+      const apCard = document.getElementById('apCard');
+      const apSsid = document.getElementById('apSsid');
+      const apPwd = document.getElementById('apPwd');
+      const apUrl = document.getElementById('apUrl');
+      const stepSsid = document.getElementById('stepSsid');
+      const stepUrl = document.getElementById('stepUrl');
+      const apFwNote = document.getElementById('apFwNote');
+
+      let currentPassword = '';
+      let queryBusy = false;
+
+      function setStatus(text, kind) {
+        apStatus.textContent = text;
+        apStatus.className = 'status ' + kind;
+      }
+
+      function clearStatus() {
+        apStatus.textContent = '';
+        apStatus.className = 'status hide';
+      }
+
+      function sleep(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+      }
+
+      function showCredentials(data) {
+        const ssid = String(data.ssid || '');
+        const password = String(data.password || '');
+        const url = String(data.url || 'http://192.168.4.1/');
+        const fw = String(data.fw || '');
+
+        currentPassword = password;
+        apSsid.textContent = ssid;
+        apPwd.textContent = password;
+        apUrl.textContent = url;
+        stepSsid.textContent = ssid;
+        stepUrl.textContent = url;
+        apFwNote.textContent = fw ? ('Firmware: ' + fw + '.') : '';
+        apCard.classList.remove('hide');
+        setStatus('WiFi-gegevens opgehaald via USB. Verbind hieronder met het tijdelijke netwerk.', 'ok');
+      }
+
+      function parseApLine(line) {
+        if (!line.startsWith('OTN:AP ')) return null;
+        try {
+          const obj = JSON.parse(line.slice(7));
+          if (!obj || typeof obj.ssid !== 'string' || typeof obj.password !== 'string') return null;
+          if (!obj.ssid || !obj.password) return null;
+          return obj;
+        } catch {
+          return null;
+        }
+      }
+
+      async function waitPortClosed(port, maxWaitMs) {
+        const start = Date.now();
+        while (Date.now() - start < maxWaitMs) {
+          if (!port.readable && !port.writable) return true;
+          await sleep(150);
+        }
+        return !port.readable && !port.writable;
+      }
+
+      function isEspressifNativeUsb(port) {
+        try {
+          const info = port.getInfo ? port.getInfo() : {};
+          return info.usbVendorId === 0x303A;
+        } catch {
+          return false;
+        }
+      }
+
+      async function queryApFromPort(port, isAuto) {
+        if (queryBusy) return;
+        queryBusy = true;
+        btnShowAp.disabled = true;
+
+        let opened = false;
+        let reader = null;
+        let writer = null;
+        let pollTimer = null;
+        let found = null;
+
+        try {
+          if (isAuto) {
+            setStatus('Wachten tot het installatievenster de USB-poort vrijgeeft...', 'info');
+            const free = await waitPortClosed(port, 4000);
+            if (!free) {
+              setStatus('De USB-poort is nog bezet. Sluit eventuele andere programma\'s en klik op "Toon WiFi-wachtwoord".', 'bad');
+              return;
+            }
+          }
+
+          setStatus('Verbinden met sensor via USB om WiFi-wachtwoord op te halen...', 'info');
+          await port.open({ baudRate: 115200 });
+          opened = true;
+
+          // Clear DTR/RTS so UART bridges (CH340/CP2102) do not stay stuck in bootloader mode.
+          if (port.setSignals) {
+            try {
+              await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+            } catch {
+              // Some USB serial adapters reject setSignals(); safe to continue.
+            }
+          }
+
+          const encoder = new TextEncoder();
+          const decoder = new TextDecoder();
+          writer = port.writable.getWriter();
+          reader = port.readable.getReader();
+
+          const sendQuery = async () => {
+            if (!writer) return;
+            try {
+              await writer.write(encoder.encode('OTN?AP\n'));
+            } catch {
+              // Device may still be resetting; retry loop handles it.
+            }
+          };
+
+          const startMs = Date.now();
+          const timeoutMs = 30000;
+          let buffer = '';
+
+          // Repeat OTN?AP every second for up to 30s (covers reset + LittleFS format on first boot).
+          setStatus('Wachten op reactie van de sensor (tot 30 seconden bij eerste opstart)...', 'info');
+          await sendQuery();
+          pollTimer = setInterval(() => {
+            const left = Math.max(0, Math.ceil((timeoutMs - (Date.now() - startMs)) / 1000));
+            if (!found) {
+              setStatus('Wachten op reactie van de sensor... (' + left + ' s)', 'info');
+              sendQuery();
+            }
+          }, 1000);
+
+          const deadline = new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), timeoutMs));
+          const readLoop = (async () => {
+            while (!found && Date.now() - startMs < timeoutMs) {
+              const res = await reader.read();
+              if (res.done) break;
+              buffer += decoder.decode(res.value, { stream: true });
+              const lines = buffer.split('\n');
+              buffer = lines.pop() || '';
+              for (const raw of lines) {
+                const line = raw.replace(/\r/g, '').trim();
+                const parsed = parseApLine(line);
+                if (parsed) {
+                  found = parsed;
+                  return { found: true };
+                }
+              }
+              if (buffer.length > 4096) buffer = buffer.slice(-512);
+            }
+            return { found: false };
+          })();
+
+          await Promise.race([readLoop, deadline]);
+
+          if (found) {
+            showCredentials(found);
+          } else if (isEspressifNativeUsb(port)) {
+            setStatus('Geen antwoord ontvangen. Bij een ESP32-S3 verschijnt de USB-poort na herstart soms opnieuw. Wacht enkele seconden, klik op "Toon WiFi-wachtwoord" en kies de juiste poort opnieuw.', 'bad');
+          } else {
+            setStatus('Geen WiFi-gegevens ontvangen binnen 30 seconden. Haal de USB-kabel kort los en steek hem opnieuw in, sluit andere programma\'s die de poort gebruiken en klik op "Toon WiFi-wachtwoord".', 'bad');
+          }
+        } catch (err) {
+          const msg = err && err.name === 'NetworkError'
+            ? 'Kan de USB-poort niet openen. Sluit andere programma\'s, steek de USB-kabel opnieuw in en probeer "Toon WiFi-wachtwoord".'
+            : (err && err.name === 'NotFoundError')
+              ? 'Geen poort gekozen.'
+              : 'USB-communicatie mislukt. Steek de kabel opnieuw in, kies de juiste poort en klik op "Toon WiFi-wachtwoord".';
+          setStatus(msg, err && err.name === 'NotFoundError' ? 'info' : 'bad');
+        } finally {
+          if (pollTimer) clearInterval(pollTimer);
+          if (reader) {
+            try { await reader.cancel(); } catch {}
+            try { reader.releaseLock(); } catch {}
+          }
+          if (writer) {
+            try { writer.releaseLock(); } catch {}
+          }
+          if (opened) {
+            try { await port.close(); } catch {}
+          }
+          btnShowAp.disabled = false;
+          queryBusy = false;
+        }
+      }
+
+      btnShowAp.addEventListener('click', async () => {
+        if (!('serial' in navigator)) {
+          setStatus('Open deze pagina in Microsoft Edge om het WiFi-wachtwoord via USB op te halen.', 'bad');
+          return;
+        }
+        try {
+          const port = await navigator.serial.requestPort();
+          await queryApFromPort(port, false);
+        } catch (err) {
+          if (err && err.name === 'NotFoundError') {
+            clearStatus();
+          } else {
+            setStatus('Kon geen USB-poort openen. Steek de kabel opnieuw in en probeer opnieuw.', 'bad');
+          }
+        }
+      });
+
+      btnCopyPwd.addEventListener('click', async () => {
+        if (!currentPassword) return;
+        try {
+          await navigator.clipboard.writeText(currentPassword);
+          btnCopyPwd.textContent = 'Gekopieerd!';
+          setTimeout(() => { btnCopyPwd.textContent = 'Kopieer wachtwoord'; }, 2000);
+        } catch {
+          setStatus('Kopiëren lukte niet automatisch. Selecteer het wachtwoord en druk op Ctrl+C.', 'info');
+        }
+      });
+
+      btnPrintLabel.addEventListener('click', () => window.print());
+
+      // Hook into the real ESP Web Tools 10.5.2 lifecycle:
+      // connect.ts appends <ewt-install-dialog> to document.body with public `.port`,
+      // and _handleClose() dispatches "closed" after closing the Improv client while
+      // connect.ts calls port.close() in its own "closed" listener.
+      const observer = new MutationObserver((mutations) => {
+        for (const m of mutations) {
+          for (const node of m.addedNodes) {
+            if (!node || node.nodeType !== 1 || node.tagName.toLowerCase() !== 'ewt-install-dialog') continue;
+            const dialog = node;
+            const dialogPort = dialog.port;
+            dialog.addEventListener('closed', () => {
+              const installState = dialog._installState && dialog._installState.state;
+              if (installState === 'finished' && dialogPort) {
+                setTimeout(() => {
+                  queryApFromPort(dialogPort, true);
+                }, 400);
+              }
+            }, { once: true });
+          }
+        }
+      });
+      observer.observe(document.body, { childList: true });
+    })();
+  </script>
 </body>
 </html>

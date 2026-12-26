@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 
+#include "app/serial_cmd.h"
 #include "config/config_store.h"
 #include "diagnostics/diag_log.h"
 #include "network/network_manager.h"
@@ -24,6 +25,7 @@ class AppController {
   void checkEsp32OtaHealth();
   void resetLoopStats();
   void maybeCheckForUpdate();
+  void pollSerialCommands();
   OtaUpdateInfo runUpdateCheck();
 
   DiagLog diag_;
@@ -43,6 +45,7 @@ class AppController {
   uint32_t loopSamples_ = 0;
   uint32_t minLoopMicros_ = 0xFFFFFFFFUL;
   uint32_t maxLoopMicros_ = 0;
+  SerialCommandReader serialCmd_;
   bool initialReadDone_ = false;
   bool otaPendingVerify_ = false;
   uint32_t bootMs_ = 0;

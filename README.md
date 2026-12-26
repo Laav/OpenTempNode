@@ -13,9 +13,9 @@
 - **Configureerbare REST-API (HTTP & HTTPS):** géén hardcoded domeinnamen, serveradressen of API-sleutels
 - **Strikte TLS-validatie:** BearSSL (ESP8266, met MFLN-probe en 4096 B fallback) / mbedTLS (ESP32) met **7 ingebouwde Root CA's**: Let's Encrypt Generation X & Y (`ISRG Root X1`, `X2`, `YR`, `YE`), `DigiCert Global Root G2` en Sectigo `USERTrust RSA` + `R46` (met gepinde SHA-256 verificatie), zonder fallback naar `setInsecure()`. *Gebruikt jouw API een andere CA (bijv. Google Trust Services)? Voeg die dan toe via `certs/update_certs.py` of een LittleFS `CertStore` (`/certs.idx` + `/certs.ar`).*
 - **Authenticatie & beveiliging:**
-  - **WPA2-beveiligd setup-AP** met uniek wachtwoord per apparaat (getoond via seriële console)
-  - **Admin-wachtwoord vereist** vóór handmatige `.bin` firmware-upload buiten AP-modus
-  - Optionele `API-key` (`Authorization: Bearer` én `X-API-Key`), apart **`hmac_secret`** en **`hmac_only`-modus** (geen sleutel in klare tekst in headers, handtekening gebonden aan `timestamp.device_id.body`)
+  - **WPA2-beveiligd setup-AP** met willekeurig wachtwoord via hardware-RNG (alleen via USB uit te lezen)
+  - **Admin-wachtwoord vereist** vóór pull-OTA, handmatige `.bin` upload (ook in AP-fallback) én het wijzigen van de manifest-URL
+  - Optionele `API-key` (`Authorization: Bearer` én `X-API-Key`, HMAC over `ts.body`), apart **`hmac_secret`** en **`hmac_only`-modus** (geen sleutel in klare tekst in headers; vereist apart `hmac_secret`, handtekening over `ts.device_id.body`)
 - **Sensor.Community v1 JSON-compatibiliteit** (`esp8266id`, `software_version`, `sensordatavalues`) + `X-Sensor`, `X-MAC-ID`, `X-PIN`
 - **Veilige updatecontrole (`Stable` / `Beta`):**
   - Zoekt standaard iedere **21 dagen** (instelbaar `1–93 dagen`, of uit via vinkje; korte retry na **6 uur** bij fout) via SemVer-vergelijking
@@ -24,7 +24,7 @@
   - Optionele header `X-Update-Available` naar de eigen API (standaard **uit**)
   - Nieuwere stable releases worden automatisch ook op het beta-kanaal aangeboden
 - **Offline-first webinterface** met 6 tabbladen (inclusief **Hulp** met offline SVG-aansluitschema's voor DS18B20, DHT22 en BMP280, en **Over OpenTempNode**), optioneel admin-wachtwoord, secret-masking, wachtwoord-wisknoppen (open WiFi / admin), WiFi-scan, captive portal en handmatige `.bin` OTA-upload
-- **Online browser-flasher:** **[https://laav.github.io/OpenTempNode/](https://laav.github.io/OpenTempNode/)** (GitHub Pages + ESP Web Tools, getest op Microsoft Edge)
+- **Online browser-flasher:** **[https://laav.github.io/OpenTempNode/](https://laav.github.io/OpenTempNode/)** (GitHub Pages + `esp-web-tools@10.5.2`, haalt na flashen automatisch het unieke WiFi-wachtwoord via USB op met losse knop **Toon WiFi-wachtwoord**, getest op Microsoft Edge)
 - **Automatische builds, releases & unit tests** via GitHub Actions (inclusief tag/versie-controle)
 
 ## Aanbevolen hardware (2026/2027)

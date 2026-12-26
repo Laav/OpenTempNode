@@ -290,6 +290,18 @@ void AppController::checkEsp32OtaHealth() {
   }
 }
 
+void AppController::pollSerialCommands() {
+  while (Serial.available() > 0) {
+    const char c = static_cast<char>(Serial.read());
+    if (serialCmd_.feedByte(c)) {
+      // Reply over USB serial only (never via HTTP API or web DiagLog), even when WiFi is connected.
+      const std::string line = formatApInfoSerialLine(
+          network_.apSsid(), configStore_.config().apPassword, kFirmwareVersion);
+      Serial.println(line.c_str());
+    }
+  }
+}
+
 void AppController::loop() {
   const uint32_t loopNowUs = micros();
   const uint32_t loopDurUs = loopNowUs - lastLoopStartUs_;
@@ -299,6 +311,7 @@ void AppController::loop() {
   if (loopDurUs > maxLoopMicros_) maxLoopMicros_ = loopDurUs;
 
   hal::feedWatchdog();
+  pollSerialCommands();
   network_.loop();
   web_.loop();
 
