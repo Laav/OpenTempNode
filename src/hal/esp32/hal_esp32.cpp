@@ -109,9 +109,11 @@ void feedWatchdog() {
 
 std::string getChipIdString() {
   uint64_t mac = ESP.getEfuseMac();
+  // ESP.getEfuseMac() stores MAC bytes little-endian (bytes 0-2 are OUI, bytes 3-5 are unique NIC).
+  // Shift right by 16 bits to include byte 2 (OUI LSB) + all three unique device bytes (3-5).
+  uint32_t uniqueId = static_cast<uint32_t>((mac >> 16) & 0xFFFFFFFFULL);
   char buf[20];
-  // Use lower 32 bits as compact numeric identifier unless overridden in config.
-  snprintf(buf, sizeof(buf), "%lu", static_cast<unsigned long>(mac & 0xFFFFFFFFULL));
+  snprintf(buf, sizeof(buf), "%lu", static_cast<unsigned long>(uniqueId));
   return std::string(buf);
 }
 
