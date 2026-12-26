@@ -330,10 +330,21 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
     }
     res.statusCode = http.GET();
     if (res.statusCode > 0) {
-      String body = http.getString();
-      if (body.length() > 1024) body = body.substring(0, 1024);
-      res.body = body.c_str();
-      res.ok = (res.statusCode >= 200 && res.statusCode < 300);
+      constexpr int kMaxHttpGetBodyBytes = 4096;
+      const int contentLen = http.getSize();
+      if (contentLen > kMaxHttpGetBodyBytes) {
+        res.statusCode = -102;
+        res.error = "Antwoord te groot (max 4096 B)";
+      } else {
+        String body = http.getString();
+        if (static_cast<int>(body.length()) > kMaxHttpGetBodyBytes) {
+          res.statusCode = -102;
+          res.error = "Antwoord te groot (max 4096 B)";
+        } else {
+          res.body = body.c_str();
+          res.ok = (res.statusCode >= 200 && res.statusCode < 300);
+        }
+      }
     } else {
       res.error = std::string(http.errorToString(res.statusCode).c_str());
     }
@@ -353,10 +364,21 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
   }
   res.statusCode = http.GET();
   if (res.statusCode > 0) {
-    String body = http.getString();
-    if (body.length() > 1024) body = body.substring(0, 1024);
-    res.body = body.c_str();
-    res.ok = (res.statusCode >= 200 && res.statusCode < 300);
+    constexpr int kMaxHttpGetBodyBytes = 4096;
+    const int contentLen = http.getSize();
+    if (contentLen > kMaxHttpGetBodyBytes) {
+      res.statusCode = -102;
+      res.error = "Antwoord te groot (max 4096 B)";
+    } else {
+      String body = http.getString();
+      if (static_cast<int>(body.length()) > kMaxHttpGetBodyBytes) {
+        res.statusCode = -102;
+        res.error = "Antwoord te groot (max 4096 B)";
+      } else {
+        res.body = body.c_str();
+        res.ok = (res.statusCode >= 200 && res.statusCode < 300);
+      }
+    }
   } else {
     res.error = std::string(http.errorToString(res.statusCode).c_str());
   }
