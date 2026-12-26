@@ -36,8 +36,6 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
   req.timeoutSec = cfg.timeoutSec;
   req.payload = body;
   req.contentType = "application/json";
-  req.bearerToken = cfg.apiKey;
-  req.apiKeyHeader = cfg.apiKey;
   req.sensorHeader = formatCompatSensorHeader(m.deviceId);
   req.macHeader = hal::getMacString();
   if (m.sensorType == "dht22") {
@@ -53,12 +51,37 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
     req.updateAvailableHeader = updateAvailableVersion;
   }
 
-  if (cfg.apiUseHmac && !cfg.apiKey.empty()) {
+  const bool hmacOnly = (cfg.authMode == "hmac_only");
+  const std::string& hmacKey = !cfg.hmacSecret.empty() ? cfg.hmacSecret : cfg.apiKey;
+
+  if (hmacOnly) {
+    // Never transmit secrets in plaintext headers when auth_mode == "hmac_only".
+    if (hmacKey.empty()) {
+      res.statusCode = -202;
+      res.error = "HMAC-only modus vereist een HMAC-secret of API-key";
+      return res;
+    }
     const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
-    if (nowEpoch >= defaults::kMinValidEpoch) {
-      req.timestampHeader = std::to_string(nowEpoch);
-      const std::string signingInput = req.timestampHeader + "." + req.payload;
-      req.signatureHeader = security::hmacSha256Hex(cfg.apiKey, signingInput);
+    if (nowEpoch < defaults::kMinValidEpoch) {
+      res.statusCode = -203;
+      res.error = "NTP tijd nog niet gesynchroniseerd (vereist voor HMAC-only)";
+      return res;
+    }
+    req.timestampHeader = std::to_string(nowEpoch);
+    const std::string signingInput =
+        security::buildHmacSigningInput(req.timestampHeader, m.deviceId, req.payload);
+    req.signatureHeader = security::hmacSha256Hex(hmacKey, signingInput);
+  } else {
+    req.bearerToken = cfg.apiKey;
+    req.apiKeyHeader = cfg.apiKey;
+    if (cfg.apiUseHmac && !hmacKey.empty()) {
+      const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
+      if (nowEpoch >= defaults::kMinValidEpoch) {
+        req.timestampHeader = std::to_string(nowEpoch);
+        const std::string signingInput =
+            security::buildHmacSigningInput(req.timestampHeader, m.deviceId, req.payload);
+        req.signatureHeader = security::hmacSha256Hex(hmacKey, signingInput);
+      }
     }
   }
 

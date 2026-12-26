@@ -148,6 +148,32 @@ void test_wifi_ssid_change_and_clear_password_buttons() {
   TEST_ASSERT_EQUAL_STRING("", cfg.adminPassword.c_str());
 }
 
+void test_hmac_secret_and_auth_mode() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "12345678");
+  TEST_ASSERT_EQUAL_STRING("bearer", cfg.authMode.c_str());
+
+  std::string err;
+  TEST_ASSERT_TRUE(deserializeConfigJson(
+      R"({"auth_mode":"HMAC_ONLY","hmac_secret":"my-hmac-secret"})", cfg, true, err));
+  TEST_ASSERT_EQUAL_STRING("hmac_only", cfg.authMode.c_str());
+  TEST_ASSERT_EQUAL_STRING("my-hmac-secret", cfg.hmacSecret.c_str());
+
+  // Public JSON must mask hmac_secret
+  std::string pub;
+  TEST_ASSERT_TRUE(serializeConfigJson(cfg, pub, false));
+  TEST_ASSERT_TRUE(pub.find("my-hmac-secret") == std::string::npos);
+  JsonDocument doc;
+  TEST_ASSERT_FALSE(deserializeJson(doc, pub));
+  TEST_ASSERT_TRUE(doc["hmac_secret_set"].as<bool>());
+
+  // Clearing hmac_secret and invalid auth_mode fallback
+  TEST_ASSERT_TRUE(deserializeConfigJson(
+      R"({"auth_mode":"unknown","clear_hmac_secret":true})", cfg, true, err));
+  TEST_ASSERT_EQUAL_STRING("bearer", cfg.authMode.c_str());
+  TEST_ASSERT_EQUAL_STRING("", cfg.hmacSecret.c_str());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_secrets_are_masked_when_include_secrets_false);
@@ -158,5 +184,6 @@ int main() {
   RUN_TEST(test_ota_check_days_range_and_defaults);
   RUN_TEST(test_gpio_pin_whitelists_and_sda_scl);
   RUN_TEST(test_wifi_ssid_change_and_clear_password_buttons);
+  RUN_TEST(test_hmac_secret_and_auth_mode);
   return UNITY_END();
 }

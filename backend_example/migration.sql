@@ -6,6 +6,8 @@ CREATE TABLE IF NOT EXISTS sensor_devices (
   device_name VARCHAR(100) NULL,
   -- Store SHA-256 hex hash of a random 32-byte (64 hex char) API key — never plaintext.
   api_key_sha256 CHAR(64) NOT NULL,
+  -- Optional separate secret for HMAC-only mode (encrypt at rest in production).
+  hmac_secret VARCHAR(128) NULL,
   require_hmac TINYINT(1) NOT NULL DEFAULT 0,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
   revoked_at DATETIME NULL,

@@ -28,8 +28,10 @@ struct DeviceConfig {
   std::string apiHost;
   std::string apiPath = defaults::kDefaultApiPath;
   uint16_t apiPort = defaults::kDefaultHttpsPort;
-  std::string apiKey;       // Bearer token (write-only in Web UI)
-  bool apiUseHmac = false;  // Optional HMAC-SHA256 request signing
+  std::string apiKey;       // Bearer / X-API-Key token (write-only in Web UI)
+  std::string hmacSecret;   // Optional separate HMAC-SHA256 secret (write-only in Web UI)
+  std::string authMode = "bearer";  // "bearer" (default/compat) or "hmac_only"
+  bool apiUseHmac = false;  // Optional HMAC-SHA256 request signing in bearer mode
   uint32_t intervalSec = defaults::kDefaultIntervalSec;
   uint16_t timeoutSec = defaults::kDefaultTimeoutSec;
 

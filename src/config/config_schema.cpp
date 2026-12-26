@@ -39,6 +39,8 @@ void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg.apiPath = defaults::kDefaultApiPath;
   cfg.apiPort = defaults::kDefaultHttpsPort;
   cfg.apiKey = "";
+  cfg.hmacSecret = "";
+  cfg.authMode = "bearer";
   cfg.apiUseHmac = false;
   cfg.intervalSec = defaults::kDefaultIntervalSec;
   cfg.timeoutSec = defaults::kDefaultTimeoutSec;
@@ -129,6 +131,11 @@ void sanitizeConfig(DeviceConfig& cfg) {
   cfg.apiHost = clampLen(trimCopy(cfg.apiHost), 128);
   cfg.apiPath = clampLen(trimCopy(cfg.apiPath), 128);
   cfg.apiKey = clampLen(trimCopy(cfg.apiKey), 128);
+  cfg.hmacSecret = clampLen(trimCopy(cfg.hmacSecret), 128);
+  std::string am = trimCopy(cfg.authMode);
+  std::transform(am.begin(), am.end(), am.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  cfg.authMode = (am == "hmac_only") ? "hmac_only" : "bearer";
   cfg.adminUser = clampLen(trimCopy(cfg.adminUser), 32);
   cfg.adminPassword = clampLen(cfg.adminPassword, 64);
   cfg.otaManifestUrl = clampLen(trimCopy(cfg.otaManifestUrl), 192);
@@ -186,6 +193,11 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
   if (includeSecrets) {
     doc["api_key"] = cfg.apiKey;
   }
+  doc["hmac_secret_set"] = !cfg.hmacSecret.empty();
+  if (includeSecrets) {
+    doc["hmac_secret"] = cfg.hmacSecret;
+  }
+  doc["auth_mode"] = cfg.authMode;
   doc["api_hmac"] = cfg.apiUseHmac;
   doc["interval_sec"] = cfg.intervalSec;
   doc["timeout_sec"] = cfg.timeoutSec;
@@ -302,6 +314,14 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if (doc["clear_api_key"].is<bool>() && doc["clear_api_key"].as<bool>()) {
     cfg.apiKey.clear();
   }
+  if (doc["hmac_secret"].is<const char*>()) {
+    const std::string val = doc["hmac_secret"].as<const char*>();
+    if (!preserveExistingSecrets || !val.empty()) cfg.hmacSecret = val;
+  }
+  if (doc["clear_hmac_secret"].is<bool>() && doc["clear_hmac_secret"].as<bool>()) {
+    cfg.hmacSecret.clear();
+  }
+  if (doc["auth_mode"].is<const char*>()) cfg.authMode = doc["auth_mode"].as<const char*>();
   if (doc["api_hmac"].is<bool>()) cfg.apiUseHmac = doc["api_hmac"].as<bool>();
   if (doc["interval_sec"].is<uint32_t>()) cfg.intervalSec = doc["interval_sec"].as<uint32_t>();
   if (doc["timeout_sec"].is<uint16_t>()) cfg.timeoutSec = doc["timeout_sec"].as<uint16_t>();

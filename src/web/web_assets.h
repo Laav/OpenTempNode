@@ -163,9 +163,20 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
       </div>
       <div class="hint" id="apiKeyHint"></div>
       <div class="hint">Alleen invullen als jouw server een token vereist.</div>
-      <label class="chk"><input type="checkbox" id="api_hmac"> Verzend extra HMAC-SHA256 handtekening (X-Signature)</label>
+      <div class="row">
+        <div><label class="f" for="auth_mode">Authenticatiemodus</label>
+          <select id="auth_mode" onchange="toggleAuthMode()">
+            <option value="bearer">Bearer / X-API-Key (standaard, compatibel)</option>
+            <option value="hmac_only">Alleen HMAC-SHA256 (geen sleutel in header)</option>
+          </select>
+        </div>
+        <div><label class="f" for="hmac_secret">HMAC-secret (optioneel, apart)</label><input id="hmac_secret" type="password" maxlength="128" placeholder="Leeg laten om huidige te behouden"></div>
+      </div>
+      <div class="hint" id="hmacSecretHint"></div>
+      <div id="hmacChkRow"><label class="chk"><input type="checkbox" id="api_hmac"> Verzend extra HMAC-SHA256 handtekening (X-Signature)</label></div>
       <button class="btn" onclick="saveApi()">Instellingen opslaan</button>
       <button class="btn bad" onclick="if(confirm('API-key wissen?'))saveCfg({clear_api_key:true})">API-key wissen</button>
+      <button class="btn bad" onclick="if(confirm('HMAC-secret wissen?'))saveCfg({clear_hmac_secret:true})">HMAC-secret wissen</button>
     </div>
   </section>
 
@@ -345,6 +356,7 @@ function fmtUp(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.
 function fmtTime(ep,up){if(ep>0)return new Date(ep*1000).toLocaleString('nl-NL');return up>0?`uptime ${fmtUp(up)}`:'Nog niet';}
 function syncPort(){$('api_port').value=$('api_https').value==='true'?443:80;}
 function toggleOtaDays(){$('ota_check_days').disabled=!$('ota_check_enabled').checked;}
+function toggleAuthMode(){$('hmacChkRow').classList.toggle('hide',val('auth_mode')==='hmac_only');}
 function toggleSensorPins(){
   const isI2c=val('sensor_type')==='bmp280';
   $('pinRowOw').classList.toggle('hide',isI2c);
@@ -394,17 +406,18 @@ async function loadStatus(){
 }
 async function loadCfg(){
   const r=await fetch('/api/config');if(!r.ok)return;const c=await r.json();
-  ['device_name','device_id','sensor_type','onewire_pin','i2c_sda_pin','i2c_scl_pin','interval_sec','api_host','api_path','api_port','timeout_sec','wifi_ssid','admin_user','ota_manifest_url','ota_check_days','ota_channel'].forEach(k=>{if($(k))$(k).value=c[k]??'';});
+  ['device_name','device_id','sensor_type','onewire_pin','i2c_sda_pin','i2c_scl_pin','interval_sec','api_host','api_path','api_port','timeout_sec','auth_mode','wifi_ssid','admin_user','ota_manifest_url','ota_check_days','ota_channel'].forEach(k=>{if($(k))$(k).value=c[k]??'';});
   $('api_enabled').checked=!!c.api_enabled;$('api_hmac').checked=!!c.api_hmac;
   $('api_https').value=c.api_https?'true':'false';
   $('ota_check_enabled').checked=!!c.ota_check_enabled;
   $('ota_report_header').checked=!!c.ota_report_header;
-  toggleOtaDays();toggleSensorPins();
+  toggleOtaDays();toggleSensorPins();toggleAuthMode();
   $('wifiPwdHint').textContent=c.wifi_password_set?'Status: wachtwoord ingesteld (verborgen).':'Status: geen wachtwoord ingesteld.';
   $('apiKeyHint').textContent=c.api_key_set?'Status: API-key ingesteld (verborgen).':'Status: geen API-key ingesteld.';
+  $('hmacSecretHint').textContent=c.hmac_secret_set?'Status: HMAC-secret ingesteld (verborgen).':'Status: geen apart HMAC-secret ingesteld (valt terug op API-key).';
   $('admHint').textContent=c.admin_password_set?'Status: admin-wachtwoord actief.':'Status: geen admin-wachtwoord ingesteld (open lokale toegang).';
   window._admSet=!!c.admin_password_set;
-  $('wifi_password').value='';$('api_key').value='';$('admin_password').value='';
+  $('wifi_password').value='';$('api_key').value='';$('hmac_secret').value='';$('admin_password').value='';
 }
 async function saveCfg(obj){
   const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)});
@@ -417,7 +430,7 @@ function saveApi(){saveCfg({
   interval_sec:Number(val('interval_sec')),api_enabled:$('api_enabled').checked,
   api_https:$('api_https').value==='true',api_port:Number(val('api_port')),
   api_host:val('api_host'),api_path:val('api_path'),timeout_sec:Number(val('timeout_sec')),
-  api_key:val('api_key'),api_hmac:$('api_hmac').checked
+  api_key:val('api_key'),hmac_secret:val('hmac_secret'),auth_mode:val('auth_mode'),api_hmac:$('api_hmac').checked
 });}
 function saveOta(){saveCfg({
   ota_check_enabled:$('ota_check_enabled').checked,

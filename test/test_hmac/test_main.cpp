@@ -34,11 +34,19 @@ void test_derive_ap_password_properties() {
   TEST_ASSERT_TRUE(p1.find_first_of("0O1Il") == std::string::npos);
 }
 
+void test_build_hmac_signing_input_binds_device_id() {
+  const std::string s = buildHmacSigningInput("1735689600", "12345678", R"({"temp":10})");
+  TEST_ASSERT_EQUAL_STRING(R"(1735689600.12345678.{"temp":10})", s.c_str());
+  const std::string other = buildHmacSigningInput("1735689600", "99999999", R"({"temp":10})");
+  TEST_ASSERT_NOT_EQUAL(0, hmacSha256Hex("secret", s).compare(hmacSha256Hex("secret", other)));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_sha256_abc_vector);
   RUN_TEST(test_hmac_sha256_rfc4231_tc2);
   RUN_TEST(test_constant_time_equals);
   RUN_TEST(test_derive_ap_password_properties);
+  RUN_TEST(test_build_hmac_signing_input_binds_device_id);
   return UNITY_END();
 }

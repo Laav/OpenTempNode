@@ -184,6 +184,19 @@ std::string hmacSha256Hex(const std::string& key, const std::string& message) {
   return outer.finalHex();
 }
 
+std::string buildHmacSigningInput(const std::string& timestamp,
+                                  const std::string& deviceId,
+                                  const std::string& body) {
+  std::string out;
+  out.reserve(timestamp.size() + 1 + deviceId.size() + 1 + body.size());
+  out += timestamp;
+  out.push_back('.');
+  out += deviceId;
+  out.push_back('.');
+  out += body;
+  return out;
+}
+
 std::string deriveApPassword(const std::string& chipId, const std::string& mac) {
   // Unambiguous alphabet (excludes 0/O/1/I/l) so the 10-char WPA2 password is easy to read from Serial.
   static const char kAlphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
