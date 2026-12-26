@@ -1,6 +1,6 @@
 # OpenTempNode
 
-**OpenTempNode** (huidige stabiele release: **`OTN-1.2.4`**) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**, **DHT22/AM2302** en **BMP280** sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
+**OpenTempNode** (huidige stabiele release: **`OTN-1.2.5`**) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**, **DHT22/AM2302** en **BMP280** sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
 
 ## Belangrijkste eigenschappen
 
