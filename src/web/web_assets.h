@@ -233,13 +233,18 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
         <tr><td>Vrij geheugen (heap)</td><td id="yHeap">-</td></tr>
         <tr><td>Heap fragmentatie</td><td id="yFrag">-</td></tr>
         <tr><td>Reset-reden</td><td id="yReset">-</td></tr>
+        <tr><td>Vorige stop (RTC)</td><td id="yPrevStop">-</td></tr>
         <tr><td>NTP gesynchroniseerd</td><td id="yNtp">-</td></tr>
       </table>
     </div>
     <div class="card">
       <h3>Recente meldingen &amp; foutlog</h3>
-      <div id="yDebugNote" class="hint hide" style="margin-bottom:6px"><strong>BETA DEBUG actief:</strong> uitgebreide sensor-, netwerk- en heap-logging (40 regels).</div>
+      <div id="yDebugNote" class="hint hide" style="margin-bottom:6px"><strong>BETA DEBUG actief:</strong> uitgebreide sensor-, netwerk- en heap-logging (24 regels + RTC/flash snapshot).</div>
       <pre id="yLog">Laden...</pre>
+      <div id="yPrevLogWrap" class="hide" style="margin-top:10px">
+        <div class="hint" style="margin-bottom:4px"><strong>Opgeslagen log vóór laatste TX/herstart:</strong></div>
+        <pre id="yPrevLog"></pre>
+      </div>
     </div>
     <div class="card">
       <h3>Over OpenTempNode</h3>
@@ -275,6 +280,11 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
     </div>
     <div class="card">
       <h3>Handmatige firmware-upload (.bin)</h3>
+      <div id="otaBinInfo" class="hint" style="margin-bottom:8px;line-height:1.5">
+        Benodigd bestand voor dit bordje: <strong id="otaBinName">-</strong><br>
+        <a href="https://github.com/Laav/OpenTempNode/releases" target="_blank" rel="noopener">Alle releases bekijken op GitHub</a>
+        <span id="otaDirectLinks"></span>
+      </div>
       <form id="otaForm" onsubmit="return uploadOta(event)">
         <label class="f" for="otaFile">Upload firmwarebestand (.bin)</label>
         <input type="file" id="otaFile" accept=".bin" required>
@@ -460,9 +470,24 @@ async function loadStatus(){
   $('yHeap').textContent=`${d.free_heap} B (max blok ${d.max_alloc} B)`;
   $('yFrag').textContent=d.heap_frag+'%';
   $('yReset').textContent=d.reset_reason;
+  $('yPrevStop').textContent=d.prev_stop||'-';
   $('yNtp').textContent=d.ntp_synced?'Ja':'Nee (vereist voor HTTPS)';
   $('yDebugNote').classList.toggle('hide',!d.debug_mode);
   $('yLog').textContent=(d.logs||[]).map(l=>`[${l.up}s ${l.lvl}] ${l.msg}`).join('\n')||'Geen meldingen';
+  const pl=d.prev_log||'';
+  $('yPrevLogWrap').classList.toggle('hide',!pl);
+  $('yPrevLog').textContent=pl;
+  const binMap={'esp8266-nodemcu':'opentempnode-esp8266-nodemcu.bin','esp8266-1m':'opentempnode-esp8266-1m.bin','esp32':'opentempnode-esp32dev.bin','esp32-s3':'opentempnode-esp32s3.bin'};
+  const bn=binMap[d.hardware_type]||'';
+  $('otaBinName').textContent=bn||d.hardware_type||'-';
+  const dl=$('otaDirectLinks');dl.innerHTML='';
+  if(bn&&d.ota_supported!==false){
+    const s1=document.createTextNode(' • ');
+    const a1=document.createElement('a');a1.href=`https://laav.github.io/OpenTempNode/stable/${bn}`;a1.target='_blank';a1.rel='noopener';a1.textContent='Laatste stable (.bin)';
+    const s2=document.createTextNode(' • ');
+    const a2=document.createElement('a');a2.href=`https://laav.github.io/OpenTempNode/beta/${bn}`;a2.target='_blank';a2.rel='noopener';a2.textContent='Laatste beta (.bin)';
+    dl.append(s1,a1,s2,a2);
+  }
 }
 async function loadCfg(){
   const r=await fetch('/api/config');if(!r.ok)return;const c=await r.json();

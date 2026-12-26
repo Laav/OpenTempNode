@@ -244,6 +244,20 @@ void WebServerApp::handleGetStatus() {
   doc["max_alloc"] = hal::getMaxAllocBlock();
   doc["heap_frag"] = hal::getHeapFragmentation();
   doc["reset_reason"] = hal::getResetReason();
+  const CrashBreadcrumb prevBc = hal::getPreviousCrashBreadcrumb();
+  if (prevBc.valid) {
+    doc["prev_stop"] = "#" + std::to_string(prevBc.bootCount) + " " + prevBc.stage +
+                       " (heap=" + std::to_string(prevBc.freeHeap) +
+                       " max=" + std::to_string(prevBc.maxBlock) + ")";
+  } else {
+    doc["prev_stop"] = "-";
+  }
+  std::string prevLog;
+  if (hal::storageExists(defaults::kPrevDiagLogPath)) {
+    hal::storageReadFile(defaults::kPrevDiagLogPath, prevLog);
+    if (prevLog.size() > 1536) prevLog = prevLog.substr(prevLog.size() - 1536);
+  }
+  doc["prev_log"] = prevLog;
   doc["ntp_synced"] = network_.isTimeSynced();
 
   doc["wifi_connected"] = network_.isConnected();
