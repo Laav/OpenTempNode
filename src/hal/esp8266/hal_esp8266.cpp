@@ -77,6 +77,40 @@ std::string buildUrl(bool useHttps, const std::string& host, uint16_t port, cons
   return url;
 }
 
+bool extractHostAndPort(const std::string& url, std::string& outHost, uint16_t& outPort) {
+  const size_t schemeEnd = url.find("://");
+  const size_t hostStart = (schemeEnd == std::string::npos) ? 0 : schemeEnd + 3;
+  const size_t pathStart = url.find('/', hostStart);
+  const std::string authority = (pathStart == std::string::npos)
+                                    ? url.substr(hostStart)
+                                    : url.substr(hostStart, pathStart - hostStart);
+  if (authority.empty()) return false;
+  const size_t colon = authority.rfind(':');
+  if (colon != std::string::npos && authority.find(']') == std::string::npos) {
+    outHost = authority.substr(0, colon);
+    int parsedPort = atoi(authority.substr(colon + 1).c_str());
+    outPort = (parsedPort > 0 && parsedPort <= 65535) ? static_cast<uint16_t>(parsedPort) : 443;
+  } else {
+    outHost = authority;
+    outPort = 443;
+  }
+  return !outHost.empty();
+}
+
+void configureBearSslBuffers(BearSSL::WiFiClientSecure& client, const std::string& host,
+                             uint16_t port) {
+  feedWatchdog();
+  const uint16_t targetPort = (port == 0) ? 443 : port;
+  // Probe MFLN at 2048 B first; fall back to 4096 B RX when supported by heap on non-MFLN servers.
+  if (client.probeMaxFragmentLength(host.c_str(), targetPort, defaults::kBearSslRxBuf)) {
+    client.setBufferSizes(defaults::kBearSslRxBuf, defaults::kBearSslTxBuf);
+  } else if (ESP.getMaxFreeBlockSize() >= 18000) {
+    client.setBufferSizes(4096, defaults::kBearSslTxBuf);
+  } else {
+    client.setBufferSizes(defaults::kBearSslRxBuf, defaults::kBearSslTxBuf);
+  }
+}
+
 void applyCommonHeaders(HTTPClient& http, const HttpRequest& req) {
   http.addHeader("Content-Type", req.contentType.c_str());
   if (!req.bearerToken.empty()) {
@@ -231,8 +265,7 @@ HttpResponse httpPost(const HttpRequest& req) {
       return res;
     }
     client.setTimeout(timeoutMs);
-    // Shrink RX/TX buffers to protect ESP8266 heap during TLS handshake.
-    client.setBufferSizes(defaults::kBearSslRxBuf, defaults::kBearSslTxBuf);
+    configureBearSslBuffers(client, req.host, req.port);
     client.setSSLVersion(BR_TLS12, BR_TLS12);
 
     if (!http.begin(client, url.c_str())) {
@@ -304,7 +337,13 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
       return res;
     }
     client.setTimeout(timeoutMs);
-    client.setBufferSizes(defaults::kBearSslRxBuf, defaults::kBearSslTxBuf);
+    std::string probeHost;
+    uint16_t probePort = 443;
+    if (extractHostAndPort(url, probeHost, probePort)) {
+      configureBearSslBuffers(client, probeHost, probePort);
+    } else {
+      client.setBufferSizes(defaults::kBearSslRxBuf, defaults::kBearSslTxBuf);
+    }
     client.setSSLVersion(BR_TLS12, BR_TLS12);
     if (!http.begin(client, url.c_str())) {
       res.statusCode = -1;
