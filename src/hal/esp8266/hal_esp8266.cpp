@@ -8,6 +8,7 @@
 #include <ESP8266WiFi.h>
 #include <LittleFS.h>
 #include <WiFiClientSecureBearSSL.h>
+#include <cstring>
 #include <time.h>
 
 #include "app_version.h"
@@ -97,12 +98,60 @@ bool extractHostAndPort(const std::string& url, std::string& outHost, uint16_t& 
   return !outHost.empty();
 }
 
+struct MflnCacheEntry {
+  char host[64] = {};
+  uint16_t port = 0;
+  bool mfln2048 = false;
+  bool valid = false;
+  uint32_t cachedAtMs = 0;
+};
+
+constexpr size_t kMflnCacheSize = 4;
+constexpr uint32_t kMflnCacheTtlMs = 86400000UL;  // 24 hours
+MflnCacheEntry g_mflnCache[kMflnCacheSize] = {};
+size_t g_mflnNextSlot = 0;
+
+bool lookupMflnCache(const std::string& host, uint16_t port, bool& outMfln) {
+  const uint32_t now = millis();
+  for (const auto& entry : g_mflnCache) {
+    if (entry.valid && entry.port == port && host == entry.host &&
+        (now - entry.cachedAtMs) < kMflnCacheTtlMs) {
+      outMfln = entry.mfln2048;
+      return true;
+    }
+  }
+  return false;
+}
+
+void storeMflnCache(const std::string& host, uint16_t port, bool mfln) {
+  if (host.empty() || host.size() >= sizeof(g_mflnCache[0].host)) return;
+  for (auto& entry : g_mflnCache) {
+    if (entry.valid && entry.port == port && host == entry.host) {
+      entry.mfln2048 = mfln;
+      entry.cachedAtMs = millis();
+      return;
+    }
+  }
+  MflnCacheEntry& slot = g_mflnCache[g_mflnNextSlot];
+  std::strncpy(slot.host, host.c_str(), sizeof(slot.host) - 1);
+  slot.host[sizeof(slot.host) - 1] = '\0';
+  slot.port = port;
+  slot.mfln2048 = mfln;
+  slot.valid = true;
+  slot.cachedAtMs = millis();
+  g_mflnNextSlot = (g_mflnNextSlot + 1) % kMflnCacheSize;
+}
+
 void configureBearSslBuffers(BearSSL::WiFiClientSecure& client, const std::string& host,
                              uint16_t port) {
   feedWatchdog();
   const uint16_t targetPort = (port == 0) ? 443 : port;
-  // Probe MFLN at 2048 B first; fall back to 4096 B RX when supported by heap on non-MFLN servers.
-  if (client.probeMaxFragmentLength(host.c_str(), targetPort, defaults::kBearSslRxBuf)) {
+  bool mflnSupported = false;
+  if (!lookupMflnCache(host, targetPort, mflnSupported)) {
+    mflnSupported = client.probeMaxFragmentLength(host.c_str(), targetPort, defaults::kBearSslRxBuf);
+    storeMflnCache(host, targetPort, mflnSupported);
+  }
+  if (mflnSupported) {
     client.setBufferSizes(defaults::kBearSslRxBuf, defaults::kBearSslTxBuf);
   } else if (ESP.getMaxFreeBlockSize() >= 18000) {
     client.setBufferSizes(4096, defaults::kBearSslTxBuf);
@@ -278,6 +327,7 @@ HttpResponse httpPost(const HttpRequest& req) {
                                req.payload.size());
     res.mflnNegotiated = client.getMFLNStatus();
     if (res.statusCode > 0) {
+      storeMflnCache(req.host, (req.port == 0) ? 443 : req.port, res.mflnNegotiated);
       String respBody = http.getString();
       if (respBody.length() > 512) {
         respBody = respBody.substring(0, 512);
@@ -353,6 +403,9 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
     res.statusCode = http.GET();
     res.mflnNegotiated = client.getMFLNStatus();
     if (res.statusCode > 0) {
+      if (!probeHost.empty()) {
+        storeMflnCache(probeHost, probePort, res.mflnNegotiated);
+      }
       constexpr int kMaxHttpGetBodyBytes = 4096;
       const int contentLen = http.getSize();
       if (contentLen > kMaxHttpGetBodyBytes) {
@@ -451,7 +504,15 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
   }
   const uint32_t timeoutMs = static_cast<uint32_t>(timeoutSec) * 1000UL;
   client.setTimeout(timeoutMs);
-  client.setBufferSizes(4096, 512);
+  std::string otaHost;
+  uint16_t otaPort = 443;
+  if (extractHostAndPort(url, otaHost, otaPort)) {
+    configureBearSslBuffers(client, otaHost, otaPort);
+  } else if (ESP.getMaxFreeBlockSize() >= 18000) {
+    client.setBufferSizes(4096, defaults::kBearSslTxBuf);
+  } else {
+    client.setBufferSizes(defaults::kBearSslRxBuf, defaults::kBearSslTxBuf);
+  }
   client.setSSLVersion(BR_TLS12, BR_TLS12);
 
   HTTPClient http;
