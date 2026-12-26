@@ -184,6 +184,26 @@ std::string hmacSha256Hex(const std::string& key, const std::string& message) {
   return outer.finalHex();
 }
 
+std::string deriveApPassword(const std::string& chipId, const std::string& mac) {
+  // Unambiguous alphabet (excludes 0/O/1/I/l) so the 10-char WPA2 password is easy to read from Serial.
+  static const char kAlphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+  constexpr size_t kAlphaLen = sizeof(kAlphabet) - 1;
+  uint8_t digest[32];
+  Sha256 h;
+  h.update("otn-ap:");
+  h.update(chipId);
+  h.update(":");
+  h.update(toLowerAscii(mac));
+  h.final(digest);
+
+  std::string out;
+  out.reserve(10);
+  for (size_t i = 0; i < 10; ++i) {
+    out.push_back(kAlphabet[digest[i] % kAlphaLen]);
+  }
+  return out;
+}
+
 std::string toLowerAscii(const std::string& in) {
   std::string out = in;
   for (char& c : out) {

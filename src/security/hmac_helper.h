@@ -27,6 +27,7 @@ class Sha256 {
 
 std::string sha256Hex(const std::string& input);
 std::string hmacSha256Hex(const std::string& key, const std::string& message);
+std::string deriveApPassword(const std::string& chipId, const std::string& mac);
 std::string toLowerAscii(const std::string& in);
 bool constantTimeEquals(const std::string& a, const std::string& b);
 

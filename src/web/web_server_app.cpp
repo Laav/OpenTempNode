@@ -392,6 +392,10 @@ void WebServerApp::handleOtaUploadChunk() {
       otaError_ = "OTA is niet beschikbaar op 1 MB flash; update via USB";
       return;
     }
+    if (!network_.isApActive() && configStore_.config().adminPassword.empty()) {
+      otaError_ = "Stel eerst een admin-wachtwoord in onder Onderhoud voordat je firmware uploadt";
+      return;
+    }
     diag_.add(LogLevel::Info, std::string("OTA upload gestart: ") + upload.filename.c_str());
 #if defined(OTN_TARGET_ESP8266)
     uint32_t maxSketchSpace = (ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000;

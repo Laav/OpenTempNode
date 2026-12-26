@@ -22,6 +22,7 @@ class NetworkManager {
   std::string localIp() const;
   std::string apIp() const;
   std::string apSsid() const { return apSsid_; }
+  std::string apPassword() const { return apPassword_; }
   int32_t rssi() const;
   std::string statusText() const;
   std::string scanNetworksJson();
@@ -37,6 +38,7 @@ class NetworkManager {
   std::string ntp1_;
   std::string ntp2_;
   std::string apSsid_;
+  std::string apPassword_;
 
   bool initialized_ = false;
   bool apActive_ = false;

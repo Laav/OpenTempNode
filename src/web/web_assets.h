@@ -228,6 +228,7 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
         <button class="btn" id="btnUploadOta" type="submit">Firmware uploaden &amp; bijwerken</button>
       </form>
       <div id="otaNoSupport" class="hint hide">OTA is niet beschikbaar op 1 MB flash (firmware past niet 2&times;). Update dit bord via USB.</div>
+      <div id="otaAdminReq" class="hint hide">Let op: stel eerst een admin-wachtwoord in onder <em>Webinterface beveiliging</em> om handmatige firmware-upload (.bin) toe te staan.</div>
       <div id="otaPct" class="hint"></div>
     </div>
     <div class="card">
@@ -375,8 +376,10 @@ async function loadStatus(){
   $('updBannerTxt').textContent=`Nieuwe firmware beschikbaar: ${d.ota_latest_version} (${d.ota_channel}).`;
   $('btnInstallOta').classList.toggle('hide',!(d.ota_update_available&&d.ota_can_install));
   const otaOk=d.ota_supported!==false;
-  $('otaFile').disabled=!otaOk;$('btnUploadOta').disabled=!otaOk;
+  const needAdm=otaOk&&!d.ap_active&&window._admSet===false;
+  $('otaFile').disabled=!otaOk||needAdm;$('btnUploadOta').disabled=!otaOk||needAdm;
   $('otaNoSupport').classList.toggle('hide',otaOk);
+  $('otaAdminReq').classList.toggle('hide',!needAdm);
   $('wStatus').textContent=d.wifi_status;$('wIp').textContent=d.ip;$('wRssi').textContent=d.wifi_connected?d.rssi+' dBm':'-';
   $('wAp').textContent=d.ap_active?`${d.ap_ssid} (${d.ap_ip})`:'Uit';
   $('yFw').textContent=d.firmware_version;$('yHw').textContent=d.hardware_type;
@@ -400,6 +403,7 @@ async function loadCfg(){
   $('wifiPwdHint').textContent=c.wifi_password_set?'Status: wachtwoord ingesteld (verborgen).':'Status: geen wachtwoord ingesteld.';
   $('apiKeyHint').textContent=c.api_key_set?'Status: API-key ingesteld (verborgen).':'Status: geen API-key ingesteld.';
   $('admHint').textContent=c.admin_password_set?'Status: admin-wachtwoord actief.':'Status: geen admin-wachtwoord ingesteld (open lokale toegang).';
+  window._admSet=!!c.admin_password_set;
   $('wifi_password').value='';$('api_key').value='';$('admin_password').value='';
 }
 async function saveCfg(obj){

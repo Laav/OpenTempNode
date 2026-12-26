@@ -24,10 +24,21 @@ void test_constant_time_equals() {
   TEST_ASSERT_FALSE(constantTimeEquals("abc", "abcd"));
 }
 
+void test_derive_ap_password_properties() {
+  const std::string p1 = deriveApPassword("12345678", "AA:BB:CC:DD:EE:FF");
+  const std::string p2 = deriveApPassword("12345678", "aa:bb:cc:dd:ee:ff");
+  const std::string p3 = deriveApPassword("87654321", "AA:BB:CC:DD:EE:FF");
+  TEST_ASSERT_EQUAL_UINT32(10, p1.size());
+  TEST_ASSERT_EQUAL_STRING(p1.c_str(), p2.c_str());  // Case-insensitive MAC
+  TEST_ASSERT_NOT_EQUAL(0, p1.compare(p3));          // Unique per device
+  TEST_ASSERT_TRUE(p1.find_first_of("0O1Il") == std::string::npos);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_sha256_abc_vector);
   RUN_TEST(test_hmac_sha256_rfc4231_tc2);
   RUN_TEST(test_constant_time_equals);
+  RUN_TEST(test_derive_ap_password_properties);
   return UNITY_END();
 }

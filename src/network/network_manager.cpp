@@ -13,6 +13,7 @@
 
 #include "default_config.h"
 #include "hal/hal_interfaces.h"
+#include "security/hmac_helper.h"
 
 namespace otn {
 
@@ -78,12 +79,15 @@ void NetworkManager::startStaConnect() {
 
 void NetworkManager::startApPortal() {
   if (apActive_) return;
+  apPassword_ = security::deriveApPassword(chipId_, hal::getMacString());
   WiFi.mode(ssid_.empty() ? WIFI_AP : WIFI_AP_STA);
-  WiFi.softAP(apSsid_.c_str());
+  WiFi.softAP(apSsid_.c_str(), apPassword_.c_str());
   delay(50);
   dns_.setErrorReplyCode(DNSReplyCode::NoError);
   dns_.start(53, "*", WiFi.softAPIP());
   apActive_ = true;
+  Serial.printf("[AP] Beveiligd setup-netwerk gestart: SSID=%s  WPA2-wachtwoord=%s  URL=http://%s/\n",
+                apSsid_.c_str(), apPassword_.c_str(), WiFi.softAPIP().toString().c_str());
 }
 
 void NetworkManager::stopApPortal() {
