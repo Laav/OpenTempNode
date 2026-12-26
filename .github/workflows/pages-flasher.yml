@@ -1,0 +1,79 @@
+name: Update Pages Flasher
+
+on:
+  workflow_dispatch:
+
+permissions:
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-pages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preserve live binaries/manifests and replace only index.html
+        run: |
+          set -euo pipefail
+          BASE_PAGES_URL="https://laav.github.io/OpenTempNode"
+          mkdir -p pages/ota pages/stable pages/beta
+
+          fetch_if_exists() {
+            local url="$1"
+            local out="$2"
+            local code
+            code=$(curl -sSL -o "${out}" -w "%{http_code}" "${url}")
+            if [ "${code}" = "200" ]; then
+              return 0
+            elif [ "${code}" = "404" ]; then
+              rm -f "${out}"
+              return 1
+            else
+              echo "::error::Failed to fetch ${url} (HTTP ${code})"
+              rm -f "${out}"
+              exit 1
+            fi
+          }
+
+          # Replace ONLY index.html from main
+          cp flasher/index.html pages/index.html
+
+          # Preserve root flasher manifest, checksums, and binaries from the live deployment
+          curl -fsSL "${BASE_PAGES_URL}/manifest.json" -o pages/manifest.json
+          curl -fsSL "${BASE_PAGES_URL}/SHA256SUMS.txt" -o pages/SHA256SUMS.txt
+          for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp8266-1m.bin opentempnode-esp32dev.bin opentempnode-esp32s3.bin opentempnode-esp32dev-merged.bin opentempnode-esp32s3-merged.bin; do
+            curl -fsSL "${BASE_PAGES_URL}/${b}" -o "pages/${b}"
+          done
+
+          # Preserve stable OTA manifest & binaries
+          if fetch_if_exists "${BASE_PAGES_URL}/ota/stable.json" pages/ota/stable.json; then
+            for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp32dev.bin opentempnode-esp32s3.bin; do
+              curl -fsSL "${BASE_PAGES_URL}/stable/${b}" -o "pages/stable/${b}"
+            done
+          fi
+
+          # Preserve beta OTA manifest & binaries
+          if fetch_if_exists "${BASE_PAGES_URL}/ota/beta.json" pages/ota/beta.json; then
+            for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp32dev.bin opentempnode-esp32s3.bin; do
+              curl -fsSL "${BASE_PAGES_URL}/beta/${b}" -o "pages/beta/${b}"
+            done
+          fi
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages
+
+  deploy-pages:
+    needs: build-pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy updated flasher page to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
