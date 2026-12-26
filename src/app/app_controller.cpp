@@ -37,6 +37,9 @@ void AppController::begin() {
 
   diag_.add(LogLevel::Info, std::string("Start ") + kFirmwareVersion + " (" +
                                 hal::getHardwareType() + ", reset=" + hal::getResetReason() + ")");
+#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
+  diag_.add(LogLevel::Info, "BETA DEBUG actief: uitgebreide logging ingeschakeld");
+#endif
   if (otaPendingVerify_) {
     diag_.add(LogLevel::Warn, "OTA pending verify actief; wacht op health check");
   }
@@ -59,7 +62,12 @@ void AppController::begin() {
   network_.begin(cfg, chipId);
 
   web_.setOnConfigChanged([this]() { applyRuntimeConfig(); });
-  web_.setOnManualRead([this]() { tempService_.readNow(); });
+  web_.setOnManualRead([this]() {
+    const bool ok = tempService_.readNow();
+    if (!tempService_.lastDiag().empty()) {
+      diag_.add(ok ? LogLevel::Info : LogLevel::Warn, "Meting: " + tempService_.lastDiag());
+    }
+  });
   web_.setOnTestSend([this]() { return performMeasurementAndMaybeSend(true); });
   web_.setOnOtaCheck([this]() { return runUpdateCheck(); });
   web_.setOtaInfoProvider([this]() { return otaInfo_; });
@@ -119,6 +127,10 @@ OtaUpdateInfo AppController::runUpdateCheck() {
   }
 
   const std::string manifestUrl = ota::resolveManifestUrl(cfg.otaManifestUrl, cfg.otaChannel);
+#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
+  diag_.add(LogLevel::Info, "OTA check: " + manifestUrl + " (heap=" +
+                                std::to_string(hal::getFreeHeap()) + ")");
+#endif
   HttpResponse res = hal::httpGet(true, manifestUrl, cfg.timeoutSec);
   const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
   info.lastCheckEpoch = (nowEpoch >= defaults::kMinValidEpoch) ? nowEpoch : 0;
@@ -198,12 +210,20 @@ SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) 
                             sensorTypeToString(tempService_.sensorType()) + "): " +
                             tempStatusToString(ts.status);
     diag_.add(LogLevel::Warn, err);
+    if (!tempService_.lastDiag().empty()) {
+      diag_.add(LogLevel::Warn, "Diag: " + tempService_.lastDiag());
+    }
     if (!forceSend) {
       nextSendMs_ = millis() + 30000UL;
     }
     out.message = err;
     return out;
   }
+#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
+  if (!tempService_.lastDiag().empty()) {
+    diag_.add(LogLevel::Info, "Sensor OK: " + tempService_.lastDiag());
+  }
+#endif
 
   if (!cfg.apiEnabled && !forceSend) {
     nextSendMs_ = millis() + (cfg.intervalSec * 1000UL);
@@ -247,7 +267,19 @@ SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) 
   m.rssiDbm = network_.rssi();
 
   const std::string updHeader = otaInfo_.updateAvailable ? otaInfo_.latestVersion : "";
+#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
+  const uint32_t txStartMs = millis();
+  const uint32_t heapBefore = hal::getFreeHeap();
+#endif
   HttpResponse res = telemetry_.sendMeasurement(cfg, m, forceSend, updHeader, forceSend);
+#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
+  const uint32_t txDurMs = millis() - txStartMs;
+  diag_.add(res.ok ? LogLevel::Info : LogLevel::Warn,
+            "TX " + std::string(cfg.apiUseHttps ? "HTTPS" : "HTTP") + " " + cfg.apiHost +
+                ":" + std::to_string(cfg.apiPort) + " rc=" + std::to_string(res.statusCode) +
+                " " + std::to_string(txDurMs) + "ms mfln=" + (res.mflnNegotiated ? "1" : "0") +
+                " heap=" + std::to_string(heapBefore) + "->" + std::to_string(hal::getFreeHeap()));
+#endif
   out.ok = res.ok;
   out.httpStatus = res.statusCode;
 

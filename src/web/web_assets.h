@@ -238,6 +238,7 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
     </div>
     <div class="card">
       <h3>Recente meldingen &amp; foutlog</h3>
+      <div id="yDebugNote" class="hint hide" style="margin-bottom:6px"><strong>BETA DEBUG actief:</strong> uitgebreide sensor-, netwerk- en heap-logging (40 regels).</div>
       <pre id="yLog">Laden...</pre>
     </div>
     <div class="card">
@@ -426,7 +427,7 @@ function toggleSensorPins(){
 async function loadStatus(){
   const r=await fetch('/api/status');if(!r.ok)return;const d=await r.json();
   $('hdrName').textContent=d.device_name||'OpenTempNode';
-  $('hdrMeta').textContent=`${d.hardware_type} • ${d.firmware_version} • ${d.ip}`;
+  $('hdrMeta').textContent=`${d.hardware_type} • ${d.firmware_version}${d.debug_mode?' • DEBUG':''} • ${d.ip}`;
   const b=$('hdrBadge');
   b.textContent=d.sensor_ok?(d.wifi_connected?'OK':'Geen WiFi'):'Sensorfout';
   b.className='badge '+(d.sensor_ok&&d.wifi_connected?'b-ok':(d.sensor_ok?'b-warn':'b-bad'));
@@ -460,6 +461,7 @@ async function loadStatus(){
   $('yFrag').textContent=d.heap_frag+'%';
   $('yReset').textContent=d.reset_reason;
   $('yNtp').textContent=d.ntp_synced?'Ja':'Nee (vereist voor HTTPS)';
+  $('yDebugNote').classList.toggle('hide',!d.debug_mode);
   $('yLog').textContent=(d.logs||[]).map(l=>`[${l.up}s ${l.lvl}] ${l.msg}`).join('\n')||'Geen meldingen';
 }
 async function loadCfg(){

@@ -15,6 +15,8 @@ class TempService {
 
   const TempStats& stats() const { return stats_; }
   const std::string& sensorAddressHex() const { return sensorAddrHex_; }
+  const std::string& lastDiag() const { return lastDiag_; }
+  bool usingInternalPullUp() const { return usingInternalPullUp_; }
   SensorType sensorType() const { return type_; }
   uint8_t pin() const { return pin_; }
   uint8_t sdaPin() const { return sdaPin_; }
@@ -24,14 +26,17 @@ class TempService {
   bool readDs18b20();
   bool readDht22();
   bool readBmp280();
+  void initOneWire(bool internalPullUp);
 
   SensorType type_ = SensorType::Ds18b20;
   uint8_t pin_ = 0;
   uint8_t sdaPin_ = 0;
   uint8_t sclPin_ = 0;
   bool initialized_ = false;
+  bool usingInternalPullUp_ = false;
   TempStats stats_;
   std::string sensorAddrHex_;
+  std::string lastDiag_;
   uint32_t lastDhtReadMs_ = 0;
   Bmp280Driver bmp280_;
 };

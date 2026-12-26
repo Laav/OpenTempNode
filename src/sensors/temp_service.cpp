@@ -30,6 +30,19 @@ bool isSupportedDallasFamily(uint8_t family) {
          family == DSTherm::DS1822 || family == DSTherm::DS28EA00;
 }
 
+const char* owErrStr(OneWireNg::ErrorCode ec) {
+  switch (ec) {
+    case OneWireNg::EC_SUCCESS: return "OK";
+    case OneWireNg::EC_MORE: return "MORE";
+    case OneWireNg::EC_NO_DEVS: return "NO_DEVS";
+    case OneWireNg::EC_CRC_ERROR: return "CRC_ERR";
+    case OneWireNg::EC_BUS_ERROR: return "BUS_ERR";
+    case OneWireNg::EC_UNSUPPORED: return "UNSUP";
+    case OneWireNg::EC_FULL: return "FULL";
+    default: return "ERR";
+  }
+}
+
 uint32_t currentEpochIfValid() {
   const time_t now = time(nullptr);
   return (static_cast<uint32_t>(now) >= defaults::kMinValidEpoch)
@@ -39,6 +52,11 @@ uint32_t currentEpochIfValid() {
 
 }  // namespace
 
+void TempService::initOneWire(bool internalPullUp) {
+  usingInternalPullUp_ = internalPullUp;
+  new (&g_ow) OneWireNg_CurrentPlatform(pin_, internalPullUp);
+}
+
 void TempService::begin(SensorType type, uint8_t pin, uint8_t sdaPin, uint8_t sclPin) {
   type_ = type;
   pin_ = pin;
@@ -46,6 +64,7 @@ void TempService::begin(SensorType type, uint8_t pin, uint8_t sdaPin, uint8_t sc
   sclPin_ = sclPin;
   stats_ = TempStats{};
   sensorAddrHex_.clear();
+  lastDiag_.clear();
   lastDhtReadMs_ = 0;
 
   if (type_ == SensorType::Dht22) {
@@ -59,7 +78,7 @@ void TempService::begin(SensorType type, uint8_t pin, uint8_t sdaPin, uint8_t sc
       sensorAddrHex_ = buf;
     }
   } else {
-    new (&g_ow) OneWireNg_CurrentPlatform(pin_, false);
+    initOneWire(false);
   }
   initialized_ = true;
 }
@@ -75,51 +94,151 @@ bool TempService::readNow() {
 
 bool TempService::readDs18b20() {
   hal::feedWatchdog();
-  OneWireNg& ow = static_cast<OneWireNg&>(g_ow);
-  DSTherm drv(ow);
-  drv.writeScratchpadAll(0, 0, DSTherm::RES_12_BIT);
-  drv.convertTempAll(DSTherm::SCAN_BUS, false);
 
-  bool foundAny = false;
-  bool crcFailed = false;
-  long readingMilliC = 0;
+  // Sample idle pin level before bus init (reveals short to GND or missing pull-up resistor).
+  pinMode(pin_, INPUT);
+  delayMicroseconds(50);
+  const int rawExt = digitalRead(pin_);
+  pinMode(pin_, INPUT_PULLUP);
+  delayMicroseconds(50);
+  const int rawInt = digitalRead(pin_);
 
-  for (const auto& id : ow) {
-    hal::feedWatchdog();
-    if (!isSupportedDallasFamily(id[0])) continue;
-    foundAny = true;
-    sensorAddrHex_ = formatRomId(id);
+  auto scanBus = [&](bool useIntPullUp, OneWireNg::ErrorCode& outResetEc,
+                     bool& outFoundAny, bool& outFoundDallas,
+                     OneWireNg::Id& outTargetId, uint8_t& outFirstFam,
+                     int& outDevCount) {
+    initOneWire(useIntPullUp);
+    OneWireNg& ow = static_cast<OneWireNg&>(g_ow);
+    outResetEc = ow.reset();
+    outFoundAny = false;
+    outFoundDallas = false;
+    outFirstFam = 0;
+    outDevCount = 0;
 
-    Placeholder<DSTherm::Scratchpad> scrpd;
-    if (drv.readScratchpad(id, scrpd) != OneWireNg::EC_SUCCESS) {
-      crcFailed = true;
-      continue;
-    }
-    const long milliC = static_cast<DSTherm::Scratchpad&>(scrpd).getTemp();
-    if (milliC == 85000L && !stats_.hasValidReading) {
-      delay(50);
+    ow.searchReset();
+    OneWireNg::Id id;
+    for (int i = 0; i < 8; ++i) {
       hal::feedWatchdog();
-      drv.convertTempAll(DSTherm::SCAN_BUS, false);
-      if (drv.readScratchpad(id, scrpd) == OneWireNg::EC_SUCCESS) {
-        readingMilliC = static_cast<DSTherm::Scratchpad&>(scrpd).getTemp();
-      } else {
-        crcFailed = true;
+      const OneWireNg::ErrorCode sec = ow.search(id);
+      if (sec != OneWireNg::EC_MORE) {
+        if (sec != OneWireNg::EC_NO_DEVS && outResetEc == OneWireNg::EC_SUCCESS) {
+          outResetEc = sec;
+        }
+        break;
       }
-    } else {
-      readingMilliC = milliC;
+      if (!outFoundAny) outFirstFam = id[0];
+      outFoundAny = true;
+      ++outDevCount;
+      if (!outFoundDallas && isSupportedDallasFamily(id[0])) {
+        outFoundDallas = true;
+        outTargetId = id;
+      }
     }
-    break;
+  };
+
+  OneWireNg::ErrorCode resetEc = OneWireNg::EC_NO_DEVS;
+  bool foundAny = false;
+  bool foundDallas = false;
+  OneWireNg::Id targetId{};
+  uint8_t firstFam = 0;
+  int devCount = 0;
+  const bool preferInt = usingInternalPullUp_;
+
+  scanBus(preferInt, resetEc, foundAny, foundDallas, targetId, firstFam, devCount);
+  if (!foundDallas && !preferInt) {
+    // Automatically retry once with internal pull-up in case the external 4.7k resistor is missing/weak.
+    OneWireNg::ErrorCode intResetEc = OneWireNg::EC_NO_DEVS;
+    bool intFoundAny = false;
+    bool intFoundDallas = false;
+    OneWireNg::Id intTargetId{};
+    uint8_t intFirstFam = 0;
+    int intDevCount = 0;
+    scanBus(true, intResetEc, intFoundAny, intFoundDallas, intTargetId, intFirstFam, intDevCount);
+    if (intFoundDallas || (intFoundAny && !foundAny)) {
+      resetEc = intResetEc;
+      foundAny = intFoundAny;
+      foundDallas = intFoundDallas;
+      targetId = intTargetId;
+      firstFam = intFirstFam;
+      devCount = intDevCount;
+    } else {
+      // Keep external pull-up default when internal pull-up did not help either.
+      initOneWire(false);
+    }
   }
 
   const uint32_t uptimeSec = millis() / 1000UL;
   const uint32_t epochSec = currentEpochIfValid();
+  char diagBuf[128];
 
-  if (!foundAny) {
+  if (!foundDallas) {
     sensorAddrHex_.clear();
+    if (foundAny) {
+      snprintf(diagBuf, sizeof(diagBuf),
+               "pin=%u ext=%s int=%s rst=%s devs=%d fam=0x%02X (geen Dallas)",
+               pin_, rawExt ? "H" : "L", rawInt ? "H" : "L",
+               owErrStr(resetEc), devCount, firstFam);
+    } else {
+      snprintf(diagBuf, sizeof(diagBuf),
+               "pin=%u ext=%s int=%s rst=%s pull=%s",
+               pin_, rawExt ? "H" : "L", rawInt ? "H" : "L",
+               owErrStr(resetEc), usingInternalPullUp_ ? "int" : "ext+int");
+    }
+    lastDiag_ = diagBuf;
     recordTempResult(stats_, TempSensorStatus::NotFound, 0, uptimeSec, epochSec);
     return false;
   }
-  if (crcFailed) {
+
+  sensorAddrHex_ = formatRomId(targetId);
+  OneWireNg& ow = static_cast<OneWireNg&>(g_ow);
+  DSTherm drv(ow);
+
+  // Best-effort 12-bit config: do NOT abort if a clone sensor ignores writeScratchpad.
+  const OneWireNg::ErrorCode wsEc = drv.writeScratchpadAll(0, 0, DSTherm::RES_12_BIT);
+
+  auto tryConvert = [&](int convTime, bool parasitic, bool& outCrcErr, long& outMilliC) {
+    hal::feedWatchdog();
+    outCrcErr = false;
+    outMilliC = -127000L;
+    const OneWireNg::ErrorCode cEc = drv.convertTemp(targetId, convTime, parasitic);
+    if (cEc != OneWireNg::EC_SUCCESS) {
+      outCrcErr = true;
+      return false;
+    }
+    hal::feedWatchdog();
+    Placeholder<DSTherm::Scratchpad> scrpd;
+    const OneWireNg::ErrorCode rEc = drv.readScratchpad(targetId, scrpd);
+    if (rEc != OneWireNg::EC_SUCCESS) {
+      outCrcErr = true;
+      return false;
+    }
+    outMilliC = static_cast<DSTherm::Scratchpad&>(scrpd).getTemp();
+    return true;
+  };
+
+  bool crcFailed = false;
+  long readingMilliC = -127000L;
+  const char* mode = "scan";
+
+  bool ok = tryConvert(DSTherm::SCAN_BUS, false, crcFailed, readingMilliC);
+  if (!ok || (readingMilliC == 85000L && !stats_.hasValidReading) || readingMilliC <= -127000L) {
+    // Fallback 1: explicit 750ms wait (helps clones that misreport busy status during SCAN_BUS).
+    mode = "750ms";
+    ok = tryConvert(DSTherm::MAX_CONV_TIME, false, crcFailed, readingMilliC);
+  }
+  if (!ok || (readingMilliC == 85000L && !stats_.hasValidReading) || readingMilliC <= -127000L) {
+    // Fallback 2: parasite power 750ms (helps 2-wire DS18B20 wiring).
+    mode = "para";
+    ok = tryConvert(DSTherm::MAX_CONV_TIME, true, crcFailed, readingMilliC);
+  }
+
+  snprintf(diagBuf, sizeof(diagBuf),
+           "pin=%u ext=%s pull=%s id=%s fam=0x%02X ws=%s m=%s raw=%ld",
+           pin_, rawExt ? "H" : "L", usingInternalPullUp_ ? "int" : "ext",
+           sensorAddrHex_.c_str(), targetId[0], owErrStr(wsEc), mode, readingMilliC);
+  lastDiag_ = diagBuf;
+
+  if (!ok && crcFailed) {
     recordTempResult(stats_, TempSensorStatus::CrcError, 0, uptimeSec, epochSec);
     return false;
   }
@@ -150,6 +269,11 @@ bool TempService::readDht22() {
   const uint32_t epochSec = currentEpochIfValid();
   const DHTesp::DHT_ERROR_t dhtErr = g_dht.getStatus();
 
+  char diagBuf[96];
+  snprintf(diagBuf, sizeof(diagBuf), "DHT22 pin=%u status=%s t=%.1f h=%.1f",
+           pin_, g_dht.getStatusString(), data.temperature, data.humidity);
+  lastDiag_ = diagBuf;
+
   if (dhtErr == DHTesp::ERROR_TIMEOUT) {
     recordDht22Result(stats_, TempSensorStatus::NotFound, 0.0f, 0.0f, uptimeSec, epochSec);
     return false;
@@ -172,6 +296,9 @@ bool TempService::readBmp280() {
   if (!bmp280_.initialized()) {
     if (!bmp280_.begin(sdaPin_, sclPin_)) {
       sensorAddrHex_.clear();
+      char diagBuf[80];
+      snprintf(diagBuf, sizeof(diagBuf), "BMP280 SDA=%u SCL=%u init=FAIL (0x76/0x77)", sdaPin_, sclPin_);
+      lastDiag_ = diagBuf;
       recordBmp280Result(stats_, TempSensorStatus::NotFound, 0.0f, 0.0f, uptimeSec, epochSec);
       return false;
     }
@@ -182,6 +309,11 @@ bool TempService::readBmp280() {
   }
 
   const Bmp280Reading r = bmp280_.read();
+  char diagBuf[96];
+  snprintf(diagBuf, sizeof(diagBuf), "%s SDA=%u SCL=%u ok=%d t=%.2f p=%.0f",
+           sensorAddrHex_.c_str(), sdaPin_, sclPin_, r.ok ? 1 : 0, r.temperatureC, r.pressurePa);
+  lastDiag_ = diagBuf;
+
   if (!r.ok) {
     recordBmp280Result(stats_, TempSensorStatus::CrcError, 0.0f, 0.0f, uptimeSec, epochSec);
     return false;

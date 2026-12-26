@@ -231,6 +231,11 @@ void WebServerApp::handleGetStatus() {
   doc["mac"] = hal::getMacString();
   doc["hardware_type"] = hal::getHardwareType();
   doc["firmware_version"] = kFirmwareVersion;
+#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
+  doc["debug_mode"] = true;
+#else
+  doc["debug_mode"] = false;
+#endif
   doc["partition"] = hal::getActivePartitionName();
   doc["ota_supported"] = hal::supportsOta();
   doc["hw_rollback"] = hal::supportsHardwareRollback();
@@ -372,7 +377,8 @@ void WebServerApp::handleManualRead() {
     return;
   }
   if (onManualRead_) onManualRead_();
-  sendMessage(200, true, "Meting uitgevoerd");
+  const std::string d = tempService_.lastDiag();
+  sendMessage(200, true, d.empty() ? "Meting uitgevoerd" : ("Meting: " + d));
 }
 
 void WebServerApp::handleTestSend() {
