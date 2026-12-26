@@ -26,7 +26,8 @@ class TelemetryClient {
  public:
   HttpResponse sendMeasurement(const DeviceConfig& cfg, const CompatMeasurement& m,
                                bool allowWhenDisabled = false,
-                               const std::string& updateAvailableVersion = "");
+                               const std::string& updateAvailableVersion = "",
+                               bool isTestSend = false);
   const TelemetryStatus& status() const { return status_; }
   uint32_t nextRetryDelayMs() const;
 

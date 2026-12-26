@@ -19,7 +19,7 @@ class AppController {
   void loop();
 
  private:
-  void performMeasurementAndMaybeSend(bool forceSend);
+  SendAttemptResult performMeasurementAndMaybeSend(bool forceSend);
   void applyRuntimeConfig();
   void checkEsp32OtaHealth();
   void resetLoopStats();

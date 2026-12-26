@@ -40,7 +40,7 @@ void AppController::begin() {
 
   web_.setOnConfigChanged([this]() { applyRuntimeConfig(); });
   web_.setOnManualRead([this]() { tempService_.readNow(); });
-  web_.setOnTestSend([this]() { performMeasurementAndMaybeSend(true); });
+  web_.setOnTestSend([this]() { return performMeasurementAndMaybeSend(true); });
   web_.setOnOtaCheck([this]() { return runUpdateCheck(); });
   web_.setOtaInfoProvider([this]() { return otaInfo_; });
   web_.begin();
@@ -161,37 +161,48 @@ void AppController::maybeCheckForUpdate() {
   nextOtaCheckEpoch_ = nowEpoch + (days * 86400UL);
 }
 
-void AppController::performMeasurementAndMaybeSend(bool forceSend) {
+SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) {
+  SendAttemptResult out;
   const bool readOk = tempService_.readNow();
   const auto& ts = tempService_.stats();
   const auto& cfg = configStore_.config();
 
   if (!readOk) {
-    diag_.add(LogLevel::Warn, std::string("Sensorfout (") +
-                                  sensorTypeToString(tempService_.sensorType()) + "): " +
-                                  tempStatusToString(ts.status));
+    const std::string err = std::string("Sensorfout (") +
+                            sensorTypeToString(tempService_.sensorType()) + "): " +
+                            tempStatusToString(ts.status);
+    diag_.add(LogLevel::Warn, err);
     if (!forceSend) {
       nextSendMs_ = millis() + 30000UL;
-      return;
     }
+    out.message = err;
+    return out;
   }
 
   if (!cfg.apiEnabled && !forceSend) {
     nextSendMs_ = millis() + (cfg.intervalSec * 1000UL);
     resetLoopStats();
-    return;
+    out.ok = true;
+    out.message = "API uitgeschakeld";
+    return out;
   }
 
   if (!network_.isConnected()) {
     diag_.add(LogLevel::Warn, "Geen WiFi-verbinding; verzending uitgesteld");
-    nextSendMs_ = millis() + 30000UL;
-    return;
+    if (!forceSend) {
+      nextSendMs_ = millis() + 30000UL;
+    }
+    out.message = "Geen WiFi-verbinding";
+    return out;
   }
 
   if (!ts.hasValidReading) {
     diag_.add(LogLevel::Warn, "Geen geldige meting om te verzenden");
-    nextSendMs_ = millis() + 30000UL;
-    return;
+    if (!forceSend) {
+      nextSendMs_ = millis() + 30000UL;
+    }
+    out.message = "Geen geldige meting om te verzenden";
+    return out;
   }
 
   CompatMeasurement m;
@@ -210,22 +221,31 @@ void AppController::performMeasurementAndMaybeSend(bool forceSend) {
   m.rssiDbm = network_.rssi();
 
   const std::string updHeader = otaInfo_.updateAvailable ? otaInfo_.latestVersion : "";
-  HttpResponse res = telemetry_.sendMeasurement(cfg, m, forceSend, updHeader);
-  if (res.ok) {
-    diag_.add(LogLevel::Info, "API OK (HTTP " + std::to_string(res.statusCode) + ")");
-    nextSendMs_ = millis() + (cfg.intervalSec * 1000UL);
-    resetLoopStats();
-  } else {
-    diag_.add(LogLevel::Error, std::string("API fout: ") +
-                                   (res.error.empty() ? std::to_string(res.statusCode) : res.error));
-    const uint32_t retryMs = telemetry_.nextRetryDelayMs();
-    nextSendMs_ = millis() + (retryMs > 0 ? retryMs : 30000UL);
+  HttpResponse res = telemetry_.sendMeasurement(cfg, m, forceSend, updHeader, forceSend);
+  out.ok = res.ok;
+  out.httpStatus = res.statusCode;
 
-    if (telemetry_.status().consecutiveFailures >= defaults::kMaxConsecutiveFailuresBeforeRestart) {
-      diag_.add(LogLevel::Error, "Te veel opeenvolgende API-fouten; gecontroleerde herstart");
-      hal::restartDevice();
+  if (res.ok) {
+    out.message = "Verzending geslaagd (HTTP " + std::to_string(res.statusCode) + ")";
+    diag_.add(LogLevel::Info, forceSend ? ("Test " + out.message) : ("API OK (HTTP " + std::to_string(res.statusCode) + ")"));
+    if (!forceSend) {
+      nextSendMs_ = millis() + (cfg.intervalSec * 1000UL);
+      resetLoopStats();
+    }
+  } else {
+    out.message = res.error.empty() ? ("HTTP fout " + std::to_string(res.statusCode)) : res.error;
+    diag_.add(LogLevel::Error, std::string(forceSend ? "Test API fout: " : "API fout: ") + out.message);
+    if (!forceSend) {
+      const uint32_t retryMs = telemetry_.nextRetryDelayMs();
+      nextSendMs_ = millis() + (retryMs > 0 ? retryMs : 30000UL);
+
+      if (telemetry_.status().consecutiveFailures >= defaults::kMaxConsecutiveFailuresBeforeRestart) {
+        diag_.add(LogLevel::Error, "Te veel opeenvolgende API-fouten; gecontroleerde herstart");
+        hal::restartDevice();
+      }
     }
   }
+  return out;
 }
 
 void AppController::checkEsp32OtaHealth() {

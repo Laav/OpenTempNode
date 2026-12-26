@@ -19,6 +19,12 @@ using PlatformWebServer = WebServer;
 
 namespace otn {
 
+struct SendAttemptResult {
+  bool ok = false;
+  int httpStatus = 0;
+  std::string message;
+};
+
 struct OtaUpdateInfo {
   bool updateAvailable = false;
   std::string latestVersion;
@@ -32,6 +38,7 @@ struct OtaUpdateInfo {
 class WebServerApp {
  public:
   using ActionCallback = std::function<void()>;
+  using TestSendCallback = std::function<SendAttemptResult()>;
   using OtaCheckCallback = std::function<OtaUpdateInfo()>;
   using OtaInfoProvider = std::function<OtaUpdateInfo()>;
 
@@ -43,7 +50,7 @@ class WebServerApp {
 
   void setOnConfigChanged(ActionCallback cb) { onConfigChanged_ = cb; }
   void setOnManualRead(ActionCallback cb) { onManualRead_ = cb; }
-  void setOnTestSend(ActionCallback cb) { onTestSend_ = cb; }
+  void setOnTestSend(TestSendCallback cb) { onTestSend_ = cb; }
   void setOnOtaCheck(OtaCheckCallback cb) { onOtaCheck_ = cb; }
   void setOtaInfoProvider(OtaInfoProvider cb) { otaInfoProvider_ = cb; }
 
@@ -78,7 +85,7 @@ class WebServerApp {
 
   ActionCallback onConfigChanged_;
   ActionCallback onManualRead_;
-  ActionCallback onTestSend_;
+  TestSendCallback onTestSend_;
   OtaCheckCallback onOtaCheck_;
   OtaInfoProvider otaInfoProvider_;
 

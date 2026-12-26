@@ -272,12 +272,19 @@ void WebServerApp::handleTestSend() {
     sendMessage(403, false, "Origin niet toegestaan");
     return;
   }
-  if (onTestSend_) onTestSend_();
-  const auto& tx = telemetry_.status();
-  if (tx.lastAttemptOk) {
-    sendMessage(200, true, "Verzending geslaagd (HTTP " + std::to_string(tx.lastHttpStatus) + ")");
+  if (!onTestSend_) {
+    sendMessage(500, false, "Test handler niet beschikbaar");
+    return;
+  }
+  const SendAttemptResult res = onTestSend_();
+  if (res.ok) {
+    sendMessage(200, true,
+                res.message.empty()
+                    ? ("Verzending geslaagd (HTTP " + std::to_string(res.httpStatus) + ")")
+                    : res.message);
   } else {
-    sendMessage(502, false, tx.lastError.empty() ? "Verzending mislukt" : tx.lastError);
+    const int code = (res.httpStatus >= 400 && res.httpStatus < 600) ? res.httpStatus : 502;
+    sendMessage(code, false, res.message.empty() ? "Verzending mislukt" : res.message);
   }
 }
 

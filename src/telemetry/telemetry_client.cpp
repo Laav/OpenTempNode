@@ -12,7 +12,8 @@ namespace otn {
 
 HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const CompatMeasurement& m,
                                               bool allowWhenDisabled,
-                                              const std::string& updateAvailableVersion) {
+                                              const std::string& updateAvailableVersion,
+                                              bool isTestSend) {
   HttpResponse res;
   if ((!cfg.apiEnabled && !allowWhenDisabled) || cfg.apiHost.empty()) {
     res.statusCode = -200;
@@ -77,9 +78,11 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
       status_.lastSuccessEpoch = nowEpoch;
     }
   } else {
-    ++status_.failureCount;
-    if (status_.consecutiveFailures < 255) {
-      ++status_.consecutiveFailures;
+    if (!isTestSend) {
+      ++status_.failureCount;
+      if (status_.consecutiveFailures < 255) {
+        ++status_.consecutiveFailures;
+      }
     }
     status_.lastError = res.error.empty()
                             ? ("HTTP fout " + std::to_string(res.statusCode))
