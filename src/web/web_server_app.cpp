@@ -37,6 +37,10 @@ void WebServerApp::begin() {
 
 void WebServerApp::loop() {
   server_.handleClient();
+  if (pendingConfigApply_ && static_cast<int32_t>(millis() - applyConfigAtMs_) >= 0) {
+    pendingConfigApply_ = false;
+    if (onConfigChanged_) onConfigChanged_();
+  }
   if (pendingReboot_ && static_cast<int32_t>(millis() - rebootAtMs_) >= 0) {
     hal::restartDevice();
   }
@@ -235,8 +239,10 @@ void WebServerApp::handlePostConfig() {
   }
 
   diag_.add(LogLevel::Info, "Configuratie bijgewerkt en opgeslagen");
-  if (onConfigChanged_) onConfigChanged_();
   sendMessage(200, true, "Configuratie opgeslagen");
+  // Defer runtime/WiFi reconfiguration so the HTTP 200 response finishes flushing first.
+  pendingConfigApply_ = true;
+  applyConfigAtMs_ = millis() + 250;
 }
 
 void WebServerApp::handleWifiScan() {

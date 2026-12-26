@@ -38,6 +38,7 @@ class NetworkManager {
   std::string ntp2_;
   std::string apSsid_;
 
+  bool initialized_ = false;
   bool apActive_ = false;
   bool staStarted_ = false;
   bool ntpConfigured_ = false;

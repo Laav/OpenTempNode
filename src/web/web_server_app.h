@@ -83,6 +83,8 @@ class WebServerApp {
 
   bool pendingReboot_ = false;
   uint32_t rebootAtMs_ = 0;
+  bool pendingConfigApply_ = false;
+  uint32_t applyConfigAtMs_ = 0;
   bool otaOk_ = false;
   std::string otaError_;
 };

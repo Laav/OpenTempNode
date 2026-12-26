@@ -19,18 +19,35 @@ namespace otn {
 void NetworkManager::begin(const DeviceConfig& cfg, const std::string& chipId) {
   chipId_ = chipId;
   apSsid_ = std::string(defaults::kDefaultApPrefix) + chipId_;
+  initialized_ = false;
   applyConfig(cfg);
 }
 
 void NetworkManager::applyConfig(const DeviceConfig& cfg) {
+  const std::string newHostname = cfg.deviceName.empty() ? apSsid_ : cfg.deviceName;
+  const bool wifiChanged = !initialized_ || (cfg.wifiSsid != ssid_) ||
+                           (cfg.wifiPassword != password_) || (newHostname != hostname_);
+  const bool ntpChanged = !initialized_ || (cfg.ntpServer1 != ntp1_) || (cfg.ntpServer2 != ntp2_);
+
   ssid_ = cfg.wifiSsid;
   password_ = cfg.wifiPassword;
-  hostname_ = cfg.deviceName.empty() ? apSsid_ : cfg.deviceName;
+  hostname_ = newHostname;
   ntp1_ = cfg.ntpServer1;
   ntp2_ = cfg.ntpServer2;
-  currentRetryDelayMs_ = defaults::kWifiRetryBaseMs;
-  ntpConfigured_ = false;
+  initialized_ = true;
 
+  if (ntpChanged) {
+    ntpConfigured_ = false;
+    if (isConnected()) {
+      syncNtp();
+    }
+  }
+
+  if (!wifiChanged) {
+    return;
+  }
+
+  currentRetryDelayMs_ = defaults::kWifiRetryBaseMs;
   WiFi.persistent(false);
   WiFi.setAutoReconnect(true);
 
@@ -42,9 +59,11 @@ void NetworkManager::applyConfig(const DeviceConfig& cfg) {
 
   if (ssid_.empty()) {
     staStarted_ = false;
+    wasConnected_ = false;
     WiFi.disconnect(false);
     startApPortal();
   } else {
+    wasConnected_ = false;
     startStaConnect();
   }
 }
