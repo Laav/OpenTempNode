@@ -46,6 +46,18 @@ void WebServerApp::loop() {
   }
 }
 
+bool WebServerApp::needsInitialSetup() const {
+  return configStore_.config().adminPassword.empty();
+}
+
+bool WebServerApp::requireConfiguredAndAuth() {
+  if (needsInitialSetup()) {
+    sendMessage(428, false, "Stel eerst een beheerwachtwoord in op de startpagina");
+    return false;
+  }
+  return checkAuth();
+}
+
 bool WebServerApp::checkAuth() {
   const auto& cfg = configStore_.config();
   if (cfg.adminPassword.empty()) return true;
@@ -89,6 +101,8 @@ void WebServerApp::sendMessage(int code, bool ok, const std::string& msg) {
 
 void WebServerApp::registerRoutes() {
   server_.on("/", HTTP_GET, [this]() { handleIndex(); });
+  server_.on("/api/setup/status", HTTP_GET, [this]() { handleGetSetupStatus(); });
+  server_.on("/api/setup", HTTP_POST, [this]() { handlePostSetup(); });
   server_.on("/api/status", HTTP_GET, [this]() { handleGetStatus(); });
   server_.on("/api/config", HTTP_GET, [this]() { handleGetConfig(); });
   server_.on("/api/config", HTTP_POST, [this]() { handlePostConfig(); });
@@ -121,8 +135,90 @@ void WebServerApp::handleIndex() {
   server_.send_P(200, "text/html; charset=utf-8", web::kIndexHtml);
 }
 
+void WebServerApp::handleGetSetupStatus() {
+  const auto& cfg = configStore_.config();
+  JsonDocument doc;
+  doc["needs_admin_password"] = needsInitialSetup();
+  doc["needs_wifi"] = cfg.wifiSsid.empty();
+  doc["device_name"] = cfg.deviceName;
+  doc["device_id"] = cfg.deviceId;
+  doc["hardware_type"] = hal::getHardwareType();
+  doc["firmware_version"] = kFirmwareVersion;
+  // Return SSID only when still in initial setup wizard so existing users see it.
+  if (needsInitialSetup()) {
+    doc["wifi_ssid"] = cfg.wifiSsid;
+  }
+  std::string out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+void WebServerApp::handlePostSetup() {
+  if (!needsInitialSetup()) {
+    sendMessage(403, false, "Beheerwachtwoord is al ingesteld");
+    return;
+  }
+  if (!checkSameOrigin()) {
+    sendMessage(403, false, "Origin niet toegestaan");
+    return;
+  }
+
+  JsonDocument doc;
+  if (deserializeJson(doc, server_.arg("plain").c_str())) {
+    sendMessage(400, false, "Ongeldige gegevens");
+    return;
+  }
+
+  const std::string pwd = doc["admin_password"].is<const char*>()
+                              ? std::string(doc["admin_password"].as<const char*>())
+                              : std::string();
+  if (pwd.size() < 8) {
+    sendMessage(400, false, "Kies een beheerwachtwoord van minimaal 8 tekens");
+    return;
+  }
+  if (pwd.size() > 64) {
+    sendMessage(400, false, "Beheerwachtwoord mag maximaal 64 tekens zijn");
+    return;
+  }
+
+  DeviceConfig candidate = configStore_.config();
+  candidate.adminUser = "admin";
+  candidate.adminPassword = pwd;
+
+  bool wifiProvided = false;
+  if (doc["wifi_ssid"].is<const char*>()) {
+    const std::string newSsid = doc["wifi_ssid"].as<const char*>();
+    if (!newSsid.empty()) {
+      const bool ssidChanged = (newSsid != candidate.wifiSsid);
+      candidate.wifiSsid = newSsid;
+      wifiProvided = true;
+      const std::string newWifiPwd = doc["wifi_password"].is<const char*>()
+                                         ? std::string(doc["wifi_password"].as<const char*>())
+                                         : std::string();
+      if (!newWifiPwd.empty() || ssidChanged) {
+        candidate.wifiPassword = newWifiPwd;
+      }
+    }
+  }
+
+  std::string err;
+  configStore_.mutableConfig() = candidate;
+  if (!configStore_.save(err)) {
+    sendMessage(500, false, err);
+    return;
+  }
+
+  diag_.add(LogLevel::Info, "Eerste installatie voltooid: beheerwachtwoord ingesteld");
+  sendMessage(200, true,
+              wifiProvided
+                  ? "Opgeslagen! De sensor verbindt nu met je WiFi-netwerk. Log daarna in als admin."
+                  : "Beheerwachtwoord opgeslagen! Log nu in met gebruikersnaam admin.");
+  pendingConfigApply_ = true;
+  applyConfigAtMs_ = millis() + 250;
+}
+
 void WebServerApp::handleGetStatus() {
-  if (!checkAuth()) return;
+  if (!requireConfiguredAndAuth()) return;
   const auto& cfg = configStore_.config();
   const auto& ts = tempService_.stats();
   const auto& tx = telemetry_.status();
@@ -216,14 +312,14 @@ void WebServerApp::handleGetStatus() {
 }
 
 void WebServerApp::handleGetConfig() {
-  if (!checkAuth()) return;
+  if (!requireConfiguredAndAuth()) return;
   std::string out;
   serializeConfigJson(configStore_.config(), out, false);
   sendJson(200, out);
 }
 
 void WebServerApp::handlePostConfig() {
-  if (!checkAuth()) return;
+  if (!requireConfiguredAndAuth()) return;
   if (!checkSameOrigin()) {
     sendMessage(403, false, "Origin niet toegestaan");
     return;
@@ -235,6 +331,12 @@ void WebServerApp::handlePostConfig() {
   std::string err;
   if (!deserializeConfigJson(body, candidate, true, err)) {
     sendMessage(400, false, err);
+    return;
+  }
+
+  // Keep admin password mandatory once configured (cannot clear via API).
+  if (candidate.adminPassword.empty()) {
+    sendMessage(400, false, "Beheerwachtwoord is verplicht en kan niet worden gewist");
     return;
   }
 
@@ -264,7 +366,7 @@ void WebServerApp::handleWifiScan() {
 }
 
 void WebServerApp::handleManualRead() {
-  if (!checkAuth()) return;
+  if (!requireConfiguredAndAuth()) return;
   if (!checkSameOrigin()) {
     sendMessage(403, false, "Origin niet toegestaan");
     return;
@@ -274,7 +376,7 @@ void WebServerApp::handleManualRead() {
 }
 
 void WebServerApp::handleTestSend() {
-  if (!checkAuth()) return;
+  if (!requireConfiguredAndAuth()) return;
   if (!checkSameOrigin()) {
     sendMessage(403, false, "Origin niet toegestaan");
     return;
@@ -296,7 +398,7 @@ void WebServerApp::handleTestSend() {
 }
 
 void WebServerApp::handleReboot() {
-  if (!checkAuth()) return;
+  if (!requireConfiguredAndAuth()) return;
   if (!checkSameOrigin()) {
     sendMessage(403, false, "Origin niet toegestaan");
     return;
@@ -308,7 +410,7 @@ void WebServerApp::handleReboot() {
 }
 
 void WebServerApp::handleFactoryReset() {
-  if (!checkAuth()) return;
+  if (!requireConfiguredAndAuth()) return;
   if (!checkSameOrigin()) {
     sendMessage(403, false, "Origin niet toegestaan");
     return;
@@ -322,7 +424,7 @@ void WebServerApp::handleFactoryReset() {
 }
 
 void WebServerApp::handleOtaCheck() {
-  if (!checkAuth()) return;
+  if (!requireConfiguredAndAuth()) return;
   const OtaUpdateInfo info = onOtaCheck_ ? onOtaCheck_() : OtaUpdateInfo{};
 
   JsonDocument doc;
@@ -340,7 +442,7 @@ void WebServerApp::handleOtaCheck() {
 }
 
 void WebServerApp::handleOtaInstall() {
-  if (!checkAuth()) return;
+  if (!requireConfiguredAndAuth()) return;
   if (!checkSameOrigin()) {
     sendMessage(403, false, "Origin niet toegestaan");
     return;
@@ -459,7 +561,7 @@ void WebServerApp::handleOtaUploadChunk() {
 }
 
 void WebServerApp::handleOtaUploadResult() {
-  if (!checkAuth()) return;
+  if (!requireConfiguredAndAuth()) return;
   if (otaOk_) {
     pendingReboot_ = true;
     rebootAtMs_ = millis() + 800;

@@ -57,6 +57,47 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
 </nav>
 <main>
   <div id="msg" class="msg hide"></div>
+  <section id="tab-setup" class="hide">
+    <div class="card">
+      <h2 style="margin-top:0">Eerste keer instellen</h2>
+      <p class="hint" style="font-size:.94rem;line-height:1.5;margin-bottom:14px">
+        Kies eerst een eigen wachtwoord om de instellingen van deze sensor te beveiligen.
+        Je logt straks in met gebruikersnaam <strong><code>admin</code></strong> en dit wachtwoord.
+      </p>
+      <div class="row">
+        <div>
+          <label class="f" for="setup_pwd">Beheerwachtwoord (min. 8 tekens)</label>
+          <input id="setup_pwd" type="password" maxlength="64" autocomplete="new-password" placeholder="Bijv. een makkelijk te onthouden zin">
+        </div>
+        <div>
+          <label class="f" for="setup_pwd2">Herhaal wachtwoord</label>
+          <input id="setup_pwd2" type="password" maxlength="64" autocomplete="new-password" placeholder="Typ hetzelfde wachtwoord nogmaals">
+        </div>
+      </div>
+      <label class="chk"><input type="checkbox" id="setup_show_pwd" onchange="toggleSetupPwd()"> Wachtwoord tonen tijdens typen</label>
+
+      <div id="setupWifiBox" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--bdr)">
+        <h3 style="margin:0 0 6px">Jouw WiFi-netwerk</h3>
+        <p id="setupWifiHint" class="hint" style="font-size:.88rem;margin:0 0 8px"></p>
+        <button class="btn sec" type="button" onclick="scanSetupWifi()">Netwerken scannen</button>
+        <div id="setupScanList"></div>
+        <div class="row">
+          <div>
+            <label class="f" for="setup_ssid">WiFi-naam (SSID)</label>
+            <input id="setup_ssid" maxlength="32" placeholder="Naam van jouw WiFi">
+          </div>
+          <div>
+            <label class="f" for="setup_wifi_pwd">WiFi-wachtwoord</label>
+            <input id="setup_wifi_pwd" type="password" maxlength="64" placeholder="Leeg bij open WiFi">
+          </div>
+        </div>
+      </div>
+
+      <button class="btn ok" style="margin-top:14px" type="button" onclick="submitSetup()">Opslaan &amp; starten</button>
+      <button id="btnSetupReload" class="btn hide" type="button" onclick="location.reload()">Doorgaan naar inloggen</button>
+    </div>
+  </section>
+
   <div id="updBanner" class="msg info hide">
     <span id="updBannerTxt"></span>
     <button class="btn ok" style="margin:0 0 0 10px;padding:5px 10px" onclick="installOta()">OK &ndash; installeer</button>
@@ -250,7 +291,7 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
       </div>
       <div class="hint" id="admHint"></div>
       <button class="btn" onclick="saveCfg({admin_user:val('admin_user'),admin_password:val('admin_password')})">Beveiliging opslaan</button>
-      <button class="btn bad" onclick="if(confirm('Admin-wachtwoord wissen?'))saveCfg({clear_admin_password:true})">Admin-wachtwoord wissen</button>
+      <div class="hint" style="margin-top:6px">Een beheerwachtwoord is verplicht. Wachtwoord vergeten? Sluit het bordje aan via USB en kies op de flasherpagina <em>Erase device</em>.</div>
     </div>
     <div class="card">
       <h3>Apparaatbeheer</h3>
@@ -489,7 +530,56 @@ function uploadOta(e){
   xhr.onload=()=>{if(xhr.status===200){msg('OTA gelukt! Apparaat herstart...','ok');}else msg('OTA mislukt: '+xhr.responseText,'bad');};
   xhr.send(fd);return false;
 }
-loadCfg();loadStatus();setInterval(loadStatus,10000);
+function toggleSetupPwd(){
+  const t=$('setup_show_pwd').checked?'text':'password';
+  $('setup_pwd').type=t;$('setup_pwd2').type=t;
+}
+async function scanSetupWifi(){
+  $('setupScanList').innerHTML='<div class="hint">Scannen...</div>';
+  const r=await fetch('/api/wifi/scan');if(!r.ok){$('setupScanList').textContent='Scan mislukt';return;}
+  const arr=await r.json();const box=$('setupScanList');box.innerHTML='';
+  arr.forEach(n=>{const b=document.createElement('button');b.className='btn sec';b.style.fontSize='.8rem';
+    b.type='button';b.textContent=`${n.ssid} (${n.rssi} dBm)`;b.onclick=()=>{$('setup_ssid').value=n.ssid;};box.appendChild(b);});
+}
+async function submitSetup(){
+  const p1=val('setup_pwd'),p2=val('setup_pwd2');
+  if(p1.length<8){msg('Kies een beheerwachtwoord van minimaal 8 tekens.','bad');return;}
+  if(p1!==p2){msg('De twee wachtwoorden zijn niet gelijk.','bad');return;}
+  const body={admin_password:p1};
+  const ssid=val('setup_ssid').trim();
+  if(ssid){body.wifi_ssid=ssid;body.wifi_password=val('setup_wifi_pwd');}
+  const r=await fetch('/api/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d=await r.json().catch(()=>({}));
+  if(r.ok){
+    msg(d.message||'Opgeslagen! Log nu in als admin.','ok');
+    $('btnSetupReload').classList.remove('hide');
+  }else{
+    msg(d.error||'Opslaan mislukt','bad');
+  }
+}
+async function initApp(){
+  try{
+    const r=await fetch('/api/setup/status');
+    if(r.ok){
+      const s=await r.json();
+      $('hdrName').textContent=s.device_name||'OpenTempNode';
+      $('hdrMeta').textContent=`${s.hardware_type||''} • ${s.firmware_version||''}`;
+      if(s.needs_admin_password){
+        $('hdrBadge').textContent='Instellen';
+        $('hdrBadge').className='badge b-warn';
+        $('tabs').classList.add('hide');
+        document.querySelectorAll('main section').forEach(sec=>sec.classList.add('hide'));
+        $('tab-setup').classList.remove('hide');
+        $('setupWifiHint').textContent=s.needs_wifi
+          ?'Kies hier meteen jouw lokale WiFi-netwerk (dan hoef je dat maar één keer in te vullen).'
+          :`Jouw huidige WiFi-netwerk (${s.wifi_ssid||'ingesteld'}) blijft behouden. Vul alleen iets in als je wilt wisselen.`;
+        return;
+      }
+    }
+  }catch{}
+  loadCfg();loadStatus();setInterval(loadStatus,10000);
+}
+initApp();
 </script>
 </body>
 </html>

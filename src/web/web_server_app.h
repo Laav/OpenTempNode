@@ -56,6 +56,8 @@ class WebServerApp {
   void setOtaInfoProvider(OtaInfoProvider cb) { otaInfoProvider_ = cb; }
 
  private:
+  bool needsInitialSetup() const;
+  bool requireConfiguredAndAuth();
   bool checkAuth();
   bool isAuthenticatedSilent();
   bool checkSameOrigin();
@@ -64,6 +66,8 @@ class WebServerApp {
   void registerRoutes();
 
   void handleIndex();
+  void handleGetSetupStatus();
+  void handlePostSetup();
   void handleGetStatus();
   void handleGetConfig();
   void handlePostConfig();
