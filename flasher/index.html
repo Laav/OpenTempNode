@@ -293,9 +293,9 @@
           if (found) {
             showCredentials(found);
           } else if (isEspressifNativeUsb(port)) {
-            setStatus('Geen antwoord ontvangen. Bij een ESP32-S3 verschijnt de USB-poort na herstart soms opnieuw. Wacht enkele seconden, klik op "Toon WiFi-wachtwoord" en kies de juiste poort opnieuw.', 'bad');
+            setStatus('Geen antwoord ontvangen op deze USB-poort. Bij een ESP32-S3 verschijnt de poort na herstart soms opnieuw; probeer eventueel ook de andere USB-poort op het bordje. Klik daarna opnieuw op "Toon WiFi-wachtwoord".', 'bad');
           } else {
-            setStatus('Geen WiFi-gegevens ontvangen binnen 30 seconden. Haal de USB-kabel kort los en steek hem opnieuw in, sluit andere programma\'s die de poort gebruiken en klik op "Toon WiFi-wachtwoord".', 'bad');
+            setStatus('Geen WiFi-gegevens ontvangen binnen 30 seconden. Haal de USB-kabel kort los en steek hem opnieuw in, sluit andere programma\'s die de poort gebruiken en klik op "Toon WiFi-wachtwoord". Heeft het bordje twee USB-poorten (zoals een ESP32-S3)? Probeer dan ook de andere USB-poort.', 'bad');
           }
         } catch (err) {
           const msg = err && err.name === 'NetworkError'

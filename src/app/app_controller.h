@@ -46,6 +46,9 @@ class AppController {
   uint32_t minLoopMicros_ = 0xFFFFFFFFUL;
   uint32_t maxLoopMicros_ = 0;
   SerialCommandReader serialCmd_;
+#if defined(OTN_TARGET_ESP32S3)
+  SerialCommandReader serialCmdUart0_;
+#endif
   bool initialReadDone_ = false;
   bool otaPendingVerify_ = false;
   uint32_t bootMs_ = 0;

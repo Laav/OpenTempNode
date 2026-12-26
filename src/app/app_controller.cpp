@@ -18,6 +18,10 @@ AppController::AppController()
 
 void AppController::begin() {
   Serial.begin(115200);
+#if defined(OTN_TARGET_ESP32S3)
+  // On ESP32-S3 with ARDUINO_USB_CDC_ON_BOOT=1, Serial is native USB and Serial0 is UART0.
+  Serial0.begin(115200);
+#endif
   delay(100);
   bootMs_ = millis();
 
@@ -300,6 +304,16 @@ void AppController::pollSerialCommands() {
       Serial.println(line.c_str());
     }
   }
+#if defined(OTN_TARGET_ESP32S3)
+  while (Serial0.available() > 0) {
+    const char c = static_cast<char>(Serial0.read());
+    if (serialCmdUart0_.feedByte(c)) {
+      const std::string line = formatApInfoSerialLine(
+          network_.apSsid(), configStore_.config().apPassword, kFirmwareVersion);
+      Serial0.println(line.c_str());
+    }
+  }
+#endif
 }
 
 void AppController::loop() {
