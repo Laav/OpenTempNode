@@ -2,6 +2,17 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-1.2.4` (stable)
+
+Uitsluitend een visuele modernisering van de offline-first webinterface (`src/web/web_assets.h`). De firmwarelogica, sensoren, API, HTTPS/TLS, authenticatie, configuratie en OTA-werking zijn **volledig ongewijzigd** gebleven.
+
+### Visuele vernieuwing (GUI only)
+- **Moderne, rustige IoT-vormgeving:** blauwe header met subtiel thermometer-icoon, lichte/donkere modus (`prefers-color-scheme` + handmatige schakelaar in de header), vaste sticky navigatiebalk, subtiele schaduwen en consistente marges.
+- **Tabblad *Status*:** vernieuwde KPI-kaarten met gelijke hoogte; *Actuele temperatuur* is visueel uitgelicht als hoofdgegeven (`tabular-nums`). Statusinformatie (sensorstatus, HTTP-status, beschikbare update) wordt getoond met subtiele gekleurde badges/pills (groen/oranje/rood/grijs).
+- **Tabbladen *Netwerk*, *API & Auth*, *Systeem*, *Onderhoud* en *Hulp*:** heldere visuele groepering per onderwerp, uniforme invoervelden en knoppenbalken, terminal-stijl voor de logweergave, duidelijk kader rond updatecontrole/resultaat en versiespecifieke `.bin`-links, plus een licht kader achter de SVG-aansluitschema's zodat ze ook in donkere modus goed leesbaar zijn.
+- **Volledig responsive:** schaalt strak van desktop naar tablet en smartphone (`390px`) met voldoende aanraakruimte (`40–42px`), zonder horizontaal scrollen of externe afhankelijkheden (geen frameworks, CDN's, grafieken of extra polling).
+- **Volledige compatibiliteit:** alle 109 bestaande DOM-ID's, alle 30 JS-functies en alle 13 API-calls zijn 100% behouden (`PROGMEM` HTML/CSS/JS van `44.653 B` → `54.330 B`, zonder extra RAM-gebruik voor historische data).
+
 ## `OTN-1.2.3` (stable)
 
 Kleine update met gerichte verbeteringen in de webinterface, Nederlandse NTP-server en automatische release-notes op GitHub. De onderliggende sensor-, HTTPS- en OTA-architectuur uit `OTN-1.2.2` is bewust ongewijzigd gelaten.
