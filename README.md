@@ -1,26 +1,31 @@
 # OpenTempNode
 
-**OpenTempNode** (huidige stabiele release: **`OTN-1.1.5`**) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**, **DHT22/AM2302** en **BMP280** sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
+**OpenTempNode** (huidige stabiele release: **`OTN-1.2.0`**) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**, **DHT22/AM2302** en **BMP280** sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
 
 ## Belangrijkste eigenschappen
 
-- **Eén gedeelde codebase** voor `esp8266_nodemcu` (4 MB, bestaande borden), `esp8266_1m`, `esp32dev` en `esp32s3`
+- **Eén gedeelde codebase** voor `esp8266_nodemcu` (4 MB, bestaande borden), `esp8266_1m` *(zonder OTA vanwege 1 MB flash)*, `esp32dev` en `esp32s3` (pinned op `espressif8266@4.2.1` en `espressif32@9.0.0`)
 - **DS18B20, DHT22/AM2302 & BMP280 ondersteuning:**
   - `DS18B20` via `OneWireNg` + `DSTherm` (12-bit, `X-PIN: 13`, filtering `-127°C` & `85°C`)
   - `DHT22` via `DHTesp` (`X-PIN: 7`, temperatuur + luchtvochtigheid)
   - `BMP280` via compacte zero-dependency I2C-driver (`X-PIN: 3`, auto-detect `0x76`/`0x77`, temperatuur + luchtdruk)
+  - **GPIO-pin whitelist** per hardwaretype (blokkeert flash-/UART-/USB-/input-only pinnen en `SDA == SCL`)
 - **Configureerbare REST-API (HTTP & HTTPS):** géén hardcoded domeinnamen, serveradressen of API-sleutels
-- **Strikte TLS-validatie:** BearSSL (ESP8266) / mbedTLS (ESP32) met 7 Root CA's: Let's Encrypt Generation X & Y (`ISRG Root X1`, `X2`, `YR`, `YE`), `DigiCert Global Root G2` en Sectigo `USERTrust RSA` + `R46` (met gepinde SHA-256 verificatie), zonder fallback naar `setInsecure()`
-- **Authenticatie:** optionele `API-key` verzonden als `Authorization: Bearer` én `X-API-Key`, plus optionele HMAC-SHA256 handtekening (`X-Signature`)
+- **Strikte TLS-validatie:** BearSSL (ESP8266, met MFLN-probe en 4096 B fallback) / mbedTLS (ESP32) met **7 ingebouwde Root CA's**: Let's Encrypt Generation X & Y (`ISRG Root X1`, `X2`, `YR`, `YE`), `DigiCert Global Root G2` en Sectigo `USERTrust RSA` + `R46` (met gepinde SHA-256 verificatie), zonder fallback naar `setInsecure()`. *Gebruikt jouw API een andere CA (bijv. Google Trust Services)? Voeg die dan toe via `certs/update_certs.py` of een LittleFS `CertStore` (`/certs.idx` + `/certs.ar`).*
+- **Authenticatie & beveiliging:**
+  - **WPA2-beveiligd setup-AP** met uniek wachtwoord per apparaat (getoond via seriële console)
+  - **Admin-wachtwoord vereist** vóór handmatige `.bin` firmware-upload buiten AP-modus
+  - Optionele `API-key` (`Authorization: Bearer` én `X-API-Key`), apart **`hmac_secret`** en **`hmac_only`-modus** (geen sleutel in klare tekst in headers, handtekening gebonden aan `timestamp.device_id.body`)
 - **Sensor.Community v1 JSON-compatibiliteit** (`esp8266id`, `software_version`, `sensordatavalues`) + `X-Sensor`, `X-MAC-ID`, `X-PIN`
 - **Veilige updatecontrole (`Stable` / `Beta`):**
-  - Zoekt standaard iedere **21 dagen** (instelbaar `1–93 dagen`, of uit via vinkje) via SemVer-vergelijking
+  - Zoekt standaard iedere **21 dagen** (instelbaar `1–93 dagen`, of uit via vinkje; korte retry na **6 uur** bij fout) via SemVer-vergelijking
   - **Alleen melden, nooit automatisch installeren**
-  - Eén-klik **OK – installeer** direct in de web-GUI (HTTPS + SHA-256 verificatie)
+  - Eén-klik **OK – installeer** direct in de web-GUI (HTTPS + SHA-256 verificatie vóór activering)
   - Optionele header `X-Update-Available` naar de eigen API (standaard **uit**)
-- **Offline-first webinterface** met 6 tabbladen (inclusief **Hulp** met offline SVG-aansluitschema's voor DS18B20, DHT22 en BMP280, en **Over OpenTempNode**), optioneel admin-wachtwoord, secret-masking, WiFi-scan, captive portal en handmatige `.bin` OTA-upload
+  - Nieuwere stable releases worden automatisch ook op het beta-kanaal aangeboden
+- **Offline-first webinterface** met 6 tabbladen (inclusief **Hulp** met offline SVG-aansluitschema's voor DS18B20, DHT22 en BMP280, en **Over OpenTempNode**), optioneel admin-wachtwoord, secret-masking, wachtwoord-wisknoppen (open WiFi / admin), WiFi-scan, captive portal en handmatige `.bin` OTA-upload
 - **Online browser-flasher:** **[https://laav.github.io/OpenTempNode/](https://laav.github.io/OpenTempNode/)** (GitHub Pages + ESP Web Tools, getest op Microsoft Edge)
-- **Automatische builds, releases & unit tests** via GitHub Actions
+- **Automatische builds, releases & unit tests** via GitHub Actions (inclusief tag/versie-controle)
 
 ## Aanbevolen hardware (2026/2027)
 

@@ -1,4 +1,4 @@
-# Backend-notities (`OTN-1.1.5`)
+# Backend-notities (`OTN-1.2.0`)
 
 ## Verzonden JSON (v1 compatibel met Sensor.Community)
 
@@ -7,7 +7,7 @@
 ```json
 {
   "esp8266id": "12345678",
-  "software_version": "OTN-1.1.5",
+  "software_version": "OTN-1.2.0",
   "sensordatavalues": [
     { "value_type": "DS18B20_temperature", "value": "11.44" },
     { "value_type": "samples", "value": "33407351" },
@@ -24,7 +24,7 @@
 ```json
 {
   "esp8266id": "12345678",
-  "software_version": "OTN-1.1.5",
+  "software_version": "OTN-1.2.0",
   "sensordatavalues": [
     { "value_type": "temperature", "value": "21.50" },
     { "value_type": "humidity", "value": "48.2" },
@@ -44,7 +44,7 @@ Stuurt zowel `BMP280_temperature`, `BMP280_pressure` (in Pa) als `temperature` m
 ```json
 {
   "esp8266id": "12345678",
-  "software_version": "OTN-1.1.5",
+  "software_version": "OTN-1.2.0",
   "sensordatavalues": [
     { "value_type": "BMP280_temperature", "value": "19.25" },
     { "value_type": "temperature", "value": "19.25" },
@@ -62,17 +62,22 @@ Stuurt zowel `BMP280_temperature`, `BMP280_pressure` (in Pa) als `temperature` m
 
 | Header | Voorbeeld |
 | :--- | :--- |
-| `Authorization` | `Bearer <api_key>` *(alleen verzonden als API-key is ingevuld)* |
-| `X-API-Key` | `<api_key>` *(fallback als webserver `Authorization` stript)* |
+| `Authorization` | `Bearer <api_key>` *(alleen in modus `bearer` als API-key is ingevuld)* |
+| `X-API-Key` | `<api_key>` *(fallback in modus `bearer` als webserver `Authorization` stript)* |
 | `X-Sensor` | `esp8266-12345678` *(geen dubbele prefix als `device_id` al met `esp8266-` of `esp32-` begint)* |
 | `X-MAC-ID` | `AA:BB:CC:DD:EE:FF` |
 | `X-PIN` | `13` (DS18B20), `7` (DHT22) of `3` (BMP280) |
-| `X-FW-Version` | `OTN-1.1.5` |
+| `X-FW-Version` | `OTN-1.2.0` |
 | `X-HW-Type` | `esp8266-nodemcu` / `esp8266-1m` / `esp32` / `esp32-s3` |
-| `X-Update-Available` | `OTN-1.2.0` *(optioneel, standaard uit in web-GUI)* |
-| `X-Timestamp` / `X-Signature` | Optioneel (HMAC-SHA256) |
+| `X-Update-Available` | `OTN-1.2.1` *(optioneel, standaard uit in web-GUI)* |
+| `X-Timestamp` / `X-Signature` | HMAC-SHA256 over `<timestamp>.<device_id>.<raw_body>` (met apart `hmac_secret` of fallback op `api_key`) |
+
+## Authenticatiemodi (`OTN-1.2.0`)
+
+- **`bearer` (standaard, backwards compatible):** stuurt `Authorization: Bearer` en `X-API-Key` mee; eventueel met extra HMAC-handtekening (bij voorkeur met apart `hmac_secret`).
+- **`hmac_only`:** stuurt **géén** `Authorization` of `X-API-Key` in klare tekst mee; alleen `X-Timestamp`, `X-Signature` en `X-Sensor`. Vereist gesynchroniseerde NTP-tijd en `hmac_secret` in de database (zie `backend_example/migration.sql` en `backend_example/auth_helper.php`).
 
 ## Migratie gedeeld token → sleutel per sensor
 
 De firmware werkt zowel zonder API-key als met een gedeeld ingest-token (`Authorization: Bearer` of `X-API-Key`).
-Om later door te groeien naar een unieke sleutel per sensor staat een voorbeeldschema en helper in `backend_example/` (`migration.sql` en `auth_helper.php`).
+Om door te groeien naar een unieke sleutel per sensor of `hmac_only`-authenticatie staat een voorbeeldschema en helper in `backend_example/` (`migration.sql` en `auth_helper.php`). De helper ondersteunt zowel het nieuwe `<timestamp>.<device_id>.<body>`-formaat als het oudere `<timestamp>.<body>`-formaat tijdens migratie.

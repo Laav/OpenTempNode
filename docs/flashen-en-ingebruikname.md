@@ -1,6 +1,6 @@
 # Flashen met Microsoft Edge & inloggen op de webinterface
 
-Deze handleiding legt stap voor stap uit hoe je een **ESP8266** (NodeMCU v2/v3, LOLIN D1 mini, Wemos D1), **ESP32** of **ESP32-S3** voorziet van **OpenTempNode (`OTN-1.1.5`)** en daarna instelt via de ingebouwde webinterface.
+Deze handleiding legt stap voor stap uit hoe je een **ESP8266** (NodeMCU v2/v3, LOLIN D1 mini, Wemos D1), **ESP32** of **ESP32-S3** voorziet van **OpenTempNode (`OTN-1.2.0`)** en daarna instelt via de ingebouwde webinterface.
 
 ---
 
@@ -50,10 +50,12 @@ Je hoeft **zelf niets te downloaden**: de website herkent het type bordje automa
 
 ## Stap 2 – Verbinden met het tijdelijke WiFi-netwerk & lokaal netwerk instellen
 
-1. Open de WiFi-instellingen op je laptop, tablet of telefoon en verbind met **`OpenTempNode-<chip-id>`**.
-2. Open **Microsoft Edge** en ga naar `http://192.168.4.1/` (nog zonder wachtwoord).
+1. Open de WiFi-instellingen op je laptop, tablet of telefoon en verbind met het **met WPA2 beveiligde** netwerk **`OpenTempNode-<chip-id>`**.
+   - Het unieke 10-teken wachtwoord voor jouw bordje lees je direct af in Microsoft Edge via **Logs & Console** (klik na het flashen op *Logs & Console* terwijl de USB-kabel nog aangesloten is) of in de seriële monitor op `115200` baud.
+2. Open **Microsoft Edge** en ga naar `http://192.168.4.1/`.
 3. Ga naar **Netwerk**, kies jouw lokale WiFi-netwerk, vul het wachtwoord in en klik op **WiFi opslaan**.
    - Zodra de sensor verbindt met jouw WiFi-netwerk verdwijnt het tijdelijke netwerk automatisch.
+   - Wil je naar een **open WiFi-netwerk**? Wijzig de SSID met een leeg wachtwoordveld of gebruik de knop **WiFi-wachtwoord wissen**.
    - Zoek het nieuwe IP-adres op met een **IP-scanner** (of in het overzicht van je router).
 
 ---
@@ -81,7 +83,7 @@ WiFi-netwerken scannen, SSID en wachtwoord instellen (write-only; wordt nooit te
 6. **Protocol & Poort:** Bij voorkeur `HTTPS` met poort `443` (of tijdelijk `HTTP` met poort `80`).
 7. **Serveradres:** Alleen domeinnaam of IP zonder `https://` (bijv. `domein.nl`).
 8. **API-pad:** Pad naar je ingest-endpoint (bijv. `/api/ingest.php`).
-9. **API-key (optioneel):** Alleen invullen als jouw server een token vereist. Na opslaan wordt de sleutel **nooit** meer in leesbare tekst getoond.
+9. **API-key / Authenticatiemodus (optioneel):** Alleen invullen als jouw server een token vereist. Kies `Bearer / X-API-Key` (standaard) of `Alleen HMAC-SHA256` met een apart `HMAC-secret` (dan wordt geen sleutel in klare tekst meegestuurd). Na opslaan worden sleutels **nooit** meer in leesbare tekst getoond.
 10. Klik op **Instellingen opslaan** en test daarna op **Status → Test API-verzending**.
 
 ![Tabblad API & Auth](screenshots/03-api-auth.png)
@@ -98,8 +100,8 @@ Toont firmwareversie, hardwaretype, chip-ID, MAC-adres, actieve partitie/rollbac
    - Manifest basis-URL: bijv. `https://laav.github.io/OpenTempNode/ota` (kiest automatisch `/stable.json` of `/beta.json`).
    - Optionele checkbox voor header `X-Update-Available` (standaard **uit**).
    - Bij een gevonden update verschijnt een melding met **OK – installeer** direct in de web-GUI (HTTPS + SHA-256 verificatie).
-2. **Handmatige firmware-upload (.bin)** voor directe lokale updates.
-3. **Webinterface beveiliging:** stel een admin-wachtwoord in op gedeelde WiFi-locaties.
+2. **Handmatige firmware-upload (.bin)** voor directe lokale updates *(niet beschikbaar op `esp8266_1m`; buiten AP-modus is eerst een admin-wachtwoord vereist)*.
+3. **Webinterface beveiliging:** stel een admin-wachtwoord in op gedeelde WiFi-locaties (en voor handmatige firmware-upload). Je kunt dit later ook weer verwijderen via **Admin-wachtwoord wissen**.
 4. **Apparaatbeheer:** herstart of fabrieksinstellingen herstellen.
 
 ![Tabblad Onderhoud](screenshots/05-onderhoud.png)
@@ -117,6 +119,7 @@ Offline herkenningsgids met SVG-aansluitschema's voor **DS18B20**, **DHT22/AM230
 | :--- | :--- |
 | Edge toont geen COM-poort | Gebruik een echte USB-datakabel en installeer CH340/CP2102-driver. |
 | Sensorstatus: `Sensor niet gevonden` | DS18B20/DHT22: check bedrading, 4,7 kΩ pull-up (DS18B20) en `GPIO13` (`D7`). BMP280: check `SDA=4 (D2)`, `SCL=5 (D1)` en voeding `3V3` (adres `0x76`/`0x77`). |
+| HTTPS faalt met TLS/certificaatfout | De firmware bundelt 7 Root CA's (Let's Encrypt X1/X2/YR/YE, DigiCert G2, Sectigo USERTrust/R46). Gebruikt jouw server een andere CA (bijv. Google Trust Services)? Voeg die toe via `certs/update_certs.py` of een LittleFS `CertStore` (zie [architectuur.md](architectuur.md)). |
 | HTTPS faalt met NTP-melding | Controleer internettoegang op UDP-poort `123` voor NTP-tijdsynchronisatie. |
 | `HTTP 401` of `HTTP 403` | Controleer de optionele `API-key` en of jouw server een token vereist. |
 | Wachtwoord vergeten | Herflash via USB met *Erase device* aan om terug te keren naar fabrieksinstellingen. |
