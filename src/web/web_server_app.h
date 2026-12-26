@@ -26,6 +26,7 @@ struct SendAttemptResult {
 };
 
 struct OtaUpdateInfo {
+  bool checkSucceeded = false;
   bool updateAvailable = false;
   std::string latestVersion;
   std::string channel;

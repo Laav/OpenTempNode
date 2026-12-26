@@ -137,6 +137,7 @@ OtaUpdateInfo AppController::runUpdateCheck() {
     info.message = "Up-to-date";
   }
 
+  info.checkSucceeded = true;
   otaInfo_ = info;
   return info;
 }
@@ -153,12 +154,17 @@ void AppController::maybeCheckForUpdate() {
     return;
   }
 
-  runUpdateCheck();
-  // Exact 1..93 day interval via Unix epoch (no 49-day millis() overflow).
-  const uint32_t days = cfg.otaCheckDays < defaults::kMinOtaCheckDays
-                            ? defaults::kDefaultOtaCheckDays
-                            : cfg.otaCheckDays;
-  nextOtaCheckEpoch_ = nowEpoch + (days * 86400UL);
+  const OtaUpdateInfo res = runUpdateCheck();
+  if (res.checkSucceeded) {
+    // Exact 1..93 day interval via Unix epoch (no 49-day millis() overflow).
+    const uint32_t days = cfg.otaCheckDays < defaults::kMinOtaCheckDays
+                              ? defaults::kDefaultOtaCheckDays
+                              : cfg.otaCheckDays;
+    nextOtaCheckEpoch_ = nowEpoch + (days * 86400UL);
+  } else {
+    // Short retry (6 hours) after a failed update check instead of waiting 1-93 days.
+    nextOtaCheckEpoch_ = nowEpoch + 21600UL;
+  }
 }
 
 SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) {
@@ -251,16 +257,18 @@ SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) 
 void AppController::checkEsp32OtaHealth() {
   if (!otaPendingVerify_) return;
   const uint32_t elapsedMs = millis() - bootMs_;
-  const bool sensorHealthy = tempService_.stats().hasValidReading;
-  const bool networkHealthy = network_.isConnected();
-  const bool apiHealthy = !configStore_.config().apiEnabled || telemetry_.status().successCount > 0;
+  const bool wifiConfigured = !configStore_.config().wifiSsid.empty();
+  const bool storageHealthy = hal::storageBegin();
+  const bool networkHealthy = !wifiConfigured || network_.isConnected();
 
-  if (elapsedMs >= 60000UL && sensorHealthy && networkHealthy && apiHealthy) {
+  // Confirm VALID once running stably for 60s with storage/webserver active and
+  // (when WiFi is configured) connected. Do not roll back due to a loose sensor or API outage.
+  if (elapsedMs >= 60000UL && storageHealthy && networkHealthy) {
     if (hal::confirmOtaValid()) {
       otaPendingVerify_ = false;
       diag_.add(LogLevel::Info, "OTA image bevestigd als VALID (rollback geannuleerd)");
     }
-  } else if (elapsedMs >= 300000UL) {
+  } else if (elapsedMs >= 300000UL && (!storageHealthy || !networkHealthy)) {
     diag_.add(LogLevel::Error, "OTA health check mislukt na 5 min; rollback gestart");
     hal::rejectOtaAndRollback();
   }
