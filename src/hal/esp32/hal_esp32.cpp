@@ -246,19 +246,19 @@ HttpResponse httpPost(const HttpRequest& req) {
   const std::string url = buildUrl(req.useHttps, req.host, req.port, req.path);
   const uint32_t timeoutMs = static_cast<uint32_t>(req.timeoutSec) * 1000UL;
 
-  HTTPClient http;
-  http.setTimeout(timeoutMs);
-  http.setConnectTimeout(timeoutMs);
-  http.setReuse(false);
-  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
-
   if (req.useHttps) {
+    // Declare client BEFORE HTTPClient so HTTPClient is destroyed first (LIFO).
     WiFiClientSecure client;
     if (!prepareMbedTlsTrust(client, res.error)) {
       res.statusCode = -100;
       return res;
     }
     client.setTimeout(req.timeoutSec);
+    HTTPClient http;
+    http.setTimeout(timeoutMs);
+    http.setConnectTimeout(timeoutMs);
+    http.setReuse(false);
+    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
     if (!http.begin(client, url.c_str())) {
       res.statusCode = -1;
       res.error = "HTTPS begin() mislukt";
@@ -280,6 +280,11 @@ HttpResponse httpPost(const HttpRequest& req) {
   }
 
   WiFiClient client;
+  HTTPClient http;
+  http.setTimeout(timeoutMs);
+  http.setConnectTimeout(timeoutMs);
+  http.setReuse(false);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   if (!http.begin(client, url.c_str())) {
     res.statusCode = -1;
     res.error = "HTTP begin() mislukt";
@@ -306,18 +311,18 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
   res.tlsUsed = useHttps;
   const uint32_t timeoutMs = static_cast<uint32_t>(timeoutSec) * 1000UL;
 
-  HTTPClient http;
-  http.setTimeout(timeoutMs);
-  http.setConnectTimeout(timeoutMs);
-  http.setReuse(false);
-
   if (useHttps) {
+    // Declare client BEFORE HTTPClient so HTTPClient is destroyed first (LIFO).
     WiFiClientSecure client;
     if (!prepareMbedTlsTrust(client, res.error)) {
       res.statusCode = -100;
       return res;
     }
     client.setTimeout(timeoutSec);
+    HTTPClient http;
+    http.setTimeout(timeoutMs);
+    http.setConnectTimeout(timeoutMs);
+    http.setReuse(false);
     if (!http.begin(client, url.c_str())) {
       res.statusCode = -1;
       res.error = "HTTPS begin() mislukt";
@@ -337,6 +342,10 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
   }
 
   WiFiClient client;
+  HTTPClient http;
+  http.setTimeout(timeoutMs);
+  http.setConnectTimeout(timeoutMs);
+  http.setReuse(false);
   if (!http.begin(client, url.c_str())) {
     res.statusCode = -1;
     res.error = "HTTP begin() mislukt";
