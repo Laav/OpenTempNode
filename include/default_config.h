@@ -44,6 +44,7 @@ constexpr const char* kCompatXPinDht22 = "7";   // DHT22 / AM2302
 constexpr const char* kCompatXPinBmp280 = "3";  // BMP280 / BMP180
 
 // OTA update check defaults (check & notify only — never auto-install).
+constexpr const char* kDefaultOtaManifestUrl = "https://laav.github.io/OpenTempNode/ota";
 constexpr bool kDefaultOtaCheckEnabled = true;
 constexpr uint8_t kDefaultOtaCheckDays = 21;
 constexpr uint8_t kMinOtaCheckDays = 1;
@@ -58,9 +59,14 @@ constexpr uint32_t kWifiRetryMaxMs = 300000;      // 5 minutes
 constexpr uint32_t kApPortalIdleTimeoutMs = 0;    // 0 = keep AP active when unconfigured
 constexpr uint8_t kMaxConsecutiveFailuresBeforeRestart = 24;
 
-// Diagnostics ring buffer capacity
+// Diagnostics ring buffer capacity (larger on beta builds for easier debugging).
+#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
+constexpr size_t kDiagLogCapacity = 40;
+constexpr size_t kDiagLogLineMaxLen = 120;
+#else
 constexpr size_t kDiagLogCapacity = 20;
 constexpr size_t kDiagLogLineMaxLen = 96;
+#endif
 
 // LittleFS paths
 constexpr const char* kConfigFilePath = "/config.json";

@@ -46,7 +46,7 @@ void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg.timeoutSec = defaults::kDefaultTimeoutSec;
   cfg.adminUser = "admin";
   cfg.adminPassword = "";
-  cfg.otaManifestUrl = "";
+  cfg.otaManifestUrl = defaults::kDefaultOtaManifestUrl;
   cfg.otaCheckEnabled = defaults::kDefaultOtaCheckEnabled;
   cfg.otaCheckDays = defaults::kDefaultOtaCheckDays;
   cfg.otaChannel = defaults::kDefaultOtaChannel;

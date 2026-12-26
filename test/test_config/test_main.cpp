@@ -78,6 +78,7 @@ void test_ota_check_days_range_and_defaults() {
   TEST_ASSERT_EQUAL_UINT8(21, cfg.otaCheckDays);
   TEST_ASSERT_FALSE(cfg.otaReportHeader);
   TEST_ASSERT_EQUAL_STRING("stable", cfg.otaChannel.c_str());
+  TEST_ASSERT_EQUAL_STRING(defaults::kDefaultOtaManifestUrl, cfg.otaManifestUrl.c_str());
 
   std::string err;
   TEST_ASSERT_FALSE(deserializeConfigJson(R"({"ota_check_days":0})", cfg, true, err));

@@ -21,6 +21,9 @@ bool ConfigStore::begin(const std::string& chipId) {
   // keep WiFi/API/device_id intact and only sanitize the invalid field with a warning.
   if (hal::storageReadFile(defaults::kConfigFilePath, raw) &&
       deserializeConfigJson(raw, cfg_, false, err, false, &warn)) {
+    if (cfg_.otaManifestUrl.empty()) {
+      cfg_.otaManifestUrl = defaults::kDefaultOtaManifestUrl;
+    }
     loadedFromFlash_ = true;
     lastLoadWarning_ = warn;
     return true;
@@ -30,6 +33,9 @@ bool ConfigStore::begin(const std::string& chipId) {
   warn.clear();
   if (hal::storageReadFile(defaults::kConfigBackupPath, raw) &&
       deserializeConfigJson(raw, cfg_, false, err, false, &warn)) {
+    if (cfg_.otaManifestUrl.empty()) {
+      cfg_.otaManifestUrl = defaults::kDefaultOtaManifestUrl;
+    }
     loadedFromFlash_ = true;
     lastLoadWarning_ = warn;
     save(err);  // Restore main file
