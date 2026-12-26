@@ -8,6 +8,12 @@
 
 namespace otn {
 
+enum class NtpStatus : uint8_t {
+  NotSynced = 0,
+  Synced = 1,
+  Failed = 2,
+};
+
 class NetworkManager {
  public:
   void begin(const DeviceConfig& cfg, const std::string& chipId);
@@ -18,8 +24,16 @@ class NetworkManager {
   void stopApPortal();
 
   bool isConnected() const;
+  bool hasValidIp() const;
   bool isApActive() const { return apActive_; }
   bool isTimeSynced() const;
+  NtpStatus ntpStatus() const;
+  const char* ntpStatusString() const;
+  uint32_t disconnectCount() const { return disconnectCount_; }
+  uint32_t lastConnectEpoch() const { return lastConnectEpoch_; }
+  uint32_t lastConnectUptimeSec() const { return lastConnectUptimeSec_; }
+  uint32_t lastDisconnectEpoch() const { return lastDisconnectEpoch_; }
+  uint32_t lastDisconnectUptimeSec() const { return lastDisconnectUptimeSec_; }
   std::string localIp() const;
   std::string apIp() const;
   std::string apSsid() const { return apSsid_; }
@@ -49,6 +63,12 @@ class NetworkManager {
   uint32_t connectAttemptStartMs_ = 0;
   uint32_t nextRetryMs_ = 0;
   uint32_t currentRetryDelayMs_ = 10000;
+  uint32_t connectedSinceMs_ = 0;
+  uint32_t disconnectCount_ = 0;
+  uint32_t lastConnectEpoch_ = 0;
+  uint32_t lastConnectUptimeSec_ = 0;
+  uint32_t lastDisconnectEpoch_ = 0;
+  uint32_t lastDisconnectUptimeSec_ = 0;
   DNSServer dns_;
 };
 

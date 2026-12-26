@@ -2,6 +2,35 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-1.3.0` (stable)
+
+Vier nieuwe functionaliteiten bovenop de stabiele `OTN-1.2.5`-basis, met volledige backwards compatibility (bestaande configuraties en API-koppelingen blijven zonder herconfiguratie werken) en zonder zware nieuwe libraries.
+
+### 1. API-response verwerken & slimme retry-backoff (`src/telemetry/api_response.*`)
+- Expliciete classificatie van HTTP-statuscodes: `200`, `201`, `204` (succes), `400`, `401`, `403`, `404` (permanent), `408` (time-out), `429` (rate limit), `500`, `502`, `503` (tijdelijk) plus DNS-, connect-, TLS- en lokale configuratiefouten.
+- Gecontroleerde backoff zonder blokkerende delays: tijdelijke fouten `5s → 15s → 30s → 60s → 300s` met begrensde jitter (`0–25%`, max `+15s`); `429` start op `60s`.
+- Permanente fouten (`400`/`401`/`403`/`404`) hammeren de server niet elke paar seconden en veroorzaken geen onnodige herstartloop.
+- Registreert laatste mislukte verzending naast laatste succesvolle verzending, fouttype en bereikbaarheidsstatus; responsebody blijft begrensd (`512 B`).
+
+### 2. Configuratie exporteren & importeren (`GET /api/config/export`, `POST /api/config/import`)
+- Nieuw blok **Configuratie back-up** onder *Onderhoud* met expliciet `config_version: 1`.
+- Export bevat **nooit** wachtwoorden, API-keys, HMAC-secrets of AP-wachtwoord.
+- Import controleert JSON-structuur, `config_version` (weigert toekomstige incompatibele versies), datatypes en waardebereiken; negeert onbekende én geheime velden zodat bestaande beveiligingsgegevens altijd behouden blijven.
+- Bij een fout blijft de huidige configuratie volledig intact; geldige imports worden atomisch opgeslagen (`.tmp` + `.bak`).
+
+### 3. Slimmere verbindingsbewaking (`NetworkManager`, `TelemetryStatus`)
+- Nieuw overzicht **Verbindingsbewaking** op *Status* met kleur-pills voor **WiFi**, **IP-configuratie**, **NTP-tijd**, **API-server** (bereikbaar / authenticatiefout / endpointfout / niet bereikbaar / onbekend) en **TLS-communicatie** — volledig afgeleid van reguliere verzoeken, **zonder extra HTTP-polling**.
+- Tabblad *Netwerk* toont nu ook het aantal WiFi-verbindingsverliezen, laatste verbinding, laatste verbindingsverlies en NTP-status.
+- NTP onderscheidt `not_synced`, `synced` en `failed` (na 120 s zonder sync) zonder de sensoruitlezing ooit te blokkeren.
+
+### 4. Sensorcalibratie (`temp_filter.*`, `temp_service.*`, `config_schema.*`)
+- Instelbare correcties in stappen van `0,1` onder *API & Auth*:
+  - **Temperatuurcorrectie (`temp_offset_c`):** `-10,0..+10,0 °C` (DS18B20, DHT22, BMP280).
+  - **Luchtvochtigheidscorrectie (`hum_offset_pct`):** `-20,0..+20,0 %` (alleen DHT22).
+  - **Luchtdrukcorrectie (`pres_offset_hpa`):** `-50,0..+50,0 hPa` (alleen BMP280).
+- Ruwe en gecorrigeerde waarden blijven intern gescheiden; ongeldige waarden (`NaN`, `-127 °C`, `85 °C` POR, CRC-fout) worden **nooit** gecorrigeerd.
+- De webinterface toont bij actieve correctie zowel gemeten, correctie als gecorrigeerde waarde; de API ontvangt de gecorrigeerde waarde in het bestaande Sensor.Community v1 JSON-formaat.
+
 ## `OTN-1.2.5` (stable)
 
 Verfijning van de webinterface (`src/web/web_assets.h`) naar aanleiding van praktijktests op `esp8266-nodemcu`, `esp32dev` en `esp32s3`. De onderliggende firmwarelogica blijft volledig ongewijzigd.

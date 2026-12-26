@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 
 #include "app_version.h"
 
@@ -22,17 +23,34 @@ std::string clampLen(const std::string& s, size_t maxLen) {
   return s.size() > maxLen ? s.substr(0, maxLen) : s;
 }
 
+float roundTenth(float v) {
+  return std::round(v * 10.0f) / 10.0f;
+}
+
+float clampOffset(float v, float minV, float maxV) {
+  if (std::isnan(v) || std::isinf(v)) return 0.0f;
+  return roundTenth(std::max(minV, std::min(v, maxV)));
+}
+
+bool isValidOffset(float v, float minV, float maxV) {
+  return !std::isnan(v) && !std::isinf(v) && v >= minV && v <= maxV;
+}
+
 }  // namespace
 
 void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg = DeviceConfig{};
   cfg.schemaVersion = kConfigSchemaVersion;
+  cfg.configVersion = defaults::kConfigExportVersion;
   cfg.deviceId = chipId;
   cfg.deviceName = std::string(defaults::kDefaultDeviceNamePrefix) + "-" + chipId;
   cfg.sensorType = "ds18b20";
   cfg.oneWirePin = defaults::kDefaultOneWirePin;
   cfg.i2cSdaPin = defaults::kDefaultSdaPin;
   cfg.i2cSclPin = defaults::kDefaultSclPin;
+  cfg.tempOffsetC = 0.0f;
+  cfg.humOffsetPct = 0.0f;
+  cfg.presOffsetHpa = 0.0f;
   cfg.apiEnabled = false;
   cfg.apiUseHttps = true;
   cfg.apiHost = "";
@@ -101,6 +119,7 @@ bool isValidHost(const std::string& host) {
 
 void sanitizeConfig(DeviceConfig& cfg) {
   cfg.schemaVersion = kConfigSchemaVersion;
+  cfg.configVersion = defaults::kConfigExportVersion;
   cfg.deviceName = clampLen(trimCopy(cfg.deviceName), 64);
   cfg.deviceId = clampLen(trimCopy(cfg.deviceId), 48);
   std::string st = trimCopy(cfg.sensorType);
@@ -111,6 +130,10 @@ void sanitizeConfig(DeviceConfig& cfg) {
   } else {
     cfg.sensorType = "ds18b20";
   }
+
+  cfg.tempOffsetC = clampOffset(cfg.tempOffsetC, defaults::kMinTempOffsetC, defaults::kMaxTempOffsetC);
+  cfg.humOffsetPct = clampOffset(cfg.humOffsetPct, defaults::kMinHumOffsetPct, defaults::kMaxHumOffsetPct);
+  cfg.presOffsetHpa = clampOffset(cfg.presOffsetHpa, defaults::kMinPresOffsetHpa, defaults::kMaxPresOffsetHpa);
 
   std::string ch = trimCopy(cfg.otaChannel);
   std::transform(ch.begin(), ch.end(), ch.begin(),
@@ -178,12 +201,16 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
   JsonDocument doc;
 
   doc["schema_version"] = cfg.schemaVersion;
+  doc["config_version"] = cfg.configVersion;
   doc["device_name"] = cfg.deviceName;
   doc["device_id"] = cfg.deviceId;
   doc["sensor_type"] = cfg.sensorType;
   doc["onewire_pin"] = cfg.oneWirePin;
   doc["i2c_sda_pin"] = cfg.i2cSdaPin;
   doc["i2c_scl_pin"] = cfg.i2cSclPin;
+  doc["temp_offset_c"] = roundTenth(cfg.tempOffsetC);
+  doc["hum_offset_pct"] = roundTenth(cfg.humOffsetPct);
+  doc["pres_offset_hpa"] = roundTenth(cfg.presOffsetHpa);
 
   doc["wifi_ssid"] = cfg.wifiSsid;
   doc["wifi_password_set"] = !cfg.wifiPassword.empty();
@@ -228,6 +255,140 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
 
   outJson.clear();
   return serializeJson(doc, outJson) > 0;
+}
+
+bool serializeConfigExportJson(const DeviceConfig& cfg, std::string& outJson) {
+  // Explicitly whitelist safe non-secret user settings only.
+  JsonDocument doc;
+  doc["config_version"] = defaults::kConfigExportVersion;
+  doc["schema_version"] = cfg.schemaVersion;
+  doc["device_name"] = cfg.deviceName;
+  doc["device_id"] = cfg.deviceId;
+  doc["sensor_type"] = cfg.sensorType;
+  doc["onewire_pin"] = cfg.oneWirePin;
+  doc["i2c_sda_pin"] = cfg.i2cSdaPin;
+  doc["i2c_scl_pin"] = cfg.i2cSclPin;
+  doc["temp_offset_c"] = roundTenth(cfg.tempOffsetC);
+  doc["hum_offset_pct"] = roundTenth(cfg.humOffsetPct);
+  doc["pres_offset_hpa"] = roundTenth(cfg.presOffsetHpa);
+  doc["wifi_ssid"] = cfg.wifiSsid;
+  doc["api_enabled"] = cfg.apiEnabled;
+  doc["api_https"] = cfg.apiUseHttps;
+  doc["api_host"] = cfg.apiHost;
+  doc["api_path"] = cfg.apiPath;
+  doc["api_port"] = cfg.apiPort;
+  doc["auth_mode"] = cfg.authMode;
+  doc["api_hmac"] = cfg.apiUseHmac;
+  doc["interval_sec"] = cfg.intervalSec;
+  doc["timeout_sec"] = cfg.timeoutSec;
+  doc["admin_user"] = cfg.adminUser;
+  doc["ota_manifest_url"] = cfg.otaManifestUrl;
+  doc["ota_check_enabled"] = cfg.otaCheckEnabled;
+  doc["ota_check_days"] = cfg.otaCheckDays;
+  doc["ota_channel"] = cfg.otaChannel;
+  doc["ota_report_header"] = cfg.otaReportHeader;
+  doc["ntp_server_1"] = cfg.ntpServer1;
+  doc["ntp_server_2"] = cfg.ntpServer2;
+  outJson.clear();
+  return serializeJsonPretty(doc, outJson) > 0;
+}
+
+bool deserializeConfigImportJson(const std::string& json, DeviceConfig& cfg,
+                                 std::string& outError, std::string* outWarning) {
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, json);
+  if (err) {
+    outError = std::string("Ongeldig JSON-bestand: ") + err.c_str();
+    return false;
+  }
+  if (!doc.is<JsonObject>()) {
+    outError = "Importbestand moet een JSON-object zijn";
+    return false;
+  }
+
+  // Validate explicit config_version (reject incompatible future versions).
+  if (!doc["config_version"].isNull()) {
+    if (!doc["config_version"].is<int>()) {
+      outError = "Ongeldig type voor config_version (getal verwacht)";
+      return false;
+    }
+    const int cv = doc["config_version"].as<int>();
+    if (cv < 1) {
+      outError = "Ongeldige config_version";
+      return false;
+    }
+    if (cv > static_cast<int>(defaults::kConfigExportVersion)) {
+      outError = "Niet-ondersteunde toekomstige config_version (werk eerst de firmware bij)";
+      return false;
+    }
+  } else if (!doc["schema_version"].isNull()) {
+    if (!doc["schema_version"].is<int>() || doc["schema_version"].as<int>() > kConfigSchemaVersion) {
+      outError = "Niet-ondersteunde schema_version in importbestand";
+      return false;
+    }
+    if (outWarning) *outWarning = "Geen config_version gevonden; legacy formaat gemigreerd naar versie 1";
+  }
+
+  // Strict type checks for present known non-secret fields.
+  auto requireBool = [&](const char* k) -> bool {
+    if (!doc[k].isNull() && !doc[k].is<bool>()) {
+      outError = std::string("Ongeldig datatype (boolean verwacht) voor ") + k;
+      return false;
+    }
+    return true;
+  };
+  auto requireStr = [&](const char* k) -> bool {
+    if (!doc[k].isNull() && !doc[k].is<const char*>()) {
+      outError = std::string("Ongeldig datatype (tekst verwacht) voor ") + k;
+      return false;
+    }
+    return true;
+  };
+  auto requireNum = [&](const char* k) -> bool {
+    if (!doc[k].isNull() && !doc[k].is<float>() && !doc[k].is<int>() && !doc[k].is<uint32_t>()) {
+      outError = std::string("Ongeldig datatype (getal verwacht) voor ") + k;
+      return false;
+    }
+    return true;
+  };
+
+  if (!requireStr("device_name") || !requireStr("device_id") || !requireStr("sensor_type") ||
+      !requireStr("wifi_ssid") || !requireStr("api_host") || !requireStr("api_path") ||
+      !requireStr("auth_mode") || !requireStr("admin_user") || !requireStr("ota_manifest_url") ||
+      !requireStr("ota_channel") || !requireStr("ntp_server_1") || !requireStr("ntp_server_2") ||
+      !requireBool("api_enabled") || !requireBool("api_https") || !requireBool("api_hmac") ||
+      !requireBool("ota_check_enabled") || !requireBool("ota_report_header") ||
+      !requireNum("onewire_pin") || !requireNum("i2c_sda_pin") || !requireNum("i2c_scl_pin") ||
+      !requireNum("api_port") || !requireNum("interval_sec") || !requireNum("timeout_sec") ||
+      !requireNum("ota_check_days") || !requireNum("temp_offset_c") ||
+      !requireNum("hum_offset_pct") || !requireNum("pres_offset_hpa")) {
+    return false;
+  }
+
+  // Copy into a temporary JSON object with ALL secret/clear fields stripped so
+  // existing passwords, API keys, HMAC secrets, and AP password can NEVER be overwritten by import.
+  doc.remove("wifi_password");
+  doc.remove("ap_password");
+  doc.remove("api_key");
+  doc.remove("hmac_secret");
+  doc.remove("admin_password");
+  doc.remove("clear_wifi_password");
+  doc.remove("clear_api_key");
+  doc.remove("clear_hmac_secret");
+  doc.remove("clear_admin_password");
+
+  // Preserve current WiFi password when SSID is unchanged in import.
+  const std::string savedWifiPwd = cfg.wifiPassword;
+  const std::string savedSsid = cfg.wifiSsid;
+  std::string stripped;
+  serializeJson(doc, stripped);
+  if (!deserializeConfigJson(stripped, cfg, true, outError, true, outWarning)) {
+    return false;
+  }
+  if (cfg.wifiSsid == savedSsid) {
+    cfg.wifiPassword = savedWifiPwd;
+  }
+  return true;
 }
 
 bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
@@ -374,6 +535,37 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if (doc["api_hmac"].is<bool>()) cfg.apiUseHmac = doc["api_hmac"].as<bool>();
   if (doc["interval_sec"].is<uint32_t>()) cfg.intervalSec = doc["interval_sec"].as<uint32_t>();
   if (doc["timeout_sec"].is<uint16_t>()) cfg.timeoutSec = doc["timeout_sec"].as<uint16_t>();
+
+  auto handleOffset = [&](const char* key, float& target, float minV, float maxV, const char* label) -> bool {
+    if (doc[key].isNull()) return true;
+    if (!doc[key].is<float>() && !doc[key].is<int>()) {
+      if (strictValidation) {
+        outError = std::string("Ongeldige ") + label;
+        return false;
+      }
+      appendWarn(label);
+      target = 0.0f;
+      return true;
+    }
+    const float v = doc[key].as<float>();
+    if (!isValidOffset(v, minV, maxV)) {
+      if (strictValidation) {
+        outError = std::string(label) + " buiten geldig bereik";
+        return false;
+      }
+      appendWarn(label);
+      target = clampOffset(v, minV, maxV);
+      return true;
+    }
+    target = roundTenth(v);
+    return true;
+  };
+  if (!handleOffset("temp_offset_c", cfg.tempOffsetC, defaults::kMinTempOffsetC, defaults::kMaxTempOffsetC,
+                    "temperatuurcorrectie")) return false;
+  if (!handleOffset("hum_offset_pct", cfg.humOffsetPct, defaults::kMinHumOffsetPct, defaults::kMaxHumOffsetPct,
+                    "luchtvochtigheidscorrectie")) return false;
+  if (!handleOffset("pres_offset_hpa", cfg.presOffsetHpa, defaults::kMinPresOffsetHpa, defaults::kMaxPresOffsetHpa,
+                    "luchtdrukcorrectie")) return false;
 
   if (doc["admin_user"].is<const char*>()) cfg.adminUser = doc["admin_user"].as<const char*>();
   if (doc["admin_password"].is<const char*>()) {

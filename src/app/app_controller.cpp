@@ -86,6 +86,7 @@ void AppController::begin() {
   }
 
   const auto& cfg = configStore_.config();
+  tempService_.setCalibration(cfg.tempOffsetC, cfg.humOffsetPct, cfg.presOffsetHpa);
   tempService_.begin(parseSensorType(cfg.sensorType), cfg.oneWirePin, cfg.i2cSdaPin, cfg.i2cSclPin);
   network_.begin(cfg, chipId);
 
@@ -126,6 +127,7 @@ void AppController::begin() {
 
 void AppController::applyRuntimeConfig() {
   const auto& cfg = configStore_.config();
+  tempService_.setCalibration(cfg.tempOffsetC, cfg.humOffsetPct, cfg.presOffsetHpa);
   const SensorType desiredType = parseSensorType(cfg.sensorType);
   if (cfg.oneWirePin != tempService_.pin() ||
       cfg.i2cSdaPin != tempService_.sdaPin() ||
@@ -413,11 +415,14 @@ SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) 
     out.message = res.error.empty() ? ("HTTP fout " + std::to_string(res.statusCode)) : res.error;
     diag_.add(LogLevel::Error, std::string(forceSend ? "Test API fout: " : "API fout: ") + out.message);
     if (!forceSend) {
-      const uint32_t retryMs = telemetry_.nextRetryDelayMs();
+      const uint32_t jitterSeed = millis() ^ (hal::getFreeHeap() * 2654435761UL);
+      const uint32_t retryMs = telemetry_.nextRetryDelayMs(cfg.intervalSec, jitterSeed);
       nextSendMs_ = millis() + (retryMs > 0 ? retryMs : 30000UL);
 
-      if (telemetry_.status().consecutiveFailures >= defaults::kMaxConsecutiveFailuresBeforeRestart) {
-        diag_.add(LogLevel::Error, "Te veel opeenvolgende API-fouten; gecontroleerde herstart");
+      const auto& txSt = telemetry_.status();
+      if (!txSt.lastErrorPermanent &&
+          txSt.consecutiveFailures >= defaults::kMaxConsecutiveFailuresBeforeRestart) {
+        diag_.add(LogLevel::Error, "Te veel opeenvolgende tijdelijke API-fouten; gecontroleerde herstart");
         hal::restartDevice();
       }
     }

@@ -9,6 +9,7 @@ namespace otn {
 
 struct DeviceConfig {
   uint16_t schemaVersion = 1;  // Synced with kConfigSchemaVersion in init/sanitize
+  uint16_t configVersion = defaults::kConfigExportVersion;
 
   // Device settings
   std::string deviceName;
@@ -17,6 +18,11 @@ struct DeviceConfig {
   uint8_t oneWirePin = defaults::kDefaultOneWirePin;
   uint8_t i2cSdaPin = defaults::kDefaultSdaPin;
   uint8_t i2cSclPin = defaults::kDefaultSclPin;
+
+  // Sensor calibration offsets (applied only to valid readings, step 0.1)
+  float tempOffsetC = 0.0f;     // DS18B20, DHT22, BMP280 (-10.0 .. +10.0)
+  float humOffsetPct = 0.0f;    // DHT22 only (-20.0 .. +20.0)
+  float presOffsetHpa = 0.0f;   // BMP280 only (-50.0 .. +50.0)
 
   // WiFi settings
   std::string wifiSsid;
@@ -58,6 +64,16 @@ void sanitizeConfig(DeviceConfig& cfg);
 
 // Full serialization for flash persistence (includes secrets).
 bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool includeSecrets);
+
+// Safe export serialization (NEVER includes passwords, API keys, HMAC secrets, or AP password).
+bool serializeConfigExportJson(const DeviceConfig& cfg, std::string& outJson);
+
+// Strict import validation from an exported JSON file:
+// - validates config_version (rejects incompatible future versions > kConfigExportVersion)
+// - validates datatypes and bounds for every known field
+// - ignores unknown fields and NEVER overwrites secrets (preserves existing secrets)
+bool deserializeConfigImportJson(const std::string& json, DeviceConfig& cfg,
+                                 std::string& outError, std::string* outWarning = nullptr);
 
 // Parse JSON from flash or web UI update.
 // When preserveExistingSecrets is true, empty secret fields keep the existing value.

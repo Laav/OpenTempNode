@@ -2,7 +2,7 @@
 
 Clean-room C++ implementatie (MIT) zonder code uit `opendata-stuttgart/sensors-software`.
 
-## Structuur (bijgewerkt t/m `OTN-1.2.5`)
+## Structuur (bijgewerkt t/m `OTN-1.3.0`)
 
 - `src/app/`: Niet-blokkerende `millis()`-state machine, asynchrone `Test API-verzending` (uitgevoerd vanuit `loop()`), watchdog, `serial_cmd.*` (`OTN?AP` → `OTN:AP {...}` alleen over USB-serieel; op `esp32s3` op zowel `Serial` (native USB) als `Serial0` (UART) met eigen regelbuffers), loopstatistieken (`samples`, `min_micro`, `max_micro`), epoch-gebaseerde updatecontrole (`1–93` dagen met chip-id jitter, 6 uur retry bij fout, nooit automatisch installeren) en ESP32 OTA health-check.
   - *Opmerking over meetinterval:* `nextSendMs_` wordt gezet na afronding van de sensoruitlezing en eventuele synchrone HTTP/HTTPS-verzending (`millis() + intervalSec * 1000`). Bij een interval van 60 s en een ESP8266 HTTPS-handshake van ~6–9 s is de gemeten periode daardoor ~67–71 s. `max_micro` geeft de langste loopiteratie weer (inclusief synchrone netwerkaanroep).
@@ -11,9 +11,9 @@ Clean-room C++ implementatie (MIT) zonder code uit `opendata-stuttgart/sensors-s
   - `temp_filter.*`: Pure C++ validatie & min/max-statistieken voor DS18B20, DHT22 en BMP280.
   - `bmp280_driver.*`: Compacte zero-dependency Bosch I2C-driver (auto `0x76`/`0x77`, herkent ook `BME280` `0x60`).
   - `temp_service.*`: Geïntegreerde uitlezing via `OneWireNg` / `DSTherm` (DS18B20), `DHTesp` (DHT22) en `Bmp280Driver` (BMP280).
-- `src/config/`: `config_schema.*` (GPIO-pin whitelist per hardwaretype incl. ESP8266 `GPIO16` & ESP32 `GPIO2` alleen voor 1-Wire/DHT, `SDA != SCL`, strenge validatie alleen voor webinvoer en veilige sanering bij flash-load, `ap_password` flash-only) + `config_store.*` (atomisch LittleFS via `.tmp`/`.bak`).
+- `src/telemetry/`: `api_response.*` (pure C++ classificatie van HTTP `200/201/204/400/401/403/404/408/429/500/502/503` + DNS/connect/TLS/time-out, bereikbaarheid en retry-backoff `5→15→30→60→300s` met jitter), `payload_builder.*` (Sensor.Community v1 JSON voor DS18B20, DHT22 en BMP280 + `formatCompatSensorHeader`) + `telemetry_client.*` (`bearer` en `hmac_only`-modus; `hmac_only` vereist apart `hmac_secret`).
 - `src/security/`: Pure C++ SHA-256 (roterend `w[16]`-schema voor lagere stackdruk) & HMAC-SHA256 (FIPS 180-4 / RFC 4231), `buildHmacSigningInputForMode()` (`bearer`: `ts.body`; `hmac_only`: `ts.device_id.body`), `formatRandomApPassword()` (10-teken wachtwoord uit hardware-TRNG) + constant-time vergelijking.
-- `src/telemetry/`: `payload_builder.*` (Sensor.Community v1 JSON voor DS18B20, DHT22 en BMP280 + `formatCompatSensorHeader`) + `telemetry_client.*` (`bearer` en `hmac_only`-modus; `hmac_only` vereist apart `hmac_secret`).
+- `src/config/`: `config_schema.*` (explicit `config_version: 1`, veilige export zonder geheimen, strenge importvalidatie die geheimen en huidige config bij fouten behoudt, sensorcalibratie-offsets `temp_offset_c` / `hum_offset_pct` / `pres_offset_hpa`, GPIO-pin whitelist per hardwaretype, `SDA != SCL`, `ap_password` flash-only) + `config_store.*` (atomisch LittleFS via `.tmp`/`.bak`).
 - `src/network/`: WiFi STA/reconnect (reset state bij connect/disconnect, herverbindt alleen bij gewijzigde SSID/wachtwoord/hostname, herlaadt NTP direct bij wijziging), **WPA2-beveiligd AP captive portal** (`DNSServer`) met willekeurig flash-only wachtwoord uit hardware-TRNG.
 - `src/web/`: Synchrone `ESP8266WebServer` / `WebServer`, `PROGMEM` HTML/CSS/JS (6 tabbladen incl. *Hulp* + startscherm *Eerste keer instellen*), verplicht beheerwachtwoord afgedwongen in de API (`HTTP 428` op alle beheerroutes zolang `admin_password` leeg is; eenmalig in te stellen via `POST /api/setup` en niet meer te wissen via `POST /api/config`).
 - `src/hal/`:

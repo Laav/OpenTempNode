@@ -22,18 +22,21 @@ enum class TempSensorStatus : uint8_t {
 
 struct TempStats {
   bool hasValidReading = false;
+  float rawCurrentC = 0.0f;
   float currentC = 0.0f;
   float minC = 0.0f;
   float maxC = 0.0f;
 
   // Humidity metrics (DHT22)
   bool hasHumidity = false;
+  float rawHumidityPct = 0.0f;
   float humidityPct = 0.0f;
   float humidityMinPct = 0.0f;
   float humidityMaxPct = 0.0f;
 
   // Pressure metrics in Pa (BMP280 / BME280)
   bool hasPressure = false;
+  float rawPressurePa = 0.0f;
   float pressurePa = 0.0f;
   float pressureMinPa = 0.0f;
   float pressureMaxPa = 0.0f;
@@ -62,11 +65,13 @@ TempSensorStatus validateDht22(float tempC, float humidityPct);
 TempSensorStatus validateBmp280(float tempC, float pressurePa);
 
 void recordTempResult(TempStats& stats, TempSensorStatus status, long tempMilliC,
-                      uint32_t uptimeSec, uint32_t epochSec);
+                      uint32_t uptimeSec, uint32_t epochSec, float tempOffsetC = 0.0f);
 void recordDht22Result(TempStats& stats, TempSensorStatus status, float tempC, float humidityPct,
-                       uint32_t uptimeSec, uint32_t epochSec);
+                       uint32_t uptimeSec, uint32_t epochSec,
+                       float tempOffsetC = 0.0f, float humOffsetPct = 0.0f);
 void recordBmp280Result(TempStats& stats, TempSensorStatus status, float tempC, float pressurePa,
-                        uint32_t uptimeSec, uint32_t epochSec);
+                        uint32_t uptimeSec, uint32_t epochSec,
+                        float tempOffsetC = 0.0f, float presOffsetHpa = 0.0f);
 
 const char* tempStatusToString(TempSensorStatus status);
 

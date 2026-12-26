@@ -50,15 +50,18 @@ TempSensorStatus validateBmp280(float tempC, float pressurePa) {
   return TempSensorStatus::Ok;
 }
 
-static void recordCommonTemp(TempStats& stats, float c, uint32_t uptimeSec, uint32_t epochSec) {
-  stats.currentC = c;
+static void recordCommonTemp(TempStats& stats, float rawC, float offsetC,
+                             uint32_t uptimeSec, uint32_t epochSec) {
+  const float corrC = rawC + offsetC;
+  stats.rawCurrentC = rawC;
+  stats.currentC = corrC;
   if (!stats.hasValidReading) {
     stats.hasValidReading = true;
-    stats.minC = c;
-    stats.maxC = c;
+    stats.minC = corrC;
+    stats.maxC = corrC;
   } else {
-    if (c < stats.minC) stats.minC = c;
-    if (c > stats.maxC) stats.maxC = c;
+    if (corrC < stats.minC) stats.minC = corrC;
+    if (corrC > stats.maxC) stats.maxC = corrC;
   }
   ++stats.validReadCount;
   stats.lastValidUptimeSec = uptimeSec;
@@ -66,50 +69,60 @@ static void recordCommonTemp(TempStats& stats, float c, uint32_t uptimeSec, uint
 }
 
 void recordTempResult(TempStats& stats, TempSensorStatus status, long tempMilliC,
-                      uint32_t uptimeSec, uint32_t epochSec) {
+                      uint32_t uptimeSec, uint32_t epochSec, float tempOffsetC) {
   stats.status = status;
   if (status != TempSensorStatus::Ok) {
     ++stats.errorCount;
     return;
   }
-  recordCommonTemp(stats, static_cast<float>(tempMilliC) / 1000.0f, uptimeSec, epochSec);
+  recordCommonTemp(stats, static_cast<float>(tempMilliC) / 1000.0f, tempOffsetC, uptimeSec, epochSec);
 }
 
 void recordDht22Result(TempStats& stats, TempSensorStatus status, float tempC, float humidityPct,
-                       uint32_t uptimeSec, uint32_t epochSec) {
+                       uint32_t uptimeSec, uint32_t epochSec,
+                       float tempOffsetC, float humOffsetPct) {
   stats.status = status;
   if (status != TempSensorStatus::Ok) {
     ++stats.errorCount;
     return;
   }
-  recordCommonTemp(stats, tempC, uptimeSec, epochSec);
-  stats.humidityPct = humidityPct;
+  recordCommonTemp(stats, tempC, tempOffsetC, uptimeSec, epochSec);
+  float corrHum = humidityPct + humOffsetPct;
+  if (corrHum < 0.0f) corrHum = 0.0f;
+  if (corrHum > 100.0f) corrHum = 100.0f;
+  stats.rawHumidityPct = humidityPct;
+  stats.humidityPct = corrHum;
   if (!stats.hasHumidity) {
     stats.hasHumidity = true;
-    stats.humidityMinPct = humidityPct;
-    stats.humidityMaxPct = humidityPct;
+    stats.humidityMinPct = corrHum;
+    stats.humidityMaxPct = corrHum;
   } else {
-    if (humidityPct < stats.humidityMinPct) stats.humidityMinPct = humidityPct;
-    if (humidityPct > stats.humidityMaxPct) stats.humidityMaxPct = humidityPct;
+    if (corrHum < stats.humidityMinPct) stats.humidityMinPct = corrHum;
+    if (corrHum > stats.humidityMaxPct) stats.humidityMaxPct = corrHum;
   }
 }
 
 void recordBmp280Result(TempStats& stats, TempSensorStatus status, float tempC, float pressurePa,
-                        uint32_t uptimeSec, uint32_t epochSec) {
+                        uint32_t uptimeSec, uint32_t epochSec,
+                        float tempOffsetC, float presOffsetHpa) {
   stats.status = status;
   if (status != TempSensorStatus::Ok) {
     ++stats.errorCount;
     return;
   }
-  recordCommonTemp(stats, tempC, uptimeSec, epochSec);
-  stats.pressurePa = pressurePa;
+  recordCommonTemp(stats, tempC, tempOffsetC, uptimeSec, epochSec);
+  float corrPa = pressurePa + (presOffsetHpa * 100.0f);
+  if (corrPa < kBmp280MinPa) corrPa = kBmp280MinPa;
+  if (corrPa > kBmp280MaxPa) corrPa = kBmp280MaxPa;
+  stats.rawPressurePa = pressurePa;
+  stats.pressurePa = corrPa;
   if (!stats.hasPressure) {
     stats.hasPressure = true;
-    stats.pressureMinPa = pressurePa;
-    stats.pressureMaxPa = pressurePa;
+    stats.pressureMinPa = corrPa;
+    stats.pressureMaxPa = corrPa;
   } else {
-    if (pressurePa < stats.pressureMinPa) stats.pressureMinPa = pressurePa;
-    if (pressurePa > stats.pressureMaxPa) stats.pressureMaxPa = pressurePa;
+    if (corrPa < stats.pressureMinPa) stats.pressureMinPa = corrPa;
+    if (corrPa > stats.pressureMaxPa) stats.pressureMaxPa = corrPa;
   }
 }
 

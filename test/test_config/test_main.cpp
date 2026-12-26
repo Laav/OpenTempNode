@@ -254,6 +254,95 @@ void test_ap_password_flash_only_never_in_public_json() {
   TEST_ASSERT_EQUAL_STRING("RndApPass9", loaded.apPassword.c_str());
 }
 
+void test_export_never_contains_secrets_and_import_preserves_them() {
+  DeviceConfig src;
+  initDefaultConfig(src, "12345678");
+  src.deviceName = "Tuin Sensor";
+  src.sensorType = "bmp280";
+  src.tempOffsetC = -0.4f;
+  src.presOffsetHpa = 1.2f;
+  src.wifiSsid = "ThuisWiFi";
+  src.wifiPassword = "ultra-secret-wifi";
+  src.apPassword = "ultra-secret-ap";
+  src.apiHost = "api.domein.nl";
+  src.apiEnabled = true;
+  src.apiKey = "ultra-secret-key";
+  src.hmacSecret = "ultra-secret-hmac";
+  src.adminPassword = "ultra-secret-admin";
+
+  std::string exported;
+  TEST_ASSERT_TRUE(serializeConfigExportJson(src, exported));
+  TEST_ASSERT_TRUE(exported.find("\"config_version\"") != std::string::npos);
+  TEST_ASSERT_TRUE(exported.find("ultra-secret-wifi") == std::string::npos);
+  TEST_ASSERT_TRUE(exported.find("ultra-secret-ap") == std::string::npos);
+  TEST_ASSERT_TRUE(exported.find("ultra-secret-key") == std::string::npos);
+  TEST_ASSERT_TRUE(exported.find("ultra-secret-hmac") == std::string::npos);
+  TEST_ASSERT_TRUE(exported.find("ultra-secret-admin") == std::string::npos);
+
+  // Import into target device that already has secrets; secrets MUST remain intact.
+  DeviceConfig dst;
+  initDefaultConfig(dst, "99999999");
+  dst.wifiSsid = "ThuisWiFi";
+  dst.wifiPassword = "keep-wifi";
+  dst.apiKey = "keep-api";
+  dst.hmacSecret = "keep-hmac";
+  dst.adminPassword = "keep-admin";
+  dst.apPassword = "keep-ap";
+
+  std::string err;
+  TEST_ASSERT_TRUE(deserializeConfigImportJson(exported, dst, err));
+  TEST_ASSERT_EQUAL_STRING("Tuin Sensor", dst.deviceName.c_str());
+  TEST_ASSERT_EQUAL_STRING("bmp280", dst.sensorType.c_str());
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, -0.4f, dst.tempOffsetC);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 1.2f, dst.presOffsetHpa);
+  TEST_ASSERT_EQUAL_STRING("keep-wifi", dst.wifiPassword.c_str());
+  TEST_ASSERT_EQUAL_STRING("keep-api", dst.apiKey.c_str());
+  TEST_ASSERT_EQUAL_STRING("keep-hmac", dst.hmacSecret.c_str());
+  TEST_ASSERT_EQUAL_STRING("keep-admin", dst.adminPassword.c_str());
+  TEST_ASSERT_EQUAL_STRING("keep-ap", dst.apPassword.c_str());
+}
+
+void test_import_rejects_bad_json_future_version_and_wrong_types() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "12345678");
+  cfg.deviceName = "Origineel";
+  cfg.apiKey = "secret-stays";
+  std::string err;
+
+  TEST_ASSERT_FALSE(deserializeConfigImportJson("{broken", cfg, err));
+  TEST_ASSERT_FALSE(deserializeConfigImportJson("[1,2,3]", cfg, err));
+  TEST_ASSERT_FALSE(deserializeConfigImportJson(R"({"config_version":99})", cfg, err));
+  TEST_ASSERT_FALSE(deserializeConfigImportJson(R"({"config_version":1,"api_enabled":"yes"})", cfg, err));
+  TEST_ASSERT_FALSE(deserializeConfigImportJson(R"({"config_version":1,"temp_offset_c":25.0})", cfg, err));
+  TEST_ASSERT_EQUAL_STRING("Origineel", cfg.deviceName.c_str());
+  TEST_ASSERT_EQUAL_STRING("secret-stays", cfg.apiKey.c_str());
+
+  // Secret fields injected into import file MUST be ignored.
+  TEST_ASSERT_TRUE(deserializeConfigImportJson(
+      R"({"config_version":1,"api_key":"evil","admin_password":"evil","clear_api_key":true,"unknown_field":123})",
+      cfg, err));
+  TEST_ASSERT_EQUAL_STRING("secret-stays", cfg.apiKey.c_str());
+}
+
+void test_calibration_offsets_validation_and_legacy_defaults() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "12345678");
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, cfg.tempOffsetC);
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, cfg.humOffsetPct);
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, cfg.presOffsetHpa);
+
+  std::string err;
+  TEST_ASSERT_TRUE(deserializeConfigJson(R"({"temp_offset_c":-0.44,"hum_offset_pct":2.5,"pres_offset_hpa":-3.2})",
+                                         cfg, true, err));
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, -0.4f, cfg.tempOffsetC);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 2.5f, cfg.humOffsetPct);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, -3.2f, cfg.presOffsetHpa);
+
+  TEST_ASSERT_FALSE(deserializeConfigJson(R"({"temp_offset_c":15.0})", cfg, true, err));
+  TEST_ASSERT_FALSE(deserializeConfigJson(R"({"hum_offset_pct":-30.0})", cfg, true, err));
+  TEST_ASSERT_FALSE(deserializeConfigJson(R"({"pres_offset_hpa":80.0})", cfg, true, err));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_secrets_are_masked_when_include_secrets_false);
@@ -267,5 +356,8 @@ int main() {
   RUN_TEST(test_hmac_secret_and_auth_mode);
   RUN_TEST(test_legacy_config_load_preserves_settings_and_fixes_bad_pin);
   RUN_TEST(test_ap_password_flash_only_never_in_public_json);
+  RUN_TEST(test_export_never_contains_secrets_and_import_preserves_them);
+  RUN_TEST(test_import_rejects_bad_json_future_version_and_wrong_types);
+  RUN_TEST(test_calibration_offsets_validation_and_legacy_defaults);
   return UNITY_END();
 }
