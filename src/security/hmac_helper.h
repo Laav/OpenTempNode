@@ -30,6 +30,10 @@ std::string hmacSha256Hex(const std::string& key, const std::string& message);
 std::string buildHmacSigningInput(const std::string& timestamp,
                                   const std::string& deviceId,
                                   const std::string& body);
+std::string buildHmacSigningInputForMode(const std::string& authMode,
+                                         const std::string& timestamp,
+                                         const std::string& deviceId,
+                                         const std::string& body);
 std::string deriveApPassword(const std::string& chipId, const std::string& mac);
 std::string toLowerAscii(const std::string& in);
 bool constantTimeEquals(const std::string& a, const std::string& b);

@@ -52,13 +52,13 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
   }
 
   const bool hmacOnly = (cfg.authMode == "hmac_only");
-  const std::string& hmacKey = !cfg.hmacSecret.empty() ? cfg.hmacSecret : cfg.apiKey;
 
   if (hmacOnly) {
     // Never transmit secrets in plaintext headers when auth_mode == "hmac_only".
-    if (hmacKey.empty()) {
+    // Dedicated hmac_secret is strictly required so backend never needs plaintext api_key.
+    if (cfg.hmacSecret.empty()) {
       res.statusCode = -202;
-      res.error = "HMAC-only modus vereist een HMAC-secret of API-key";
+      res.error = "HMAC-only modus vereist een apart HMAC-secret";
       return res;
     }
     const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
@@ -69,17 +69,18 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
     }
     req.timestampHeader = std::to_string(nowEpoch);
     const std::string signingInput =
-        security::buildHmacSigningInput(req.timestampHeader, m.deviceId, req.payload);
-    req.signatureHeader = security::hmacSha256Hex(hmacKey, signingInput);
+        security::buildHmacSigningInputForMode("hmac_only", req.timestampHeader, m.deviceId, req.payload);
+    req.signatureHeader = security::hmacSha256Hex(cfg.hmacSecret, signingInput);
   } else {
     req.bearerToken = cfg.apiKey;
     req.apiKeyHeader = cfg.apiKey;
+    const std::string& hmacKey = !cfg.hmacSecret.empty() ? cfg.hmacSecret : cfg.apiKey;
     if (cfg.apiUseHmac && !hmacKey.empty()) {
       const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
       if (nowEpoch >= defaults::kMinValidEpoch) {
         req.timestampHeader = std::to_string(nowEpoch);
         const std::string signingInput =
-            security::buildHmacSigningInput(req.timestampHeader, m.deviceId, req.payload);
+            security::buildHmacSigningInputForMode("bearer", req.timestampHeader, m.deviceId, req.payload);
         req.signatureHeader = security::hmacSha256Hex(hmacKey, signingInput);
       }
     }

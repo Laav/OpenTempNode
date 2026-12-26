@@ -5,10 +5,13 @@ declare(strict_types=1);
  * Optional example helper for per-device API key + HMAC-SHA256 verification.
  *
  * Supported authentication modes:
- *   1. Legacy Bearer / X-API-Key (backwards compatible) with optional HMAC signature.
+ *   1. Legacy Bearer / X-API-Key (backwards compatible) with optional HMAC signature
+ *      over "<timestamp>.<body>" (keeps compatibility with pre-1.2.0 servers).
  *   2. HMAC-only mode (no plaintext Authorization / X-API-Key header transmitted):
  *      uses X-Timestamp + X-Signature computed over "<timestamp>.<device_id>.<body>"
- *      with the device's separate `hmac_secret` column.
+ *      with the device's dedicated `hmac_secret` column (required in hmac_only mode).
+ *      Note: <device_id> is the raw `device_id` / JSON `esp8266id` (e.g. "12345678"),
+ *      WITHOUT the "esp8266-" or "esp32-" prefix used in the X-Sensor header.
  *
  * Migration modes:
  *   $enforceAuth = false : Checks per-device auth when present; falls back to
@@ -51,18 +54,19 @@ function otn_verify_device_auth(
         $upd->execute([':fw' => $fwVersion, ':ip' => $remoteIp, ':id' => $rowId]);
     };
 
-    // Helper to verify HMAC signature (new format binds device_id; legacy fallback kept for migration).
-    $verifyHmac = static function (string $secret, string $timestamp, string $deviceId, string $rawBody, string $signature): bool {
+    // Helper to verify HMAC signature.
+    // $preferBound = true  -> hmac_only mode expects "<timestamp>.<device_id>.<body>".
+    // $preferBound = false -> bearer mode expects legacy "<timestamp>.<body>" (accepts bound format from 1.2.0).
+    $verifyHmac = static function (string $secret, string $timestamp, string $deviceId, string $rawBody, string $signature, bool $preferBound): bool {
         if ($secret === '' || !ctype_digit($timestamp) || abs(time() - (int)$timestamp) > 300) {
             return false;
         }
         $expectedBound = hash_hmac('sha256', $timestamp . '.' . $deviceId . '.' . $rawBody, $secret);
-        if (hash_equals($expectedBound, $signature)) {
-            return true;
-        }
-        // Legacy format (without device_id) kept only for backwards compatibility.
         $expectedLegacy = hash_hmac('sha256', $timestamp . '.' . $rawBody, $secret);
-        return hash_equals($expectedLegacy, $signature);
+        if ($preferBound) {
+            return hash_equals($expectedBound, $signature);
+        }
+        return hash_equals($expectedLegacy, $signature) || hash_equals($expectedBound, $signature);
     };
 
     // 1. HMAC-only mode (no plaintext key sent in headers).
@@ -86,7 +90,7 @@ function otn_verify_device_auth(
         if ($secret === '') {
             return ['ok' => false, 'status' => 'hmac_secret_not_configured', 'http_code' => 403];
         }
-        if (!$verifyHmac($secret, $timestamp, $deviceId, $rawBody, $signature)) {
+        if (!$verifyHmac($secret, $timestamp, $deviceId, $rawBody, $signature, true)) {
             return ['ok' => false, 'status' => 'invalid_signature', 'http_code' => 403];
         }
         $markSeen($pdo, (int)$row['id']);
@@ -125,7 +129,7 @@ function otn_verify_device_auth(
             if ($hmacKey === '') {
                 $hmacKey = $provided;
             }
-            if (!$verifyHmac($hmacKey, $timestamp, $deviceId, $rawBody, $signature)) {
+            if (!$verifyHmac($hmacKey, $timestamp, $deviceId, $rawBody, $signature, false)) {
                 return ['ok' => false, 'status' => 'invalid_signature', 'http_code' => 403];
             }
         }

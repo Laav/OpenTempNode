@@ -70,14 +70,14 @@ Stuurt zowel `BMP280_temperature`, `BMP280_pressure` (in Pa) als `temperature` m
 | `X-FW-Version` | `OTN-1.2.0` |
 | `X-HW-Type` | `esp8266-nodemcu` / `esp8266-1m` / `esp32` / `esp32-s3` |
 | `X-Update-Available` | `OTN-1.2.1` *(optioneel, standaard uit in web-GUI)* |
-| `X-Timestamp` / `X-Signature` | HMAC-SHA256 over `<timestamp>.<device_id>.<raw_body>` (met apart `hmac_secret` of fallback op `api_key`) |
+| `X-Timestamp` / `X-Signature` | HMAC-SHA256: `bearer` tekent `<timestamp>.<body>` (compatibel); `hmac_only` tekent `<timestamp>.<device_id>.<body>` |
 
-## Authenticatiemodi (`OTN-1.2.0`)
+## Authenticatiemodi (`OTN-1.2.1`)
 
-- **`bearer` (standaard, backwards compatible):** stuurt `Authorization: Bearer` en `X-API-Key` mee; eventueel met extra HMAC-handtekening (bij voorkeur met apart `hmac_secret`).
-- **`hmac_only`:** stuurt **géén** `Authorization` of `X-API-Key` in klare tekst mee; alleen `X-Timestamp`, `X-Signature` en `X-Sensor`. Vereist gesynchroniseerde NTP-tijd en `hmac_secret` in de database (zie `backend_example/migration.sql` en `backend_example/auth_helper.php`).
+- **`bearer` (standaard, backwards compatible):** stuurt `Authorization: Bearer` en `X-API-Key` mee; eventueel met extra HMAC-handtekening over **`<timestamp>.<body>`** (gebruikt `hmac_secret` indien ingesteld, anders `api_key`).
+- **`hmac_only`:** stuurt **géén** `Authorization` of `X-API-Key` in klare tekst mee; alleen `X-Timestamp`, `X-Signature` en `X-Sensor`. Tekent **`<timestamp>.<device_id>.<body>`**, waarbij `<device_id>` de kale `device_id` / JSON `esp8266id` is (dus **zonder** het `esp8266-`- of `esp32-`-voorvoegsel van `X-Sensor`). Vereist gesynchroniseerde NTP-tijd én een apart `hmac_secret` aan beide kanten.
 
 ## Migratie gedeeld token → sleutel per sensor
 
 De firmware werkt zowel zonder API-key als met een gedeeld ingest-token (`Authorization: Bearer` of `X-API-Key`).
-Om door te groeien naar een unieke sleutel per sensor of `hmac_only`-authenticatie staat een voorbeeldschema en helper in `backend_example/` (`migration.sql` en `auth_helper.php`). De helper ondersteunt zowel het nieuwe `<timestamp>.<device_id>.<body>`-formaat als het oudere `<timestamp>.<body>`-formaat tijdens migratie.
+Om door te groeien naar een unieke sleutel per sensor of `hmac_only`-authenticatie staat een voorbeeldschema en helper in `backend_example/` (`migration.sql` inclusief `ALTER TABLE` voor bestaande installaties en `auth_helper.php`).

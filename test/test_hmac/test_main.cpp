@@ -39,6 +39,14 @@ void test_build_hmac_signing_input_binds_device_id() {
   TEST_ASSERT_EQUAL_STRING(R"(1735689600.12345678.{"temp":10})", s.c_str());
   const std::string other = buildHmacSigningInput("1735689600", "99999999", R"({"temp":10})");
   TEST_ASSERT_NOT_EQUAL(0, hmacSha256Hex("secret", s).compare(hmacSha256Hex("secret", other)));
+
+  // Mode-specific helper: bearer keeps legacy "ts.body", hmac_only binds device_id.
+  TEST_ASSERT_EQUAL_STRING(
+      R"(1735689600.{"temp":10})",
+      buildHmacSigningInputForMode("bearer", "1735689600", "12345678", R"({"temp":10})").c_str());
+  TEST_ASSERT_EQUAL_STRING(
+      R"(1735689600.12345678.{"temp":10})",
+      buildHmacSigningInputForMode("hmac_only", "1735689600", "12345678", R"({"temp":10})").c_str());
 }
 
 int main() {

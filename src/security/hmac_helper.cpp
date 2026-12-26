@@ -197,6 +197,22 @@ std::string buildHmacSigningInput(const std::string& timestamp,
   return out;
 }
 
+std::string buildHmacSigningInputForMode(const std::string& authMode,
+                                         const std::string& timestamp,
+                                         const std::string& deviceId,
+                                         const std::string& body) {
+  if (authMode == "hmac_only") {
+    return buildHmacSigningInput(timestamp, deviceId, body);
+  }
+  // Legacy "bearer" mode keeps "<timestamp>.<body>" so existing servers keep working.
+  std::string out;
+  out.reserve(timestamp.size() + 1 + body.size());
+  out += timestamp;
+  out.push_back('.');
+  out += body;
+  return out;
+}
+
 std::string deriveApPassword(const std::string& chipId, const std::string& mac) {
   // Unambiguous alphabet (excludes 0/O/1/I/l) so the 10-char WPA2 password is easy to read from Serial.
   static const char kAlphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";

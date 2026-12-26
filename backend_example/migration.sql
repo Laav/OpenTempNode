@@ -18,6 +18,13 @@ CREATE TABLE IF NOT EXISTS sensor_devices (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Upgrade existing tables created with OTN-1.0.0 / OTN-1.1.x:
+-- MariaDB 10.0.2+:
+ALTER TABLE sensor_devices
+  ADD COLUMN IF NOT EXISTS hmac_secret VARCHAR(128) NULL AFTER api_key_sha256;
+-- MySQL 8 (if IF NOT EXISTS is not supported on ADD COLUMN), run once:
+-- ALTER TABLE sensor_devices ADD COLUMN hmac_secret VARCHAR(128) NULL AFTER api_key_sha256;
+
 -- Example:
 -- INSERT INTO sensor_devices (device_id, device_name, api_key_sha256)
 -- VALUES ('12345678', 'Voorbeeld Sensor', SHA2('<PLAATS_GEHEIME_KEY_HIER>', 256));
