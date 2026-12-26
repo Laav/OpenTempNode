@@ -49,6 +49,7 @@ class WebServerApp {
 
  private:
   bool checkAuth();
+  bool isAuthenticatedSilent();
   bool checkSameOrigin();
   void sendJson(int code, const std::string& json);
   void sendMessage(int code, bool ok, const std::string& msg);
@@ -86,6 +87,7 @@ class WebServerApp {
   bool pendingConfigApply_ = false;
   uint32_t applyConfigAtMs_ = 0;
   bool otaOk_ = false;
+  bool otaStarted_ = false;
   std::string otaError_;
 };
 

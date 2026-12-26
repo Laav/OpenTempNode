@@ -56,6 +56,12 @@ bool WebServerApp::checkAuth() {
   return true;
 }
 
+bool WebServerApp::isAuthenticatedSilent() {
+  const auto& cfg = configStore_.config();
+  if (cfg.adminPassword.empty()) return true;
+  return server_.authenticate(cfg.adminUser.c_str(), cfg.adminPassword.c_str());
+}
+
 bool WebServerApp::checkSameOrigin() {
   if (!server_.hasHeader("Origin")) return true;
   String origin = server_.header("Origin");
@@ -251,8 +257,9 @@ void WebServerApp::handleWifiScan() {
 }
 
 void WebServerApp::handleManualRead() {
-  if (!checkAuth() || !checkSameOrigin()) {
-    sendMessage(403, false, "Niet toegestaan");
+  if (!checkAuth()) return;
+  if (!checkSameOrigin()) {
+    sendMessage(403, false, "Origin niet toegestaan");
     return;
   }
   if (onManualRead_) onManualRead_();
@@ -260,8 +267,9 @@ void WebServerApp::handleManualRead() {
 }
 
 void WebServerApp::handleTestSend() {
-  if (!checkAuth() || !checkSameOrigin()) {
-    sendMessage(403, false, "Niet toegestaan");
+  if (!checkAuth()) return;
+  if (!checkSameOrigin()) {
+    sendMessage(403, false, "Origin niet toegestaan");
     return;
   }
   if (onTestSend_) onTestSend_();
@@ -274,8 +282,9 @@ void WebServerApp::handleTestSend() {
 }
 
 void WebServerApp::handleReboot() {
-  if (!checkAuth() || !checkSameOrigin()) {
-    sendMessage(403, false, "Niet toegestaan");
+  if (!checkAuth()) return;
+  if (!checkSameOrigin()) {
+    sendMessage(403, false, "Origin niet toegestaan");
     return;
   }
   diag_.add(LogLevel::Info, "Handmatige herstart aangevraagd");
@@ -285,8 +294,9 @@ void WebServerApp::handleReboot() {
 }
 
 void WebServerApp::handleFactoryReset() {
-  if (!checkAuth() || !checkSameOrigin()) {
-    sendMessage(403, false, "Niet toegestaan");
+  if (!checkAuth()) return;
+  if (!checkSameOrigin()) {
+    sendMessage(403, false, "Origin niet toegestaan");
     return;
   }
   std::string err;
@@ -316,8 +326,9 @@ void WebServerApp::handleOtaCheck() {
 }
 
 void WebServerApp::handleOtaInstall() {
-  if (!checkAuth() || !checkSameOrigin()) {
-    sendMessage(403, false, "Niet toegestaan");
+  if (!checkAuth()) return;
+  if (!checkSameOrigin()) {
+    sendMessage(403, false, "Origin niet toegestaan");
     return;
   }
   if (!hal::supportsOta()) {
@@ -355,31 +366,41 @@ void WebServerApp::handleOtaInstall() {
 }
 
 void WebServerApp::handleOtaUploadChunk() {
-  if (!checkAuth() || !checkSameOrigin()) {
-    otaError_ = "Niet toegestaan";
-    return;
-  }
-  if (!hal::supportsOta()) {
-    otaError_ = "OTA is niet beschikbaar op 1 MB flash; update via USB";
-    return;
-  }
   HTTPUpload& upload = server_.upload();
 
   if (upload.status == UPLOAD_FILE_START) {
     otaOk_ = false;
+    otaStarted_ = false;
     otaError_.clear();
+    // Never send a 401 response inside the chunk callback; record error for handleOtaUploadResult().
+    if (!isAuthenticatedSilent()) {
+      otaError_ = "Niet geautoriseerd";
+      return;
+    }
+    if (!checkSameOrigin()) {
+      otaError_ = "Origin niet toegestaan";
+      return;
+    }
+    if (!hal::supportsOta()) {
+      otaError_ = "OTA is niet beschikbaar op 1 MB flash; update via USB";
+      return;
+    }
     diag_.add(LogLevel::Info, std::string("OTA upload gestart: ") + upload.filename.c_str());
 #if defined(OTN_TARGET_ESP8266)
     uint32_t maxSketchSpace = (ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000;
     if (!Update.begin(maxSketchSpace, U_FLASH)) {
       otaError_ = Update.getErrorString().c_str();
+    } else {
+      otaStarted_ = true;
     }
 #else
     if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
       otaError_ = Update.errorString();
+    } else {
+      otaStarted_ = true;
     }
 #endif
-  } else if (upload.status == UPLOAD_FILE_WRITE && otaError_.empty()) {
+  } else if (upload.status == UPLOAD_FILE_WRITE && otaStarted_ && otaError_.empty()) {
     hal::feedWatchdog();
     if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
 #if defined(OTN_TARGET_ESP8266)
@@ -388,11 +409,13 @@ void WebServerApp::handleOtaUploadChunk() {
       otaError_ = Update.errorString();
 #endif
     }
-  } else if (upload.status == UPLOAD_FILE_END && otaError_.empty()) {
+  } else if (upload.status == UPLOAD_FILE_END && otaStarted_ && otaError_.empty()) {
     if (Update.end(true)) {
       otaOk_ = true;
+      otaStarted_ = false;
       diag_.add(LogLevel::Info, "OTA upload voltooid; herstart volgt");
     } else {
+      otaStarted_ = false;
 #if defined(OTN_TARGET_ESP8266)
       otaError_ = Update.getErrorString().c_str();
 #else
@@ -400,11 +423,14 @@ void WebServerApp::handleOtaUploadChunk() {
 #endif
     }
   } else if (upload.status == UPLOAD_FILE_ABORTED) {
+    if (otaStarted_) {
 #if defined(OTN_TARGET_ESP8266)
-    Update.end(false);
+      Update.end(false);
 #else
-    Update.abort();
+      Update.abort();
 #endif
+      otaStarted_ = false;
+    }
     otaError_ = "OTA upload afgebroken";
   }
 }
