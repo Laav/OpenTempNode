@@ -92,7 +92,7 @@ Log in met gebruikersnaam **`admin`** en het wachtwoord dat je in stap 3 hebt ge
 | Situatie | Oplossing |
 | :--- | :--- |
 | Edge ziet geen USB-poort | Gebruik een echte datakabel en installeer eventueel de CH340/CP2102-driver. |
-| Windows + NodeMCU v3 (CH340): *“Failed to open serial port”* / *“A device attached to the system is not functioning”* | De nieuwste CH340-driver (`3.8`/`3.9`) botst soms met oudere bordjes. Verwijder die driver eerst en installeer versie `3.5.2019.1` via [deze externe GitHub-mirror](https://github.com/githubtx/CH341SER-3.5.2019.1) *(niet door ons gehost; controleer de digitale handtekening van `wch.cn`)*, en herstart de pc. |
+| Windows + NodeMCU v3 (CH340): *“Failed to open serial port”* / *“A device attached to the system is not functioning”* | De nieuwste CH340-driver (`3.8`/`3.9`) botst soms met oudere bordjes. Verwijder die driver eerst en installeer versie `3.5.2019.1`: [direct downloaden (`CH341SER.zip`)](https://raw.githubusercontent.com/githubtx/CH341SER-3.5.2019.1/main/CH341SER.zip) ([bron op GitHub](https://github.com/githubtx/CH341SER-3.5.2019.1)). *Niet door ons gehost; controleer de digitale handtekening van `wch.cn`.* Herstart daarna de pc. |
 | **Toon WiFi-wachtwoord** krijgt geen antwoord | Haal de kabel kort los en steek hem opnieuw in, sluit andere programma's en probeer bij een ESP32-S3 ook de andere USB-poort. |
 | Beheerwachtwoord vergeten | Sluit de sensor via USB aan, open de flasherpagina en installeer opnieuw met **Erase device** aangevinkt. |
 | Geen temperatuur (`Sensor niet gevonden`) | Controleer de bedrading via het tabblad **Hulp**. |
