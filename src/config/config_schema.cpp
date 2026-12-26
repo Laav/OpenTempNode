@@ -269,10 +269,23 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
     return false;
   }
 
-  if (doc["wifi_ssid"].is<const char*>()) cfg.wifiSsid = doc["wifi_ssid"].as<const char*>();
+  const std::string prevWifiSsid = cfg.wifiSsid;
+  bool ssidChanged = false;
+  if (doc["wifi_ssid"].is<const char*>()) {
+    cfg.wifiSsid = doc["wifi_ssid"].as<const char*>();
+    ssidChanged = (cfg.wifiSsid != prevWifiSsid);
+  }
+  bool newWifiPwdProvided = false;
   if (doc["wifi_password"].is<const char*>()) {
     const std::string val = doc["wifi_password"].as<const char*>();
-    if (!preserveExistingSecrets || !val.empty()) cfg.wifiPassword = val;
+    if (!preserveExistingSecrets || !val.empty()) {
+      cfg.wifiPassword = val;
+      newWifiPwdProvided = !val.empty();
+    }
+  }
+  // Clear old WiFi password when switching SSID without entering a new password (supports open networks).
+  if (ssidChanged && !newWifiPwdProvided) {
+    cfg.wifiPassword.clear();
   }
   if (doc["clear_wifi_password"].is<bool>() && doc["clear_wifi_password"].as<bool>()) {
     cfg.wifiPassword.clear();

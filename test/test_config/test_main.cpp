@@ -125,6 +125,29 @@ void test_gpio_pin_whitelists_and_sda_scl() {
   TEST_ASSERT_EQUAL_UINT8(defaults::kDefaultSclPin, cfg.i2cSclPin);
 }
 
+void test_wifi_ssid_change_and_clear_password_buttons() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "12345678");
+  cfg.wifiSsid = "HomeWiFi";
+  cfg.wifiPassword = "secret-password";
+  cfg.adminPassword = "admin-password";
+
+  std::string err;
+  // Keeping same SSID with empty password preserves old password.
+  TEST_ASSERT_TRUE(deserializeConfigJson(R"({"wifi_ssid":"HomeWiFi","wifi_password":""})", cfg, true, err));
+  TEST_ASSERT_EQUAL_STRING("secret-password", cfg.wifiPassword.c_str());
+
+  // Changing SSID without a new password clears the old password (open WiFi / new network).
+  TEST_ASSERT_TRUE(deserializeConfigJson(R"({"wifi_ssid":"OpenCafe","wifi_password":""})", cfg, true, err));
+  TEST_ASSERT_EQUAL_STRING("", cfg.wifiPassword.c_str());
+
+  // Re-set password, then explicitly clear via clear_wifi_password and clear_admin_password.
+  cfg.wifiPassword = "temp-password";
+  TEST_ASSERT_TRUE(deserializeConfigJson(R"({"clear_wifi_password":true,"clear_admin_password":true})", cfg, true, err));
+  TEST_ASSERT_EQUAL_STRING("", cfg.wifiPassword.c_str());
+  TEST_ASSERT_EQUAL_STRING("", cfg.adminPassword.c_str());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_secrets_are_masked_when_include_secrets_false);
@@ -134,5 +157,6 @@ int main() {
   RUN_TEST(test_sensor_type_validation);
   RUN_TEST(test_ota_check_days_range_and_defaults);
   RUN_TEST(test_gpio_pin_whitelists_and_sda_scl);
+  RUN_TEST(test_wifi_ssid_change_and_clear_password_buttons);
   return UNITY_END();
 }

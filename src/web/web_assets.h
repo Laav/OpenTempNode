@@ -107,6 +107,7 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
       <input id="wifi_password" type="password" maxlength="64" placeholder="Leeg laten om huidige te behouden">
       <div class="hint" id="wifiPwdHint"></div>
       <button class="btn" onclick="saveCfg({wifi_ssid:val('wifi_ssid'),wifi_password:val('wifi_password')})">WiFi opslaan</button>
+      <button class="btn bad" onclick="if(confirm('WiFi-wachtwoord wissen (bijv. voor een open netwerk)?'))saveCfg({clear_wifi_password:true})">WiFi-wachtwoord wissen</button>
     </div>
   </section>
 
@@ -237,6 +238,7 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
       </div>
       <div class="hint" id="admHint"></div>
       <button class="btn" onclick="saveCfg({admin_user:val('admin_user'),admin_password:val('admin_password')})">Beveiliging opslaan</button>
+      <button class="btn bad" onclick="if(confirm('Admin-wachtwoord wissen?'))saveCfg({clear_admin_password:true})">Admin-wachtwoord wissen</button>
     </div>
     <div class="card">
       <h3>Apparaatbeheer</h3>
