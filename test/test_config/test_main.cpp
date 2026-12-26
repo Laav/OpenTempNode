@@ -91,23 +91,26 @@ void test_ota_check_days_range_and_defaults() {
 }
 
 void test_gpio_pin_whitelists_and_sda_scl() {
-  // ESP8266: reject flash (6-11), UART (1,3), GPIO16; allow D7 (13), D2 (4), D1 (5)
-  TEST_ASSERT_TRUE(isValidGpioPin(13, PinProfile::Esp8266));
-  TEST_ASSERT_TRUE(isValidGpioPin(4, PinProfile::Esp8266));
-  TEST_ASSERT_FALSE(isValidGpioPin(6, PinProfile::Esp8266));
-  TEST_ASSERT_FALSE(isValidGpioPin(11, PinProfile::Esp8266));
-  TEST_ASSERT_FALSE(isValidGpioPin(1, PinProfile::Esp8266));
-  TEST_ASSERT_FALSE(isValidGpioPin(16, PinProfile::Esp8266));
+  // ESP8266: reject flash (6-11), UART (1,3); GPIO16 allowed for 1-Wire/DHT but NOT I2C
+  TEST_ASSERT_TRUE(isValidGpioPin(13, PinProfile::Esp8266, false));
+  TEST_ASSERT_TRUE(isValidGpioPin(4, PinProfile::Esp8266, true));
+  TEST_ASSERT_FALSE(isValidGpioPin(6, PinProfile::Esp8266, false));
+  TEST_ASSERT_FALSE(isValidGpioPin(11, PinProfile::Esp8266, false));
+  TEST_ASSERT_FALSE(isValidGpioPin(1, PinProfile::Esp8266, false));
+  TEST_ASSERT_TRUE(isValidGpioPin(16, PinProfile::Esp8266, false));
+  TEST_ASSERT_FALSE(isValidGpioPin(16, PinProfile::Esp8266, true));
 
-  // ESP32: reject flash (6-11) and input-only (34-39)
-  TEST_ASSERT_TRUE(isValidGpioPin(32, PinProfile::Esp32));
-  TEST_ASSERT_FALSE(isValidGpioPin(7, PinProfile::Esp32));
-  TEST_ASSERT_FALSE(isValidGpioPin(34, PinProfile::Esp32));
+  // ESP32: reject flash (6-11) and input-only (34-39); GPIO2 allowed for 1-Wire/DHT but NOT I2C
+  TEST_ASSERT_TRUE(isValidGpioPin(32, PinProfile::Esp32, false));
+  TEST_ASSERT_TRUE(isValidGpioPin(2, PinProfile::Esp32, false));
+  TEST_ASSERT_FALSE(isValidGpioPin(2, PinProfile::Esp32, true));
+  TEST_ASSERT_FALSE(isValidGpioPin(7, PinProfile::Esp32, false));
+  TEST_ASSERT_FALSE(isValidGpioPin(34, PinProfile::Esp32, false));
 
   // ESP32-S3: reject native USB (19, 20) and PSRAM/flash (26-37)
-  TEST_ASSERT_TRUE(isValidGpioPin(4, PinProfile::Esp32S3));
-  TEST_ASSERT_FALSE(isValidGpioPin(19, PinProfile::Esp32S3));
-  TEST_ASSERT_FALSE(isValidGpioPin(33, PinProfile::Esp32S3));
+  TEST_ASSERT_TRUE(isValidGpioPin(4, PinProfile::Esp32S3, false));
+  TEST_ASSERT_FALSE(isValidGpioPin(19, PinProfile::Esp32S3, false));
+  TEST_ASSERT_FALSE(isValidGpioPin(33, PinProfile::Esp32S3, false));
 
   // Reject flash pin and SDA == SCL via JSON update; sanitize falls back safely
   DeviceConfig cfg;
@@ -174,6 +177,55 @@ void test_hmac_secret_and_auth_mode() {
   TEST_ASSERT_EQUAL_STRING("", cfg.hmacSecret.c_str());
 }
 
+void test_legacy_config_load_preserves_settings_and_fixes_bad_pin() {
+  // Simulates upgrading an OTN-1.1.5 flash config containing an invalid GPIO pin (e.g. 7).
+  const char* legacyJson = R"({
+    "schema_version": 1,
+    "device_name": "Veld Sensor 1",
+    "device_id": "87654321",
+    "sensor_type": "ds18b20",
+    "onewire_pin": 7,
+    "i2c_sda_pin": 4,
+    "i2c_scl_pin": 4,
+    "wifi_ssid": "ThuisNetwerk",
+    "wifi_password": "wifi-secret-value",
+    "api_enabled": true,
+    "api_https": true,
+    "api_host": "sensor.domein.nl",
+    "api_path": "/api/ingest.php",
+    "api_port": 443,
+    "api_key": "api-secret-value",
+    "interval_sec": 900,
+    "timeout_sec": 15,
+    "ota_check_days": 0
+  })";
+
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "11111111");
+  std::string err;
+  std::string warn;
+
+  // Strict mode (Web UI) MUST reject the invalid pin.
+  TEST_ASSERT_FALSE(deserializeConfigJson(legacyJson, cfg, false, err, true, &warn));
+
+  // Non-strict mode (flash load) MUST preserve WiFi/API/device_id and only sanitize bad fields.
+  initDefaultConfig(cfg, "11111111");
+  err.clear();
+  warn.clear();
+  TEST_ASSERT_TRUE(deserializeConfigJson(legacyJson, cfg, false, err, false, &warn));
+  TEST_ASSERT_FALSE(warn.empty());
+  TEST_ASSERT_EQUAL_STRING("87654321", cfg.deviceId.c_str());
+  TEST_ASSERT_EQUAL_STRING("ThuisNetwerk", cfg.wifiSsid.c_str());
+  TEST_ASSERT_EQUAL_STRING("wifi-secret-value", cfg.wifiPassword.c_str());
+  TEST_ASSERT_EQUAL_STRING("sensor.domein.nl", cfg.apiHost.c_str());
+  TEST_ASSERT_EQUAL_STRING("api-secret-value", cfg.apiKey.c_str());
+  TEST_ASSERT_TRUE(cfg.apiEnabled);
+  TEST_ASSERT_EQUAL_UINT8(defaults::kDefaultOneWirePin, cfg.oneWirePin);
+  TEST_ASSERT_EQUAL_UINT8(defaults::kDefaultSdaPin, cfg.i2cSdaPin);
+  TEST_ASSERT_EQUAL_UINT8(defaults::kDefaultSclPin, cfg.i2cSclPin);
+  TEST_ASSERT_EQUAL_UINT8(defaults::kMinOtaCheckDays, cfg.otaCheckDays);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_secrets_are_masked_when_include_secrets_false);
@@ -185,5 +237,6 @@ int main() {
   RUN_TEST(test_gpio_pin_whitelists_and_sda_scl);
   RUN_TEST(test_wifi_ssid_change_and_clear_password_buttons);
   RUN_TEST(test_hmac_secret_and_auth_mode);
+  RUN_TEST(test_legacy_config_load_preserves_settings_and_fixes_bad_pin);
   return UNITY_END();
 }

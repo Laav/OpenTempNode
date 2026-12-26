@@ -59,8 +59,11 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
 
 // Parse JSON from flash or web UI update.
 // When preserveExistingSecrets is true, empty secret fields keep the existing value.
+// When strictValidation is false (loading from flash), invalid pins/ranges are corrected
+// via sanitizeConfig() instead of rejecting the entire configuration (prevents wipe on upgrade).
 bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
-                           bool preserveExistingSecrets, std::string& outError);
+                           bool preserveExistingSecrets, std::string& outError,
+                           bool strictValidation = true, std::string* outWarning = nullptr);
 
 enum class PinProfile : uint8_t {
   Esp8266 = 0,
@@ -69,7 +72,7 @@ enum class PinProfile : uint8_t {
 };
 
 PinProfile currentPinProfile();
-bool isValidGpioPin(uint8_t pin, PinProfile profile = currentPinProfile());
+bool isValidGpioPin(uint8_t pin, PinProfile profile = currentPinProfile(), bool forI2c = false);
 
 // Helper: validates hostname or IPv4 string (no scheme/path/whitespace).
 bool isValidHost(const std::string& host);

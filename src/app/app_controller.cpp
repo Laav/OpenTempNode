@@ -26,6 +26,8 @@ void AppController::begin() {
   const std::string chipId = hal::getChipIdString();
   if (!configStore_.begin(chipId)) {
     diag_.add(LogLevel::Error, "LittleFS mount mislukt; standaardinstellingen actief");
+  } else if (!configStore_.lastLoadWarning().empty()) {
+    diag_.add(LogLevel::Warn, "Config gecorrigeerd bij laden: " + configStore_.lastLoadWarning());
   }
 
   diag_.add(LogLevel::Info, std::string("Start ") + kFirmwareVersion + " (" +

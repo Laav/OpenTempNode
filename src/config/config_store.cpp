@@ -8,6 +8,7 @@ namespace otn {
 bool ConfigStore::begin(const std::string& chipId) {
   initDefaultConfig(cfg_, chipId);
   loadedFromFlash_ = false;
+  lastLoadWarning_.clear();
 
   if (!hal::storageBegin()) {
     return false;
@@ -15,16 +16,22 @@ bool ConfigStore::begin(const std::string& chipId) {
 
   std::string raw;
   std::string err;
+  std::string warn;
+  // Use strictValidation = false when loading from flash so legacy configs with deprecated pins
+  // keep WiFi/API/device_id intact and only sanitize the invalid field with a warning.
   if (hal::storageReadFile(defaults::kConfigFilePath, raw) &&
-      deserializeConfigJson(raw, cfg_, false, err)) {
+      deserializeConfigJson(raw, cfg_, false, err, false, &warn)) {
     loadedFromFlash_ = true;
+    lastLoadWarning_ = warn;
     return true;
   }
 
   // Try backup file if main config is corrupt/missing.
+  warn.clear();
   if (hal::storageReadFile(defaults::kConfigBackupPath, raw) &&
-      deserializeConfigJson(raw, cfg_, false, err)) {
+      deserializeConfigJson(raw, cfg_, false, err, false, &warn)) {
     loadedFromFlash_ = true;
+    lastLoadWarning_ = warn;
     save(err);  // Restore main file
     return true;
   }

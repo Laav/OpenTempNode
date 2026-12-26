@@ -65,14 +65,18 @@ PinProfile currentPinProfile() {
 #endif
 }
 
-bool isValidGpioPin(uint8_t pin, PinProfile profile) {
+bool isValidGpioPin(uint8_t pin, PinProfile profile, bool forI2c) {
   switch (profile) {
     case PinProfile::Esp8266:
-      // Reject SPI flash (6-11), UART0 TX/RX (1, 3), and GPIO16 (no open-drain/I2C).
+      // Reject SPI flash (6-11) and UART0 TX/RX (1, 3).
+      // GPIO16 (D0) works for 1-Wire/DHT22 bit-banging, but is excluded for I2C (no open-drain).
+      if (pin == 16) return !forI2c;
       return pin == 0 || pin == 2 || pin == 4 || pin == 5 ||
              pin == 12 || pin == 13 || pin == 14 || pin == 15;
     case PinProfile::Esp32:
       // Reject SPI flash (6-11), UART0 (1, 3), and input-only GPIOs (34-39).
+      // GPIO2 is commonly used for 1-Wire/DHT22 (avoid for I2C due to strapping/onboard LED).
+      if (pin == 2) return !forI2c;
       return pin == 4 || pin == 5 || (pin >= 12 && pin <= 19) ||
              pin == 21 || pin == 22 || pin == 23 ||
              pin == 25 || pin == 26 || pin == 27 ||
@@ -118,9 +122,9 @@ void sanitizeConfig(DeviceConfig& cfg) {
   } else if (cfg.otaCheckDays > defaults::kMaxOtaCheckDays) {
     cfg.otaCheckDays = defaults::kMaxOtaCheckDays;
   }
-  if (!isValidGpioPin(cfg.oneWirePin)) cfg.oneWirePin = defaults::kDefaultOneWirePin;
-  if (!isValidGpioPin(cfg.i2cSdaPin)) cfg.i2cSdaPin = defaults::kDefaultSdaPin;
-  if (!isValidGpioPin(cfg.i2cSclPin)) cfg.i2cSclPin = defaults::kDefaultSclPin;
+  if (!isValidGpioPin(cfg.oneWirePin, currentPinProfile(), false)) cfg.oneWirePin = defaults::kDefaultOneWirePin;
+  if (!isValidGpioPin(cfg.i2cSdaPin, currentPinProfile(), true)) cfg.i2cSdaPin = defaults::kDefaultSdaPin;
+  if (!isValidGpioPin(cfg.i2cSclPin, currentPinProfile(), true)) cfg.i2cSclPin = defaults::kDefaultSclPin;
   if (cfg.i2cSdaPin == cfg.i2cSclPin) {
     cfg.i2cSdaPin = defaults::kDefaultSdaPin;
     cfg.i2cSclPin = defaults::kDefaultSclPin;
@@ -221,7 +225,8 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
 }
 
 bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
-                           bool preserveExistingSecrets, std::string& outError) {
+                           bool preserveExistingSecrets, std::string& outError,
+                           bool strictValidation, std::string* outWarning) {
   JsonDocument doc;
   DeserializationError err = deserializeJson(doc, json);
   if (err) {
@@ -229,11 +234,21 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
     return false;
   }
 
+  auto appendWarn = [&](const char* msg) {
+    if (!outWarning) return;
+    if (!outWarning->empty()) *outWarning += "; ";
+    *outWarning += msg;
+  };
+
   if (doc["api_host"].is<const char*>()) {
     std::string candidateHost = trimCopy(doc["api_host"].as<const char*>());
     if (!candidateHost.empty() && !isValidHost(candidateHost)) {
-      outError = "Ongeldig serveradres (gebruik domeinnaam of IP zonder http://)";
-      return false;
+      if (strictValidation) {
+        outError = "Ongeldig serveradres (gebruik domeinnaam of IP zonder http://)";
+        return false;
+      }
+      appendWarn("ongeldig api_host gewist");
+      candidateHost.clear();
     }
     cfg.apiHost = candidateHost;
   }
@@ -241,8 +256,12 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if (doc["ota_manifest_url"].is<const char*>()) {
     std::string url = trimCopy(doc["ota_manifest_url"].as<const char*>());
     if (!url.empty() && url.rfind("https://", 0) != 0) {
-      outError = "OTA manifest URL moet beginnen met https://";
-      return false;
+      if (strictValidation) {
+        outError = "OTA manifest URL moet beginnen met https://";
+        return false;
+      }
+      appendWarn("ongeldige ota_manifest_url gewist");
+      url.clear();
     }
     cfg.otaManifestUrl = url;
   }
@@ -253,32 +272,52 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if (doc["sensor_type"].is<const char*>()) cfg.sensorType = doc["sensor_type"].as<const char*>();
   if (doc["onewire_pin"].is<int>()) {
     const int p = doc["onewire_pin"].as<int>();
-    if (p < 0 || p > 255 || !isValidGpioPin(static_cast<uint8_t>(p))) {
-      outError = "Ongeldige sensor GPIO-pin voor dit hardwaretype";
-      return false;
+    if (p < 0 || p > 255 || !isValidGpioPin(static_cast<uint8_t>(p), currentPinProfile(), false)) {
+      if (strictValidation) {
+        outError = "Ongeldige sensor GPIO-pin voor dit hardwaretype";
+        return false;
+      }
+      appendWarn("ongeldige onewire_pin teruggezet naar standaard");
+      cfg.oneWirePin = defaults::kDefaultOneWirePin;
+    } else {
+      cfg.oneWirePin = static_cast<uint8_t>(p);
     }
-    cfg.oneWirePin = static_cast<uint8_t>(p);
   }
   if (doc["i2c_sda_pin"].is<int>()) {
     const int p = doc["i2c_sda_pin"].as<int>();
-    if (p < 0 || p > 255 || !isValidGpioPin(static_cast<uint8_t>(p))) {
-      outError = "Ongeldige I2C SDA-pin voor dit hardwaretype";
-      return false;
+    if (p < 0 || p > 255 || !isValidGpioPin(static_cast<uint8_t>(p), currentPinProfile(), true)) {
+      if (strictValidation) {
+        outError = "Ongeldige I2C SDA-pin voor dit hardwaretype";
+        return false;
+      }
+      appendWarn("ongeldige i2c_sda_pin teruggezet naar standaard");
+      cfg.i2cSdaPin = defaults::kDefaultSdaPin;
+    } else {
+      cfg.i2cSdaPin = static_cast<uint8_t>(p);
     }
-    cfg.i2cSdaPin = static_cast<uint8_t>(p);
   }
   if (doc["i2c_scl_pin"].is<int>()) {
     const int p = doc["i2c_scl_pin"].as<int>();
-    if (p < 0 || p > 255 || !isValidGpioPin(static_cast<uint8_t>(p))) {
-      outError = "Ongeldige I2C SCL-pin voor dit hardwaretype";
-      return false;
+    if (p < 0 || p > 255 || !isValidGpioPin(static_cast<uint8_t>(p), currentPinProfile(), true)) {
+      if (strictValidation) {
+        outError = "Ongeldige I2C SCL-pin voor dit hardwaretype";
+        return false;
+      }
+      appendWarn("ongeldige i2c_scl_pin teruggezet naar standaard");
+      cfg.i2cSclPin = defaults::kDefaultSclPin;
+    } else {
+      cfg.i2cSclPin = static_cast<uint8_t>(p);
     }
-    cfg.i2cSclPin = static_cast<uint8_t>(p);
   }
   if ((doc["i2c_sda_pin"].is<int>() || doc["i2c_scl_pin"].is<int>()) &&
       cfg.i2cSdaPin == cfg.i2cSclPin) {
-    outError = "I2C SDA- en SCL-pin mogen niet gelijk zijn";
-    return false;
+    if (strictValidation) {
+      outError = "I2C SDA- en SCL-pin mogen niet gelijk zijn";
+      return false;
+    }
+    appendWarn("gelijke I2C SDA/SCL teruggezet naar standaard");
+    cfg.i2cSdaPin = defaults::kDefaultSdaPin;
+    cfg.i2cSclPin = defaults::kDefaultSclPin;
   }
 
   const std::string prevWifiSsid = cfg.wifiSsid;
@@ -340,10 +379,17 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
     const int d = doc["ota_check_days"].as<int>();
     if (d < static_cast<int>(defaults::kMinOtaCheckDays) ||
         d > static_cast<int>(defaults::kMaxOtaCheckDays)) {
-      outError = "Controle-interval moet tussen 1 en 93 dagen liggen";
-      return false;
+      if (strictValidation) {
+        outError = "Controle-interval moet tussen 1 en 93 dagen liggen";
+        return false;
+      }
+      appendWarn("ota_check_days begrensd op 1-93");
+      cfg.otaCheckDays = (d < static_cast<int>(defaults::kMinOtaCheckDays))
+                             ? defaults::kMinOtaCheckDays
+                             : defaults::kMaxOtaCheckDays;
+    } else {
+      cfg.otaCheckDays = static_cast<uint8_t>(d);
     }
-    cfg.otaCheckDays = static_cast<uint8_t>(d);
   }
   if (doc["ota_channel"].is<const char*>()) cfg.otaChannel = doc["ota_channel"].as<const char*>();
   if (doc["ota_report_header"].is<bool>()) cfg.otaReportHeader = doc["ota_report_header"].as<bool>();

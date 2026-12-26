@@ -15,10 +15,12 @@ class ConfigStore {
   DeviceConfig& mutableConfig() { return cfg_; }
   const DeviceConfig& config() const { return cfg_; }
   bool loadedFromFlash() const { return loadedFromFlash_; }
+  const std::string& lastLoadWarning() const { return lastLoadWarning_; }
 
  private:
   DeviceConfig cfg_;
   bool loadedFromFlash_ = false;
+  std::string lastLoadWarning_;
 };
 
 }  // namespace otn
