@@ -5,7 +5,6 @@ on:
     tags:
       - 'OTN-*'
       - 'v*'
-  workflow_dispatch:
 
 permissions:
   contents: write
@@ -21,6 +20,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate tag matches platformio.ini fw_version
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" != refs/tags/* ]]; then
+            echo "::error::Release workflow requires a git tag ref (got: ${GITHUB_REF})."
+            exit 1
+          fi
+          INI_VER=$(sed -nE 's/^fw_version[[:space:]]*=[[:space:]]*([^[:space:]]+).*$/\1/p' platformio.ini | head -n1)
+          if [[ -z "${INI_VER}" ]]; then
+            echo "::error::Could not read fw_version from platformio.ini."
+            exit 1
+          fi
+          if [[ "${GITHUB_REF_NAME}" != "${INI_VER}" ]]; then
+            echo "::error::Tag (${GITHUB_REF_NAME}) does not match platformio.ini fw_version (${INI_VER})."
+            exit 1
+          fi
+          echo "Verified tag == fw_version: ${INI_VER}"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -74,33 +90,57 @@ jobs:
 
           # Preserve the opposite channel from existing GitHub Pages deployment
           BASE_PAGES_URL="https://laav.github.io/OpenTempNode"
-          if [ "${CHANNEL}" = "stable" ]; then
-            cp flasher/index.html pages/index.html
-            cp dist/*.bin dist/manifest.json dist/SHA256SUMS.txt pages/
-            cp dist/opentempnode-esp8266-nodemcu.bin dist/opentempnode-esp8266-1m.bin \
-               dist/opentempnode-esp32dev.bin dist/opentempnode-esp32s3.bin pages/stable/
-            # Try to preserve existing beta manifest & binaries
-            if curl -fsSL "${BASE_PAGES_URL}/ota/beta.json" -o pages/ota/beta.json; then
-              for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp8266-1m.bin opentempnode-esp32dev.bin opentempnode-esp32s3.bin; do
-                curl -fsSL "${BASE_PAGES_URL}/beta/${b}" -o "pages/beta/${b}" || true
-              done
-            fi
-          else
-            # Keep existing stable root flasher + stable OTA channel intact
-            curl -fsSL "${BASE_PAGES_URL}/index.html" -o pages/index.html || cp flasher/index.html pages/index.html
-            curl -fsSL "${BASE_PAGES_URL}/manifest.json" -o pages/manifest.json || cp dist/manifest.json pages/manifest.json
-            curl -fsSL "${BASE_PAGES_URL}/ota/stable.json" -o pages/ota/stable.json || true
-            for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp8266-1m.bin opentempnode-esp32dev-merged.bin opentempnode-esp32s3-merged.bin; do
-              curl -fsSL "${BASE_PAGES_URL}/${b}" -o "pages/${b}" || true
-            done
-            for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp8266-1m.bin opentempnode-esp32dev.bin opentempnode-esp32s3.bin; do
-              curl -fsSL "${BASE_PAGES_URL}/stable/${b}" -o "pages/stable/${b}" || true
-            done
-            cp dist/opentempnode-esp8266-nodemcu.bin dist/opentempnode-esp8266-1m.bin \
-               dist/opentempnode-esp32dev.bin dist/opentempnode-esp32s3.bin pages/beta/
-          fi
 
-          # Generate compact OTA channel manifest with SHA-256 checksums for pull-OTA
+          # Returns 0 on HTTP 200, 1 on HTTP 404 (channel not published yet), exits non-zero on any other error.
+          fetch_if_exists() {
+            local url="$1"
+            local out="$2"
+            local code
+            code=$(curl -sSL -o "${out}" -w "%{http_code}" "${url}")
+            if [ "${code}" = "200" ]; then
+              return 0
+            elif [ "${code}" = "404" ]; then
+              rm -f "${out}"
+              return 1
+            else
+              echo "::error::Failed to fetch ${url} (HTTP ${code})"
+              rm -f "${out}"
+              exit 1
+            fi
+          }
+
+          # Helper to decide whether tag A is strictly newer than tag B (SemVer with prerelease).
+          is_newer_semver() {
+            python - "$1" "$2" <<'PYEOF'
+          import re, sys
+          def parse(v):
+              v = re.sub(r'^(OTN-|otn-|v|V)', '', v.strip())
+              v = v.split('+', 1)[0]
+              core, pre = (v.split('-', 1) + [''])[:2]
+              nums = [int(x) for x in core.split('.')]
+              while len(nums) < 3:
+                  nums.append(0)
+              return tuple(nums[:3]), pre
+          def pre_cmp(a, b):
+              if a == b: return 0
+              if not a: return 1
+              if not b: return -1
+              pa, pb = a.split('.'), b.split('.')
+              for xa, xb in zip(pa, pb):
+                  if xa == xb: continue
+                  da, db = xa.isdigit(), xb.isdigit()
+                  if da and db: return 1 if int(xa) > int(xb) else -1
+                  if da != db: return -1 if da else 1
+                  return 1 if xa > xb else -1
+              return 1 if len(pa) > len(pb) else -1
+          ca, pra = parse(sys.argv[1])
+          cb, prb = parse(sys.argv[2])
+          newer = (ca > cb) or (ca == cb and pre_cmp(pra, prb) > 0)
+          sys.exit(0 if newer else 1)
+          PYEOF
+          }
+
+          # Generate OTA channel manifest for the current release
           python - <<EOF
           import hashlib, json, os, pathlib
           channel = os.environ["CHANNEL"]
@@ -117,6 +157,69 @@ jobs:
           pathlib.Path(f"pages/ota/{channel}.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
           pathlib.Path(f"dist/ota-{channel}.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
           EOF
+
+          if [ "${CHANNEL}" = "stable" ]; then
+            cp flasher/index.html pages/index.html
+            cp dist/*.bin dist/manifest.json dist/SHA256SUMS.txt pages/
+            cp dist/opentempnode-esp8266-nodemcu.bin dist/opentempnode-esp32dev.bin \
+               dist/opentempnode-esp32s3.bin pages/stable/
+
+            PROMOTE_TO_BETA=false
+            if fetch_if_exists "${BASE_PAGES_URL}/ota/beta.json" pages/ota/beta.json; then
+              EXISTING_BETA_VER=$(python -c 'import json; print(json.load(open("pages/ota/beta.json"))["version"])')
+              if is_newer_semver "${GITHUB_REF_NAME}" "${EXISTING_BETA_VER}"; then
+                echo "New stable ${GITHUB_REF_NAME} is newer than beta ${EXISTING_BETA_VER}; updating beta channel."
+                PROMOTE_TO_BETA=true
+              else
+                echo "Preserving newer beta channel (${EXISTING_BETA_VER})."
+                for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp32dev.bin opentempnode-esp32s3.bin; do
+                  curl -fsSL "${BASE_PAGES_URL}/beta/${b}" -o "pages/beta/${b}"
+                done
+              fi
+            else
+              echo "No existing beta channel found; seeding beta.json with stable ${GITHUB_REF_NAME}."
+              PROMOTE_TO_BETA=true
+            fi
+
+            if [ "${PROMOTE_TO_BETA}" = "true" ]; then
+              cp dist/opentempnode-esp8266-nodemcu.bin dist/opentempnode-esp32dev.bin \
+                 dist/opentempnode-esp32s3.bin pages/beta/
+              python - <<EOF
+          import hashlib, json, os, pathlib
+          version = os.environ["GITHUB_REF_NAME"]
+          base = "${BASE_PAGES_URL}/beta"
+          def sha(p): return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+          manifest = {
+              "version": version,
+              "channel": "stable",
+              "esp8266-nodemcu": {"url": f"{base}/opentempnode-esp8266-nodemcu.bin", "sha256": sha("dist/opentempnode-esp8266-nodemcu.bin")},
+              "esp32": {"url": f"{base}/opentempnode-esp32dev.bin", "sha256": sha("dist/opentempnode-esp32dev.bin")},
+              "esp32-s3": {"url": f"{base}/opentempnode-esp32s3.bin", "sha256": sha("dist/opentempnode-esp32s3.bin")},
+          }
+          pathlib.Path("pages/ota/beta.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          EOF
+            fi
+          else
+            # Keep existing stable root flasher + stable OTA channel intact
+            if fetch_if_exists "${BASE_PAGES_URL}/index.html" pages/index.html; then
+              curl -fsSL "${BASE_PAGES_URL}/manifest.json" -o pages/manifest.json
+              for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp8266-1m.bin opentempnode-esp32dev-merged.bin opentempnode-esp32s3-merged.bin; do
+                curl -fsSL "${BASE_PAGES_URL}/${b}" -o "pages/${b}"
+              done
+            else
+              cp flasher/index.html pages/index.html
+              cp dist/manifest.json pages/manifest.json
+            fi
+
+            if fetch_if_exists "${BASE_PAGES_URL}/ota/stable.json" pages/ota/stable.json; then
+              for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp32dev.bin opentempnode-esp32s3.bin; do
+                curl -fsSL "${BASE_PAGES_URL}/stable/${b}" -o "pages/stable/${b}"
+              done
+            fi
+
+            cp dist/opentempnode-esp8266-nodemcu.bin dist/opentempnode-esp32dev.bin \
+               dist/opentempnode-esp32s3.bin pages/beta/
+          fi
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
