@@ -244,7 +244,7 @@ void WebServerApp::handleGetStatus() {
   doc["max_alloc"] = hal::getMaxAllocBlock();
   doc["heap_frag"] = hal::getHeapFragmentation();
   doc["reset_reason"] = hal::getResetReason();
-  const CrashBreadcrumb prevBc = hal::getPreviousCrashBreadcrumb();
+  const hal::CrashBreadcrumb prevBc = hal::getPreviousCrashBreadcrumb();
   if (prevBc.valid) {
     doc["prev_stop"] = "#" + std::to_string(prevBc.bootCount) + " " + prevBc.stage +
                        " (heap=" + std::to_string(prevBc.freeHeap) +

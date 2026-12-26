@@ -36,7 +36,7 @@ void AppController::begin() {
   }
 
   hal::setCrashBreadcrumb("BOOT");
-  const CrashBreadcrumb prevBc = hal::getPreviousCrashBreadcrumb();
+  const hal::CrashBreadcrumb prevBc = hal::getPreviousCrashBreadcrumb();
   if (prevBc.valid && std::string(prevBc.stage) != "REBOOT:CLEAN") {
     diag_.add(LogLevel::Warn,
               "Vorige stop: #" + std::to_string(prevBc.bootCount) + " bij " + prevBc.stage +
