@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <DHTesp.h>
 #include <cstdio>
+#include <cstring>
 #include <time.h>
 
 #include "OneWireNg_CurrentPlatform.h"
@@ -33,7 +34,6 @@ bool isSupportedDallasFamily(uint8_t family) {
 const char* owErrStr(OneWireNg::ErrorCode ec) {
   switch (ec) {
     case OneWireNg::EC_SUCCESS: return "OK";
-    case OneWireNg::EC_MORE: return "MORE";
     case OneWireNg::EC_NO_DEVS: return "NO_DEVS";
     case OneWireNg::EC_CRC_ERROR: return "CRC_ERR";
     case OneWireNg::EC_BUS_ERROR: return "BUS_ERR";
@@ -131,7 +131,7 @@ bool TempService::readDs18b20() {
       ++outDevCount;
       if (!outFoundDallas && isSupportedDallasFamily(id[0])) {
         outFoundDallas = true;
-        outTargetId = id;
+        std::memcpy(outTargetId, id, sizeof(OneWireNg::Id));
       }
     }
   };
@@ -158,7 +158,7 @@ bool TempService::readDs18b20() {
       resetEc = intResetEc;
       foundAny = intFoundAny;
       foundDallas = intFoundDallas;
-      targetId = intTargetId;
+      std::memcpy(targetId, intTargetId, sizeof(OneWireNg::Id));
       firstFam = intFirstFam;
       devCount = intDevCount;
     } else {
