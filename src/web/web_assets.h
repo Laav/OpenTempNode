@@ -235,6 +235,7 @@ td:first-child{color:var(--mut);width:45%}.hint{font-size:.8rem;color:var(--mut)
         <tr><td>Vrij geheugen (heap)</td><td id="yHeap">-</td></tr>
         <tr><td>Heap fragmentatie</td><td id="yFrag">-</td></tr>
         <tr><td>Reset-reden</td><td id="yReset">-</td></tr>
+        <tr><td>Reset-info (epc1)</td><td id="yResetInfo" style="word-break:break-all;font-family:monospace;font-size:.82rem">-</td></tr>
         <tr><td>Vorige stop (RTC)</td><td id="yPrevStop">-</td></tr>
         <tr><td>NTP gesynchroniseerd</td><td id="yNtp">-</td></tr>
       </table>
@@ -486,6 +487,7 @@ async function loadStatus(){
   $('yHeap').textContent=`${d.free_heap} B (max blok ${d.max_alloc} B)`;
   $('yFrag').textContent=d.heap_frag+'%';
   $('yReset').textContent=d.reset_reason;
+  $('yResetInfo').textContent=d.reset_info||'-';
   $('yPrevStop').textContent=d.prev_stop||'-';
   $('yNtp').textContent=d.ntp_synced?'Ja':'Nee (vereist voor HTTPS)';
   $('yDebugNote').classList.toggle('hide',!d.debug_mode);

@@ -12,6 +12,9 @@ struct HttpResponse {
   bool ok = false;           // true for 2xx responses
   bool tlsUsed = false;
   bool mflnNegotiated = false;
+  uint16_t rxBuf = 0;
+  uint32_t maxBlockBefore = 0;
+  uint32_t tlsStackMax = 0;
   std::string body;
   std::string error;
 };
@@ -48,6 +51,7 @@ uint32_t getFreeHeap();
 uint32_t getMaxAllocBlock();
 uint8_t getHeapFragmentation();  // 0 on targets without fragmentation metric
 std::string getResetReason();
+std::string getResetInfo();
 void restartDevice();
 // Ensures the WiFi/RF entropy source is active before sampling fillRandomBytes().
 void enableEntropySource();

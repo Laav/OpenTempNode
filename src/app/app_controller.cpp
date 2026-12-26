@@ -50,6 +50,16 @@ void AppController::begin() {
                                 hal::getHardwareType() + ", reset=" + hal::getResetReason() + ")");
 #if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
   diag_.add(LogLevel::Info, "BETA DEBUG actief: uitgebreide logging ingeschakeld");
+  {
+    const std::string rstInfo = hal::getResetInfo();
+    Serial.print("OTN:RESETINFO ");
+    Serial.println(rstInfo.c_str());
+    // Split long reset info so epc1/epc2/epc3/excvaddr/depc are never truncated in DiagLog.
+    for (size_t off = 0, part = 1; off < rstInfo.size() && part <= 3; off += 88, ++part) {
+      diag_.add(LogLevel::Info,
+                (part == 1 ? "Rst: " : "Rst2: ") + rstInfo.substr(off, 88));
+    }
+  }
 #endif
   if (otaPendingVerify_) {
     diag_.add(LogLevel::Warn, "OTA pending verify actief; wacht op health check");
@@ -300,6 +310,7 @@ SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) 
     snap += "-> TX " + std::string(cfg.apiUseHttps ? "HTTPS" : "HTTP") + " " + cfg.apiHost +
             ":" + std::to_string(cfg.apiPort) + " x-sensor=" + formatCompatSensorHeader(m.deviceId) +
             " heap=" + std::to_string(heapBefore) + " max=" + std::to_string(hal::getMaxAllocBlock()) + "\n";
+    snap += "rst=" + hal::getResetInfo() + "\n";
     hal::storageWriteFileAtomic(defaults::kPrevDiagLogPath, nullptr, snap);
   }
 #endif
@@ -308,12 +319,29 @@ SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) 
   hal::setCrashBreadcrumb("IDLE");
 #if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
   const uint32_t txDurMs = millis() - txStartMs;
-  diag_.add(res.ok ? LogLevel::Info : LogLevel::Warn,
-            "TX " + std::string(cfg.apiUseHttps ? "HTTPS" : "HTTP") + " " + cfg.apiHost +
-                ":" + std::to_string(cfg.apiPort) + " hdr=" + formatCompatSensorHeader(m.deviceId) +
-                " rc=" + std::to_string(res.statusCode) +
-                " " + std::to_string(txDurMs) + "ms mfln=" + (res.mflnNegotiated ? "1" : "0") +
-                " h=" + std::to_string(heapBefore) + "->" + std::to_string(hal::getFreeHeap()));
+  const std::string txLine =
+      "TX rc=" + std::to_string(res.statusCode) + " " + std::to_string(txDurMs) +
+      "ms mfln=" + (res.mflnNegotiated ? "1" : "0") +
+      " rx=" + std::to_string(res.rxBuf) +
+      " mb=" + std::to_string(res.maxBlockBefore) +
+      " stk=" + std::to_string(res.tlsStackMax) +
+      " h=" + std::to_string(heapBefore) + "->" + std::to_string(hal::getFreeHeap());
+  diag_.add(res.ok ? LogLevel::Info : LogLevel::Warn, txLine);
+  Serial.println(txLine.c_str());
+  if (!res.ok && !res.body.empty()) {
+    std::string clean;
+    clean.reserve(200);
+    for (char ch : res.body) {
+      if (clean.size() >= 200) break;
+      clean.push_back((ch == '\r' || ch == '\n' || ch == '\t') ? ' ' : ch);
+    }
+    Serial.print("OTN:TXBODY ");
+    Serial.println(clean.c_str());
+    for (size_t off = 0, part = 1; off < clean.size() && part <= 3; off += 86, ++part) {
+      const std::string pfx = (part == 1) ? "Body: " : ("Body" + std::to_string(part) + ": ");
+      diag_.add(LogLevel::Warn, pfx + clean.substr(off, 86));
+    }
+  }
 #endif
   out.ok = res.ok;
   out.httpStatus = res.statusCode;

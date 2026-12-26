@@ -77,6 +77,12 @@ jobs:
           cp .pio/build/esp32dev/firmware.bin dist/opentempnode-esp32dev.bin
           cp .pio/build/esp32s3/firmware.bin dist/opentempnode-esp32s3.bin
 
+          # ELF symbol files for crash-dump / epc1 addr2line decoding
+          cp .pio/build/esp8266_nodemcu/firmware.elf dist/opentempnode-esp8266-nodemcu.elf
+          cp .pio/build/esp8266_1m/firmware.elf dist/opentempnode-esp8266-1m.elf
+          cp .pio/build/esp32dev/firmware.elf dist/opentempnode-esp32dev.elf
+          cp .pio/build/esp32s3/firmware.elf dist/opentempnode-esp32s3.elf
+
           # Merged images (USB / ESP Web Tools first-time install)
           python -m esptool --chip esp32 merge-bin -o dist/opentempnode-esp32dev-merged.bin \
             0x1000 .pio/build/esp32dev/bootloader.bin \

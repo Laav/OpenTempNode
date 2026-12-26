@@ -7,6 +7,7 @@
 #include <ESP8266HTTPClient.h>
 #include <ESP8266WiFi.h>
 #include <LittleFS.h>
+#include <StackThunk.h>
 #include <WiFiClientSecureBearSSL.h>
 #include <algorithm>
 #include <cstring>
@@ -405,6 +406,10 @@ std::string getResetReason() {
   return std::string(ESP.getResetReason().c_str());
 }
 
+std::string getResetInfo() {
+  return std::string(ESP.getResetInfo().c_str());
+}
+
 extern "C" int os_get_random(unsigned char* buf, size_t len);
 
 void enableEntropySource() {
@@ -514,6 +519,7 @@ HttpResponse httpPost(const HttpRequest& req) {
     }
     client.setTimeout(timeoutMs);
     const uint16_t rxBuf = configureBearSslBuffers(client, req.host, req.port);
+    res.rxBuf = rxBuf;
     client.setSSLVersion(BR_TLS12, BR_TLS12);
 
     HTTPClient http;
@@ -528,6 +534,7 @@ HttpResponse httpPost(const HttpRequest& req) {
       return res;
     }
     applyCommonHeaders(http, req);
+    res.maxBlockBefore = ESP.getMaxFreeBlockSize();
     setCrashBreadcrumb(g_certStoreLoaded
                            ? (rxBuf >= 4096 ? "TX:POST-cs-4K" : "TX:POST-cs-2K")
                            : (rxBuf >= 4096 ? "TX:POST-ram-4K" : "TX:POST-ram-2K"));
@@ -537,6 +544,7 @@ HttpResponse httpPost(const HttpRequest& req) {
       res.statusCode = http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(req.payload.data())),
                                  req.payload.size());
     }
+    res.tlsStackMax = stack_thunk_get_max_usage();
     feedWatchdog();
     setCrashBreadcrumb("TX:BODY");
     res.mflnNegotiated = client.getMFLNStatus();

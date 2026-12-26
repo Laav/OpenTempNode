@@ -194,6 +194,10 @@ std::string getResetReason() {
   }
 }
 
+std::string getResetInfo() {
+  return getResetReason();
+}
+
 constexpr uint32_t kBreadcrumbMagic = 0x4F544E31UL;
 
 struct RtcBreadcrumbData {
