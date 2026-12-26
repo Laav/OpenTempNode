@@ -1,6 +1,6 @@
 # OpenTempNode
 
-**OpenTempNode** (huidige stabiele release: **`OTN-1.2.1`**) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**, **DHT22/AM2302** en **BMP280** sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
+**OpenTempNode** (huidige stabiele release: **`OTN-1.2.2`**) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**, **DHT22/AM2302** en **BMP280** sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
 
 ## Belangrijkste eigenschappen
 
@@ -11,7 +11,7 @@
   - `BMP280` via compacte zero-dependency I2C-driver (`X-PIN: 3`, auto-detect `0x76`/`0x77`, temperatuur + luchtdruk)
   - **GPIO-pin whitelist** per hardwaretype (blokkeert flash-/UART-/USB-/input-only pinnen en `SDA == SCL`)
 - **Configureerbare REST-API (HTTP & HTTPS):** géén hardcoded domeinnamen, serveradressen of API-sleutels
-- **Strikte TLS-validatie:** BearSSL (ESP8266, met MFLN-probe en 4096 B fallback) / mbedTLS (ESP32) met **7 ingebouwde Root CA's**: Let's Encrypt Generation X & Y (`ISRG Root X1`, `X2`, `YR`, `YE`), `DigiCert Global Root G2` en Sectigo `USERTrust RSA` + `R46` (met gepinde SHA-256 verificatie), zonder fallback naar `setInsecure()`. *Gebruikt jouw API een andere CA (bijv. Google Trust Services)? Voeg die dan toe via `certs/update_certs.py` of een LittleFS `CertStore` (`/certs.idx` + `/certs.ar`).*
+- **Strikte TLS-validatie:** BearSSL (ESP8266 op **160 MHz**, met LittleFS `CertStore` vanuit `PROGMEM`, MFLN-cache/probe, heap-besparende `cont`-stack architectuur en 4096 B fallback) / mbedTLS (ESP32) met **7 ingebouwde Root CA's**: Let's Encrypt Generation X & Y (`ISRG Root X1`, `X2`, `YR`, `YE`), `DigiCert Global Root G2` en Sectigo `USERTrust RSA` + `R46` (met gepinde SHA-256 verificatie), zonder fallback naar `setInsecure()`. *Gebruikt jouw API een andere CA (bijv. Google Trust Services)? Voeg die dan toe via `certs/update_certs.py` of een eigen LittleFS `CertStore` (`/certs.idx` + `/certs.ar`).*
 - **Authenticatie & beveiliging:**
   - **WPA2-beveiligd setup-AP** met willekeurig wachtwoord via hardware-RNG (alleen via USB uit te lezen; op ESP32-S3 via zowel native USB als UART)
   - **Verplicht beheerwachtwoord** via een eenvoudig startscherm bij eerste installatie (en eenmalig bij bestaande toestellen zonder wachtwoord); afgedwongen in de API zelf
@@ -23,7 +23,7 @@
   - Eén-klik **OK – installeer** direct in de web-GUI (HTTPS + SHA-256 verificatie vóór activering)
   - Optionele header `X-Update-Available` naar de eigen API (standaard **uit**)
   - Nieuwere stable releases worden automatisch ook op het beta-kanaal aangeboden
-- **Offline-first webinterface** met 6 tabbladen (inclusief **Hulp** met offline SVG-aansluitschema's voor DS18B20, DHT22 en BMP280, en **Over OpenTempNode**), optioneel admin-wachtwoord, secret-masking, wachtwoord-wisknoppen (open WiFi / admin), WiFi-scan, captive portal en handmatige `.bin` OTA-upload
+- **Offline-first webinterface** met 6 tabbladen (inclusief **Hulp** met offline SVG-aansluitschema's voor DS18B20, DHT22 en BMP280, en **Over OpenTempNode**), verplicht admin-wachtwoord, secret-masking, wachtwoord-wisknoppen (open WiFi / admin), asynchrone **Test API-verzending**, zwevende toast-meldingen na opslaan, WiFi-scan, captive portal en handmatige `.bin` OTA-upload (met exacte bestandsnaam en directe release-links)
 - **Online browser-flasher:** **[https://laav.github.io/OpenTempNode/](https://laav.github.io/OpenTempNode/)** (GitHub Pages + `esp-web-tools@10.5.2`, haalt na flashen automatisch het unieke WiFi-wachtwoord via USB op met losse knop **Toon WiFi-wachtwoord**, getest op Microsoft Edge)
 - **Automatische builds, releases & unit tests** via GitHub Actions (inclusief tag/versie-controle)
 
