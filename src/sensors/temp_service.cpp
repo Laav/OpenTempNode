@@ -83,6 +83,12 @@ void TempService::begin(SensorType type, uint8_t pin, uint8_t sdaPin, uint8_t sc
   initialized_ = true;
 }
 
+void TempService::setCalibration(float tempOffsetC, float humOffsetPct, float presOffsetHpa) {
+  tempOffsetC_ = tempOffsetC;
+  humOffsetPct_ = humOffsetPct;
+  presOffsetHpa_ = presOffsetHpa;
+}
+
 bool TempService::readNow() {
   if (!initialized_) return false;
   switch (type_) {
@@ -244,7 +250,7 @@ bool TempService::readDs18b20() {
   }
 
   const TempSensorStatus status = validateDs18b20MilliC(readingMilliC, stats_.hasValidReading);
-  recordTempResult(stats_, status, readingMilliC, uptimeSec, epochSec);
+  recordTempResult(stats_, status, readingMilliC, uptimeSec, epochSec, tempOffsetC_);
   return status == TempSensorStatus::Ok;
 }
 
@@ -284,7 +290,8 @@ bool TempService::readDht22() {
   }
 
   const TempSensorStatus status = validateDht22(data.temperature, data.humidity);
-  recordDht22Result(stats_, status, data.temperature, data.humidity, uptimeSec, epochSec);
+  recordDht22Result(stats_, status, data.temperature, data.humidity, uptimeSec, epochSec,
+                    tempOffsetC_, humOffsetPct_);
   return status == TempSensorStatus::Ok;
 }
 
@@ -320,7 +327,8 @@ bool TempService::readBmp280() {
   }
 
   const TempSensorStatus status = validateBmp280(r.temperatureC, r.pressurePa);
-  recordBmp280Result(stats_, status, r.temperatureC, r.pressurePa, uptimeSec, epochSec);
+  recordBmp280Result(stats_, status, r.temperatureC, r.pressurePa, uptimeSec, epochSec,
+                     tempOffsetC_, presOffsetHpa_);
   return status == TempSensorStatus::Ok;
 }
 

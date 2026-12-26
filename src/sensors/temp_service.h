@@ -11,6 +11,7 @@ namespace otn {
 class TempService {
  public:
   void begin(SensorType type, uint8_t pin, uint8_t sdaPin, uint8_t sclPin);
+  void setCalibration(float tempOffsetC, float humOffsetPct, float presOffsetHpa);
   bool readNow();
 
   const TempStats& stats() const { return stats_; }
@@ -21,6 +22,9 @@ class TempService {
   uint8_t pin() const { return pin_; }
   uint8_t sdaPin() const { return sdaPin_; }
   uint8_t sclPin() const { return sclPin_; }
+  float tempOffsetC() const { return tempOffsetC_; }
+  float humOffsetPct() const { return humOffsetPct_; }
+  float presOffsetHpa() const { return presOffsetHpa_; }
 
  private:
   bool readDs18b20();
@@ -32,6 +36,9 @@ class TempService {
   uint8_t pin_ = 0;
   uint8_t sdaPin_ = 0;
   uint8_t sclPin_ = 0;
+  float tempOffsetC_ = 0.0f;
+  float humOffsetPct_ = 0.0f;
+  float presOffsetHpa_ = 0.0f;
   bool initialized_ = false;
   bool usingInternalPullUp_ = false;
   TempStats stats_;

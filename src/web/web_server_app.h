@@ -79,6 +79,8 @@ class WebServerApp {
   void handleGetStatus();
   void handleGetConfig();
   void handlePostConfig();
+  void handleExportConfig();
+  void handleImportConfig();
   void handleWifiScan();
   void handleManualRead();
   void handleTestSend();

@@ -123,12 +123,18 @@ void NetworkManager::loop() {
     if (!wasConnected_) {
       wasConnected_ = true;
       staStarted_ = false;
+      connectedSinceMs_ = millis();
+      lastConnectUptimeSec_ = millis() / 1000UL;
+      const uint32_t nowEp = static_cast<uint32_t>(time(nullptr));
+      if (nowEp >= defaults::kMinValidEpoch) lastConnectEpoch_ = nowEp;
       currentRetryDelayMs_ = defaults::kWifiRetryBaseMs;
       syncNtp();
       // Close AP automatically once valid WiFi connection is established.
       if (apActive_ && !ssid_.empty()) {
         stopApPortal();
       }
+    } else if (lastConnectEpoch_ == 0 && isTimeSynced()) {
+      lastConnectEpoch_ = static_cast<uint32_t>(time(nullptr));
     }
     return;
   }
@@ -136,6 +142,10 @@ void NetworkManager::loop() {
   if (wasConnected_) {
     wasConnected_ = false;
     staStarted_ = false;
+    ++disconnectCount_;
+    lastDisconnectUptimeSec_ = millis() / 1000UL;
+    const uint32_t nowEp = static_cast<uint32_t>(time(nullptr));
+    if (nowEp >= defaults::kMinValidEpoch) lastDisconnectEpoch_ = nowEp;
     connectAttemptStartMs_ = millis();
     nextRetryMs_ = millis() + defaults::kWifiRetryBaseMs;
   }
@@ -164,8 +174,29 @@ bool NetworkManager::isConnected() const {
   return WiFi.status() == WL_CONNECTED;
 }
 
+bool NetworkManager::hasValidIp() const {
+  return isConnected() && (static_cast<uint32_t>(WiFi.localIP()) != 0UL);
+}
+
 bool NetworkManager::isTimeSynced() const {
   return static_cast<uint32_t>(time(nullptr)) >= defaults::kMinValidEpoch;
+}
+
+NtpStatus NetworkManager::ntpStatus() const {
+  if (isTimeSynced()) return NtpStatus::Synced;
+  if (isConnected() && connectedSinceMs_ > 0 &&
+      (millis() - connectedSinceMs_) >= 120000UL) {
+    return NtpStatus::Failed;
+  }
+  return NtpStatus::NotSynced;
+}
+
+const char* NetworkManager::ntpStatusString() const {
+  switch (ntpStatus()) {
+    case NtpStatus::Synced: return "synced";
+    case NtpStatus::Failed: return "failed";
+    default: return "not_synced";
+  }
 }
 
 std::string NetworkManager::localIp() const {

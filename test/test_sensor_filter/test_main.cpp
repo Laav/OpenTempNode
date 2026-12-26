@@ -84,6 +84,35 @@ void test_bmp280_validation_and_pressure_tracking() {
   TEST_ASSERT_FLOAT_WITHIN(1.0f, 101500.0f, s.pressureMaxPa);
 }
 
+void test_calibration_offsets_and_invalid_values_never_calibrated() {
+  TempStats s;
+  // Negative offset: 19.4 - 0.4 = 19.0
+  recordTempResult(s, TempSensorStatus::Ok, 19400, 10, 0, -0.4f);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 19.4f, s.rawCurrentC);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 19.0f, s.currentC);
+
+  // Invalid reading MUST NOT alter currentC or rawCurrentC
+  recordTempResult(s, TempSensorStatus::InvalidValue, -127000, 20, 0, 5.0f);
+  TEST_ASSERT_EQUAL_UINT32(1, s.validReadCount);
+  TEST_ASSERT_EQUAL_UINT32(1, s.errorCount);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 19.0f, s.currentC);
+
+  // Positive offset + humidity clamping on DHT22
+  TempStats d;
+  recordDht22Result(d, TempSensorStatus::Ok, 20.0f, 98.0f, 10, 0, 1.5f, 5.0f);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 20.0f, d.rawCurrentC);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 21.5f, d.currentC);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 98.0f, d.rawHumidityPct);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 100.0f, d.humidityPct);
+
+  // Pressure offset on BMP280 (in hPa -> Pa)
+  TempStats b;
+  recordBmp280Result(b, TempSensorStatus::Ok, 19.0f, 101300.0f, 10, 0, -0.5f, 2.0f);
+  TEST_ASSERT_FLOAT_WITHIN(1.0f, 101300.0f, b.rawPressurePa);
+  TEST_ASSERT_FLOAT_WITHIN(1.0f, 101500.0f, b.pressurePa);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 18.5f, b.currentC);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_valid_temperature);
@@ -92,5 +121,6 @@ int main() {
   RUN_TEST(test_stats_tracking_min_max_and_errors);
   RUN_TEST(test_dht22_validation_and_humidity_tracking);
   RUN_TEST(test_bmp280_validation_and_pressure_tracking);
+  RUN_TEST(test_calibration_offsets_and_invalid_values_never_calibrated);
   return UNITY_END();
 }

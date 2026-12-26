@@ -107,6 +107,8 @@ void WebServerApp::registerRoutes() {
   server_.on("/api/status", HTTP_GET, [this]() { handleGetStatus(); });
   server_.on("/api/config", HTTP_GET, [this]() { handleGetConfig(); });
   server_.on("/api/config", HTTP_POST, [this]() { handlePostConfig(); });
+  server_.on("/api/config/export", HTTP_GET, [this]() { handleExportConfig(); });
+  server_.on("/api/config/import", HTTP_POST, [this]() { handleImportConfig(); });
   server_.on("/api/wifi/scan", HTTP_GET, [this]() { handleWifiScan(); });
   server_.on("/api/sensor/read", HTTP_POST, [this]() { handleManualRead(); });
   server_.on("/api/test-send", HTTP_POST, [this]() { handleTestSend(); });
@@ -275,9 +277,16 @@ void WebServerApp::handleGetStatus() {
   doc["prev_log"] = prevLog;
 #endif
   doc["ntp_synced"] = network_.isTimeSynced();
+  doc["ntp_status"] = network_.ntpStatusString();
 
   doc["wifi_connected"] = network_.isConnected();
+  doc["ip_ok"] = network_.hasValidIp();
   doc["wifi_status"] = network_.statusText();
+  doc["wifi_disconnects"] = network_.disconnectCount();
+  doc["last_wifi_connect_epoch"] = network_.lastConnectEpoch();
+  doc["last_wifi_connect_uptime"] = network_.lastConnectUptimeSec();
+  doc["last_wifi_disconnect_epoch"] = network_.lastDisconnectEpoch();
+  doc["last_wifi_disconnect_uptime"] = network_.lastDisconnectUptimeSec();
   doc["ip"] = network_.localIp();
   doc["rssi"] = network_.rssi();
   doc["ap_active"] = network_.isApActive();
@@ -285,18 +294,24 @@ void WebServerApp::handleGetStatus() {
   doc["ap_ip"] = network_.apIp();
 
   doc["has_reading"] = ts.hasValidReading;
+  doc["raw_temp_c"] = ts.rawCurrentC;
   doc["temp_c"] = ts.currentC;
   doc["temp_min"] = ts.minC;
   doc["temp_max"] = ts.maxC;
+  doc["temp_offset_c"] = cfg.tempOffsetC;
   doc["sensor_type"] = sensorTypeToString(tempService_.sensorType());
   doc["has_humidity"] = ts.hasHumidity;
+  doc["raw_humidity_pct"] = ts.rawHumidityPct;
   doc["humidity_pct"] = ts.humidityPct;
   doc["humidity_min"] = ts.humidityMinPct;
   doc["humidity_max"] = ts.humidityMaxPct;
+  doc["hum_offset_pct"] = cfg.humOffsetPct;
   doc["has_pressure"] = ts.hasPressure;
+  doc["raw_pressure_hpa"] = ts.rawPressurePa / 100.0f;
   doc["pressure_hpa"] = ts.pressurePa / 100.0f;
   doc["pressure_min_hpa"] = ts.pressureMinPa / 100.0f;
   doc["pressure_max_hpa"] = ts.pressureMaxPa / 100.0f;
+  doc["pres_offset_hpa"] = cfg.presOffsetHpa;
   doc["valid_reads"] = ts.validReadCount;
   doc["temp_errors"] = ts.errorCount;
   doc["sensor_ok"] = (ts.status == TempSensorStatus::Ok);
@@ -310,9 +325,18 @@ void WebServerApp::handleGetStatus() {
 
   doc["last_send_epoch"] = tx.lastSuccessEpoch;
   doc["last_send_uptime"] = tx.lastSuccessUptimeSec;
+  doc["last_fail_epoch"] = tx.lastFailureEpoch;
+  doc["last_fail_uptime"] = tx.lastFailureUptimeSec;
   doc["last_http_status"] = tx.lastHttpStatus;
   doc["last_tls"] = tx.lastTlsUsed;
   doc["last_mfln"] = tx.lastMflnNegotiated;
+  doc["api_reachability"] = apiReachabilityToString(tx.apiReachability);
+  doc["last_error_kind"] = apiErrorKindToString(tx.lastErrorKind);
+  doc["last_error_permanent"] = tx.lastErrorPermanent;
+  doc["tls_status"] = !cfg.apiUseHttps ? "not_used"
+                      : (!tx.tlsEverChecked ? "unknown"
+                         : (tx.lastTlsOk ? "ok" : "error"));
+  doc["last_tls_error"] = tx.lastTlsError;
   doc["tx_ok"] = tx.successCount;
   doc["tx_fail"] = tx.failureCount;
   doc["last_tx_error"] = tx.lastError;
@@ -404,6 +428,59 @@ void WebServerApp::handlePostConfig() {
   diag_.add(LogLevel::Info, "Configuratie bijgewerkt en opgeslagen");
   sendMessage(200, true, "Configuratie opgeslagen");
   // Defer runtime/WiFi reconfiguration so the HTTP 200 response finishes flushing first.
+  pendingConfigApply_ = true;
+  applyConfigAtMs_ = millis() + 250;
+}
+
+void WebServerApp::handleExportConfig() {
+  if (!requireConfiguredAndAuth()) return;
+  std::string out;
+  if (!serializeConfigExportJson(configStore_.config(), out)) {
+    sendMessage(500, false, "Configuratie exporteren mislukt");
+    return;
+  }
+  server_.sendHeader("Cache-Control", "no-store");
+  server_.sendHeader("X-Content-Type-Options", "nosniff");
+  server_.sendHeader("Content-Disposition", "attachment; filename=\"opentempnode-config.json\"");
+  server_.send(200, "application/json; charset=utf-8", out.c_str());
+}
+
+void WebServerApp::handleImportConfig() {
+  if (!requireConfiguredAndAuth()) return;
+  if (!checkSameOrigin()) {
+    sendMessage(403, false, "Origin niet toegestaan");
+    return;
+  }
+  const std::string body = server_.arg("plain").c_str();
+  if (body.empty() || body.size() > 2048) {
+    sendMessage(400, false, "Ongeldige bestandsgrootte (max 2048 bytes)");
+    return;
+  }
+
+  std::unique_ptr<DeviceConfig> candPtr(new DeviceConfig(configStore_.config()));
+  DeviceConfig& candidate = *candPtr;
+  std::string err;
+  std::string warn;
+  if (!deserializeConfigImportJson(body, candidate, err, &warn)) {
+    diag_.add(LogLevel::Warn, std::string("Config import geweigerd: ") + err);
+    sendMessage(400, false, err);
+    return;
+  }
+
+  configStore_.mutableConfig() = candidate;
+  if (!configStore_.save(err)) {
+    diag_.add(LogLevel::Error, std::string("Config import opslaan mislukt: ") + err);
+    sendMessage(500, false, err);
+    return;
+  }
+
+  diag_.add(LogLevel::Info, warn.empty()
+                                ? "Configuratie geïmporteerd (geheimen behouden)"
+                                : ("Configuratie geïmporteerd: " + warn));
+  sendMessage(200, true,
+              warn.empty()
+                  ? "Configuratie geïmporteerd! Beveiligingsgegevens (wachtwoorden/sleutels) zijn behouden."
+                  : ("Configuratie geïmporteerd (" + warn + "). Beveiligingsgegevens zijn behouden."));
   pendingConfigApply_ = true;
   applyConfigAtMs_ = millis() + 250;
 }

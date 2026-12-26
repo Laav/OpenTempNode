@@ -88,17 +88,38 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
   }
 
   res = hal::httpPost(req);
+  const ApiClassification cls = classifyApiResponse(res.statusCode, res.tlsUsed, res.error);
+  res.ok = cls.ok;
   status_.lastHttpStatus = res.statusCode;
   status_.lastTlsUsed = res.tlsUsed;
   status_.lastMflnNegotiated = res.mflnNegotiated;
-  status_.lastAttemptOk = res.ok;
+  status_.lastAttemptOk = cls.ok;
+  status_.lastErrorKind = cls.kind;
+  status_.lastErrorPermanent = cls.permanent;
+  if (cls.reachability != ApiReachability::Unknown) {
+    status_.apiReachability = cls.reachability;
+  }
 
-  if (res.ok) {
+  if (res.tlsUsed && res.statusCode != -200 && res.statusCode != -201 &&
+      res.statusCode != -202 && res.statusCode != -203) {
+    status_.tlsEverChecked = true;
+    if (cls.kind == ApiErrorKind::Tls) {
+      status_.lastTlsOk = false;
+      status_.lastTlsError = res.error.empty() ? cls.message : res.error;
+    } else if (res.statusCode > 0) {
+      status_.lastTlsOk = true;
+      status_.lastTlsError.clear();
+    }
+  }
+
+  const uint32_t nowUptime = millis() / 1000UL;
+  const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
+
+  if (cls.ok) {
     ++status_.successCount;
     status_.consecutiveFailures = 0;
     status_.lastError.clear();
-    status_.lastSuccessUptimeSec = millis() / 1000UL;
-    const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
+    status_.lastSuccessUptimeSec = nowUptime;
     if (nowEpoch >= defaults::kMinValidEpoch) {
       status_.lastSuccessEpoch = nowEpoch;
     }
@@ -109,20 +130,23 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
         ++status_.consecutiveFailures;
       }
     }
+    status_.lastFailureUptimeSec = nowUptime;
+    if (nowEpoch >= defaults::kMinValidEpoch) {
+      status_.lastFailureEpoch = nowEpoch;
+    }
     status_.lastError = res.error.empty()
-                            ? ("HTTP fout " + std::to_string(res.statusCode))
-                            : res.error;
+                            ? std::string(cls.message)
+                            : (std::string(cls.message) + " (" + res.error + ")");
+    res.error = status_.lastError;
   }
 
   return res;
 }
 
-uint32_t TelemetryClient::nextRetryDelayMs() const {
+uint32_t TelemetryClient::nextRetryDelayMs(uint32_t intervalSec, uint32_t jitterSeed) const {
   if (status_.consecutiveFailures == 0) return 0;
-  // Exponential backoff: 15s, 30s, 60s, 120s, capped at 5 minutes.
-  const uint8_t shift = std::min<uint8_t>(status_.consecutiveFailures - 1, 5);
-  const uint32_t delayMs = 15000UL << shift;
-  return std::min<uint32_t>(delayMs, 300000UL);
+  return computeRetryDelayMs(status_.lastErrorKind, status_.consecutiveFailures,
+                             intervalSec, jitterSeed);
 }
 
 }  // namespace otn

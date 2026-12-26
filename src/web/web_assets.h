@@ -227,7 +227,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
 
   <section id="tab-status">
     <div class="grid kpi-gap">
-      <div class="kpi kpi-hero"><label>Actuele temperatuur</label><strong id="sTemp">-</strong></div>
+      <div class="kpi kpi-hero"><label>Actuele temperatuur</label><strong id="sTemp">-</strong><span id="sTempCal" class="hint hide" style="margin-top:4px;font-size:.73rem"></span></div>
       <div class="kpi"><label>Min / Max</label><strong id="sMinMax">-</strong></div>
       <div class="kpi"><label>Geldige metingen</label><strong id="sCount">0</strong></div>
       <div class="kpi"><label>WiFi signaal (RSSI)</label><strong id="sRssi">-</strong></div>
@@ -241,6 +241,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         <tr id="rowPres" class="hide"><td>Luchtdruk (BMP280)</td><td id="sPres">-</td></tr>
         <tr><td>Laatste geldige meting</td><td id="sLastRead">-</td></tr>
         <tr><td>Laatste succesvolle verzending</td><td id="sLastSend">-</td></tr>
+        <tr id="rowLastFail" class="hide"><td>Laatste mislukte verzending</td><td id="sLastFail">-</td></tr>
         <tr><td>Laatste API HTTP-code</td><td id="sHttp">-</td></tr>
         <tr><td>Verzonden / Mislukt</td><td id="sTxStats">-</td></tr>
         <tr id="rowFwUpd" class="no-bdr"><td>Firmware-update</td><td id="sOta">-</td></tr>
@@ -251,6 +252,16 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         <button class="btn ok" onclick="runTestSend()">Test API-verzending</button>
       </div>
     </div>
+    <div class="card">
+      <h3>Verbindingsbewaking</h3>
+      <table>
+        <tr><td>WiFi-verbinding</td><td id="cmWifi">-</td></tr>
+        <tr><td>IP-configuratie</td><td id="cmIp">-</td></tr>
+        <tr><td>NTP-tijdsynchronisatie</td><td id="cmNtp">-</td></tr>
+        <tr><td>API-server</td><td id="cmApi">-</td></tr>
+        <tr class="no-bdr"><td>TLS-communicatie</td><td id="cmTls">-</td></tr>
+      </table>
+    </div>
   </section>
 
   <section id="tab-wifi" class="hide">
@@ -260,6 +271,10 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         <tr><td>Status</td><td id="wStatus">-</td></tr>
         <tr><td>IP-adres</td><td id="wIp">-</td></tr>
         <tr><td>RSSI</td><td id="wRssi">-</td></tr>
+        <tr><td>Verbindingsverlies (aantal)</td><td id="wDisc">0</td></tr>
+        <tr><td>Laatste verbinding</td><td id="wLastConn">-</td></tr>
+        <tr><td>Laatste verbindingsverlies</td><td id="wLastDisc">-</td></tr>
+        <tr><td>NTP-tijd</td><td id="wNtp">-</td></tr>
         <tr class="no-bdr"><td>Noodnetwerk (hotspot)</td><td id="wAp">-</td></tr>
       </table>
       <div class="btn-bar">
@@ -320,6 +335,22 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         <div><label class="f" for="i2c_sda_pin">I2C SDA-pin (BMP280)</label><input id="i2c_sda_pin" type="number" min="0" max="48"></div>
         <div><label class="f" for="i2c_scl_pin">I2C SCL-pin (BMP280)</label><input id="i2c_scl_pin" type="number" min="0" max="48"></div>
       </div>
+      <div class="sub-h">Sensorcalibratie (optioneel)</div>
+      <div class="row">
+        <div>
+          <label class="f" for="temp_offset_c">Temperatuurcorrectie (&deg;C, -10..+10)</label>
+          <input id="temp_offset_c" type="number" step="0.1" min="-10" max="10" value="0">
+        </div>
+        <div id="calHumWrap" class="hide">
+          <label class="f" for="hum_offset_pct">Luchtvochtigheidscorrectie (%, -20..+20)</label>
+          <input id="hum_offset_pct" type="number" step="0.1" min="-20" max="20" value="0">
+        </div>
+        <div id="calPresWrap" class="hide">
+          <label class="f" for="pres_offset_hpa">Luchtdrukcorrectie (hPa, -50..+50)</label>
+          <input id="pres_offset_hpa" type="number" step="0.1" min="-50" max="50" value="0">
+        </div>
+      </div>
+      <div id="calPreview" class="hint" style="margin-top:6px">Wordt alleen toegepast op geldige metingen vóór API-verzending.</div>
       <div class="api-box">
         <h4>Dataverzending naar server</h4>
         <label class="chk"><input type="checkbox" id="api_enabled"> API-verzending inschakelen</label>
@@ -473,6 +504,24 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         <button class="btn" onclick="saveCfg({admin_user:val('admin_user'),admin_password:val('admin_password')})">Beveiliging opslaan</button>
       </div>
       <div class="hint" style="margin-top:8px">Een beheerwachtwoord is verplicht. Wachtwoord vergeten? Sluit het bordje aan via USB en kies op de flasherpagina <em>Erase device</em>.</div>
+    </div>
+    <div class="card">
+      <h3>Configuratie back-up (export &amp; import)</h3>
+      <p class="hint" style="margin:0 0 10px">
+        Exporteert veilige gebruikersinstellingen als JSON (versie <code>config_version: 1</code>).
+        Wachtwoorden, API-keys en HMAC-secrets worden <strong>nooit</strong> geëxporteerd en blijven bij import behouden.
+      </p>
+      <div class="btn-bar" style="border-top:0;padding-top:0;margin-top:0">
+        <button class="btn sec" type="button" onclick="exportConfig()">Configuratie downloaden</button>
+      </div>
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--bdr-s)">
+        <label class="f" for="cfgFile" style="margin-top:0">Configuratie importeren (.json)</label>
+        <div class="upload-row">
+          <input type="file" id="cfgFile" accept=".json,application/json">
+          <button class="btn" type="button" onclick="importConfig()">Importeren</button>
+        </div>
+        <div id="cfgImpOut" class="hint" style="margin-top:6px"></div>
+      </div>
     </div>
     <div class="card danger-card">
       <h3>Apparaatbeheer</h3>
@@ -677,9 +726,12 @@ function updateOtaAdminUi(){
 }
 function toggleAuthMode(){$('hmacChkRow').classList.toggle('hide',val('auth_mode')==='hmac_only');}
 function toggleSensorPins(){
-  const isI2c=val('sensor_type')==='bmp280';
+  const st=val('sensor_type');
+  const isI2c=st==='bmp280';
   $('pinRowOw').classList.toggle('hide',isI2c);
   $('pinRowI2c').classList.toggle('hide',!isI2c);
+  if($('calHumWrap'))$('calHumWrap').classList.toggle('hide',st!=='dht22');
+  if($('calPresWrap'))$('calPresWrap').classList.toggle('hide',st!=='bmp280');
 }
 async function loadStatus(){
   const r=await fetch('/api/status');if(!r.ok)return;const d=await r.json();
@@ -689,6 +741,14 @@ async function loadStatus(){
   b.textContent=d.sensor_ok?(d.wifi_connected?'OK':'Geen WiFi'):'Sensorfout';
   b.className='badge '+(d.sensor_ok&&d.wifi_connected?'b-ok':(d.sensor_ok?'b-warn':'b-bad'));
   $('sTemp').textContent=d.has_reading?d.temp_c.toFixed(2)+' °C':'-';
+  const tOff=Number(d.temp_offset_c||0);
+  if(d.has_reading&&Math.abs(tOff)>=0.05){
+    $('sTempCal').textContent=`Gemeten ${Number(d.raw_temp_c??d.temp_c).toFixed(2)} °C (corr. ${tOff>0?'+':''}${tOff.toFixed(1)} °C)`;
+    $('sTempCal').classList.remove('hide');
+  }else{$('sTempCal').classList.add('hide');}
+  if(d.has_reading&&$('calPreview')){
+    $('calPreview').textContent=`Gemeten: ${Number(d.raw_temp_c??d.temp_c).toFixed(2)} °C • Correctie: ${tOff>0?'+':''}${tOff.toFixed(1)} °C • Gecorrigeerd: ${d.temp_c.toFixed(2)} °C`;
+  }
   $('sMinMax').textContent=d.has_reading?`${d.temp_min.toFixed(1)} / ${d.temp_max.toFixed(1)} °C`:'-';
   $('sCount').textContent=`${d.valid_reads} (${d.temp_errors} fouten)`;
   $('sRssi').textContent=d.wifi_connected?d.rssi+' dBm':'-';
@@ -703,6 +763,20 @@ async function loadStatus(){
   $('sPres').textContent=d.has_pressure?`${d.pressure_hpa.toFixed(1)} hPa (min ${d.pressure_min_hpa.toFixed(1)} / max ${d.pressure_max_hpa.toFixed(1)})`:'-';
   $('sLastRead').textContent=fmtTime(d.last_read_epoch,d.last_read_uptime);
   $('sLastSend').textContent=fmtTime(d.last_send_epoch,d.last_send_uptime);
+  const hasFail=(d.last_fail_epoch>0||d.last_fail_uptime>0);
+  $('rowLastFail').classList.toggle('hide',!hasFail);
+  if(hasFail)$('sLastFail').textContent=fmtTime(d.last_fail_epoch,d.last_fail_uptime);
+  const nMap={synced:['Gesynchroniseerd','pill-ok'],failed:['Synchronisatie mislukt','pill-bad'],not_synced:['Nog niet gesynchroniseerd','pill-warn']};
+  const nInfo=nMap[d.ntp_status]||(d.ntp_synced?nMap.synced:nMap.not_synced);
+  setPill($('cmWifi'),d.wifi_connected?'Verbonden':(d.ap_active?'Verbinden...':'Niet verbonden'),d.wifi_connected?'pill-ok':'pill-warn');
+  setPill($('cmIp'),d.ip_ok?d.ip:'Niet beschikbaar',d.ip_ok?'pill-ok':'pill-mut');
+  setPill($('cmNtp'),nInfo[0],nInfo[1]);
+  const aMap={reachable:['Bereikbaar','pill-ok'],auth_error:['Authenticatiefout','pill-bad'],endpoint_error:['Endpointfout','pill-bad'],unreachable:['Niet bereikbaar','pill-bad'],unknown:['Nog niet gecontroleerd','pill-mut']};
+  const aInfo=aMap[d.api_reachability]||aMap.unknown;
+  setPill($('cmApi'),aInfo[0],aInfo[1]);
+  const tMap={ok:['OK (geverifieerd)','pill-ok'],error:['Fout','pill-bad'],not_used:['Niet van toepassing (HTTP)','pill-mut'],unknown:['Nog niet gecontroleerd','pill-mut']};
+  const tInfo=tMap[d.tls_status]||tMap.unknown;
+  setPill($('cmTls'),tInfo[0],tInfo[1]);
   if(d.last_http_status){
     const hc=d.last_http_status;
     setPill($('sHttp'),hc+(d.last_tls?' (TLS'+(d.last_mfln?'+MFLN':'')+')':''),(hc>=200&&hc<300)?'pill-ok':'pill-bad');
@@ -731,6 +805,10 @@ async function loadStatus(){
   updateOtaAdminUi();
   setPill($('wStatus'),d.wifi_status||'-',d.wifi_connected?'pill-ok':(d.ap_active?'pill-warn':'pill-mut'));
   $('wIp').textContent=d.ip;$('wRssi').textContent=d.wifi_connected?fmtRssi(d.rssi):'-';
+  $('wDisc').textContent=d.wifi_disconnects??0;
+  $('wLastConn').textContent=fmtTime(d.last_wifi_connect_epoch||0,d.last_wifi_connect_uptime||0);
+  $('wLastDisc').textContent=fmtTime(d.last_wifi_disconnect_epoch||0,d.last_wifi_disconnect_uptime||0);
+  setPill($('wNtp'),nInfo[0],nInfo[1]);
   $('wAp').textContent=d.ap_active?`${d.ap_ssid} (${d.ap_ip})`:'Uit';
   $('yFw').textContent=d.firmware_version;$('yHw').textContent=d.hardware_type;
   $('yId').textContent=`${d.chip_id} / ${d.mac}`;
@@ -764,7 +842,7 @@ async function loadStatus(){
 }
 async function loadCfg(){
   const r=await fetch('/api/config');if(!r.ok)return;const c=await r.json();
-  ['device_name','device_id','sensor_type','onewire_pin','i2c_sda_pin','i2c_scl_pin','interval_sec','api_host','api_path','api_port','timeout_sec','auth_mode','wifi_ssid','admin_user','ota_manifest_url','ota_check_days','ota_channel'].forEach(k=>{if($(k))$(k).value=c[k]??'';});
+  ['device_name','device_id','sensor_type','onewire_pin','i2c_sda_pin','i2c_scl_pin','temp_offset_c','hum_offset_pct','pres_offset_hpa','interval_sec','api_host','api_path','api_port','timeout_sec','auth_mode','wifi_ssid','admin_user','ota_manifest_url','ota_check_days','ota_channel'].forEach(k=>{if($(k))$(k).value=c[k]??'';});
   $('api_enabled').checked=!!c.api_enabled;$('api_hmac').checked=!!c.api_hmac;
   $('api_https').value=c.api_https?'true':'false';
   $('ota_check_enabled').checked=!!c.ota_check_enabled;
@@ -791,11 +869,47 @@ async function saveCfg(obj){
 function saveApi(){saveCfg({
   device_name:val('device_name'),device_id:val('device_id'),sensor_type:val('sensor_type'),
   onewire_pin:Number(val('onewire_pin')),i2c_sda_pin:Number(val('i2c_sda_pin')),i2c_scl_pin:Number(val('i2c_scl_pin')),
+  temp_offset_c:Number(val('temp_offset_c')||0),hum_offset_pct:Number(val('hum_offset_pct')||0),pres_offset_hpa:Number(val('pres_offset_hpa')||0),
   interval_sec:Number(val('interval_sec')),api_enabled:$('api_enabled').checked,
   api_https:$('api_https').value==='true',api_port:Number(val('api_port')),
   api_host:val('api_host'),api_path:val('api_path'),timeout_sec:Number(val('timeout_sec')),
   api_key:val('api_key'),hmac_secret:val('hmac_secret'),auth_mode:val('auth_mode'),api_hmac:$('api_hmac').checked
 });}
+async function exportConfig(){
+  try{
+    const r=await fetch('/api/config/export');
+    if(!r.ok){showToast('Exporteren mislukt','bad',5000);return;}
+    const blob=await r.blob();
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download='opentempnode-config.json';
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    showToast('Configuratie gedownload (zonder wachtwoorden/sleutels)','ok',4500);
+  }catch{showToast('Exporteren mislukt','bad',5000);}
+}
+async function importConfig(){
+  const inp=$('cfgFile');
+  const out=$('cfgImpOut');
+  if(!inp||!inp.files||!inp.files[0]){showToast('Kies eerst een .json-bestand','bad',4500);return;}
+  if(!confirm('Huidige instellingen overschrijven met dit bestand? Wachtwoorden, API-keys en HMAC-secrets blijven behouden.'))return;
+  try{
+    const txt=await inp.files[0].text();
+    const r=await fetch('/api/config/import',{method:'POST',headers:{'Content-Type':'application/json'},body:txt});
+    const d=await r.json().catch(()=>({}));
+    if(r.ok){
+      const m=d.message||'Configuratie geïmporteerd';
+      if(out)out.textContent=m;
+      showToast(m,'ok',5000);
+      try{sessionStorage.setItem('otn_toast',JSON.stringify({t:m,cls:'ok'}));sessionStorage.setItem('otn_tab','maint');}catch{}
+      setTimeout(()=>location.reload(),1400);
+    }else{
+      const e=d.error||'Import mislukt';
+      if(out)out.textContent=e;
+      showToast(e,'bad',6000);
+    }
+  }catch{showToast('Importbestand kon niet worden gelezen','bad',5000);}
+}
 function saveOta(){saveCfg({
   ota_check_enabled:$('ota_check_enabled').checked,
   ota_check_days:Number(val('ota_check_days')),
