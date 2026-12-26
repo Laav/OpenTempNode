@@ -102,6 +102,23 @@ code{background:var(--card2);border:1px solid var(--bdr-s);padding:1px 5px;borde
 a{color:var(--pri);text-decoration:none}a:hover{text-decoration:underline}
 .btn-wrap-plain .btn{margin:0}
 .kpi-gap{margin-bottom:14px}
+.tbl-card .btn-bar{margin-top:6px;padding-top:12px;border-top:0}
+.no-bdr td{border-bottom:0!important}
+.fw-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;padding:11px 13px;background:var(--card2);border:1px solid var(--bdr-s);border-radius:8px;margin-bottom:12px}
+.fw-sum div label{display:block;font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin-bottom:2px}
+.fw-sum div strong{font-size:.9rem;font-variant-numeric:tabular-nums}
+details.adv{margin-top:10px;border:1px solid var(--bdr-s);border-radius:8px;background:var(--card2);padding:8px 12px}
+details.adv summary{cursor:pointer;font-size:.82rem;font-weight:600;color:var(--mut);user-select:none}
+details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
+.upload-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.upload-row input[type=file]{flex:1 1 240px}
+.upload-row .btn{margin:0;flex-shrink:0}
+.help-pins{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px}
+.help-pin{padding:8px 10px;border:1px solid var(--bdr-s);border-radius:7px;background:var(--card2)}
+.help-pin label{display:block;font-size:.7rem;font-weight:700;text-transform:uppercase;color:var(--mut);margin-bottom:2px}
+.help-pin strong{font-size:.86rem;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.faq-list{margin:0;padding-left:18px;font-size:.86rem;line-height:1.6}
+.faq-list li{margin-bottom:5px}
 @media(max-width:780px){.grid{grid-template-columns:1fr 1fr}.kpi-hero strong{font-size:1.75rem}}
 @media(max-width:600px){
   .hdr-in{padding:12px 14px}
@@ -215,7 +232,7 @@ a{color:var(--pri);text-decoration:none}a:hover{text-decoration:underline}
       <div class="kpi"><label>Geldige metingen</label><strong id="sCount">0</strong></div>
       <div class="kpi"><label>WiFi signaal (RSSI)</label><strong id="sRssi">-</strong></div>
     </div>
-    <div class="card">
+    <div class="card tbl-card">
       <h3>Sensor &amp; Verzendstatus</h3>
       <table>
         <tr><td>Sensorstatus</td><td id="sSensor">-</td></tr>
@@ -226,7 +243,7 @@ a{color:var(--pri);text-decoration:none}a:hover{text-decoration:underline}
         <tr><td>Laatste succesvolle verzending</td><td id="sLastSend">-</td></tr>
         <tr><td>Laatste API HTTP-code</td><td id="sHttp">-</td></tr>
         <tr><td>Verzonden / Mislukt</td><td id="sTxStats">-</td></tr>
-        <tr><td>Firmware-update</td><td id="sOta">-</td></tr>
+        <tr id="rowFwUpd" class="no-bdr"><td>Firmware-update</td><td id="sOta">-</td></tr>
         <tr id="rowErr" class="hide"><td>Laatste foutmelding</td><td id="sErr">-</td></tr>
       </table>
       <div class="btn-bar">
@@ -237,13 +254,13 @@ a{color:var(--pri);text-decoration:none}a:hover{text-decoration:underline}
   </section>
 
   <section id="tab-wifi" class="hide">
-    <div class="card">
+    <div class="card tbl-card">
       <h3>Huidige verbinding</h3>
       <table>
         <tr><td>Status</td><td id="wStatus">-</td></tr>
         <tr><td>IP-adres</td><td id="wIp">-</td></tr>
         <tr><td>RSSI</td><td id="wRssi">-</td></tr>
-        <tr><td>AP fallback</td><td id="wAp">-</td></tr>
+        <tr class="no-bdr"><td>Noodnetwerk (hotspot)</td><td id="wAp">-</td></tr>
       </table>
       <div class="btn-bar">
         <button class="btn sec" onclick="scanWifi()">Netwerken scannen</button>
@@ -397,8 +414,13 @@ a{color:var(--pri);text-decoration:none}a:hover{text-decoration:underline}
 
   <section id="tab-maint" class="hide">
     <div class="card">
-      <h3>Updatecontrole (nooit automatisch installeren)</h3>
-      <label class="chk"><input type="checkbox" id="ota_check_enabled" onchange="toggleOtaDays()"> Automatisch zoeken naar nieuwe firmware (alleen melden)</label>
+      <h3>Firmware-update</h3>
+      <div class="fw-sum">
+        <div><label>Geïnstalleerde versie</label><strong id="mCurFw">-</strong></div>
+        <div><label>Status</label><strong id="mOtaStat">-</strong></div>
+        <div><label>Kanaal</label><strong id="mOtaChan">-</strong></div>
+      </div>
+      <label class="chk"><input type="checkbox" id="ota_check_enabled" onchange="toggleOtaDays()"> Automatisch zoeken naar updates (alleen melden, nooit automatisch installeren)</label>
       <div class="row">
         <div><label class="f" for="ota_check_days">Controle-interval (1&ndash;93 dagen)</label><input id="ota_check_days" type="number" min="1" max="93"></div>
         <div><label class="f" for="ota_channel">Updatekanaal</label>
@@ -408,29 +430,32 @@ a{color:var(--pri);text-decoration:none}a:hover{text-decoration:underline}
           </select>
         </div>
       </div>
-      <label class="f" for="ota_manifest_url">OTA manifest basis-URL (https://...)</label>
-      <input id="ota_manifest_url" maxlength="192" placeholder="bijv. https://domein.nl/ota">
-      <div class="hint">Bij een basis-URL wordt automatisch <code>/stable.json</code> of <code>/beta.json</code> gebruikt.</div>
-      <label class="chk"><input type="checkbox" id="ota_report_header"> <span>Stuur header <code>X-Update-Available</code> mee naar API (standaard uit)</span></label>
+      <details class="adv">
+        <summary>Geavanceerde update-instellingen</summary>
+        <label class="f" for="ota_manifest_url">OTA manifest basis-URL (https://...)</label>
+        <input id="ota_manifest_url" maxlength="192" placeholder="bijv. https://domein.nl/ota">
+        <div class="hint">Bij een basis-URL wordt automatisch <code>/stable.json</code> of <code>/beta.json</code> gebruikt.</div>
+        <label class="chk"><input type="checkbox" id="ota_report_header"> <span>Stuur header <code>X-Update-Available</code> mee naar API (standaard uit)</span></label>
+      </details>
       <div class="btn-bar">
-        <button class="btn" onclick="saveOta()">Update-instellingen opslaan</button>
+        <button class="btn" onclick="saveOta()">Instellingen opslaan</button>
         <button class="btn sec" onclick="checkUpdate()">Nu controleren</button>
         <button class="btn ok hide" id="btnInstallOta" onclick="installOta()">Installeer update</button>
       </div>
       <div id="updOut" class="hint upd-out"></div>
     </div>
     <div id="otaUploadCard" class="card">
-      <h3>Handmatige firmware-upload (.bin)</h3>
+      <h3>Handmatig bijwerken (.bin)</h3>
       <div id="otaBinInfo" class="bin-box">
         Benodigd bestand voor dit bordje: <strong id="otaBinName">-</strong><br>
-        <a href="https://github.com/Laav/OpenTempNode/releases" target="_blank" rel="noopener">Alle releases bekijken op GitHub</a>
+        <a href="https://github.com/Laav/OpenTempNode/releases" target="_blank" rel="noopener">Alle releases op GitHub</a>
         <span id="otaDirectLinks"></span>
       </div>
       <form id="otaForm" onsubmit="return uploadOta(event)">
-        <label class="f" for="otaFile">Upload firmwarebestand (.bin)</label>
-        <input type="file" id="otaFile" accept=".bin" required>
-        <div class="btn-bar">
-          <button class="btn" id="btnUploadOta" type="submit">Firmware uploaden &amp; bijwerken</button>
+        <label class="f" for="otaFile">Kies firmwarebestand (.bin)</label>
+        <div class="upload-row">
+          <input type="file" id="otaFile" accept=".bin" required>
+          <button class="btn" id="btnUploadOta" type="submit">Uploaden &amp; bijwerken</button>
         </div>
       </form>
       <div id="otaNoSupport" class="note-box hide">Dit bordje ondersteunt geen zelfstandige firmware-update (OTA). Controleren op nieuwe versies blijft beschikbaar; updaten gaat via USB.</div>
@@ -461,34 +486,53 @@ a{color:var(--pri);text-decoration:none}a:hover{text-decoration:underline}
   <section id="tab-help" class="hide">
     <div class="card">
       <h3>Sensoren herkennen &amp; aansluiten</h3>
-      <p class="hint" style="font-size:.87rem;margin:0">Standaardpinnen voor ESP8266 (NodeMCU / D1 mini). Gebruik je een andere pin? Pas die dan aan onder <strong>API &amp; Auth</strong>.</p>
+      <div class="row" style="align-items:end">
+        <div>
+          <label class="f" for="helpBoard" style="margin-top:0">Kies jouw bordje (automatisch geselecteerd)</label>
+          <select id="helpBoard" onchange="window._helpUserPicked=true;updateHelpBoard()">
+            <option value="esp8266-nodemcu">ESP8266 (NodeMCU / D1 mini)</option>
+            <option value="esp32">ESP32 (WROOM-32 / DevKit)</option>
+            <option value="esp32-s3">ESP32-S3 (DevKitC-1 / S3 Mini)</option>
+          </select>
+        </div>
+        <div class="hint" id="helpBoardNote" style="margin-bottom:8px"></div>
+      </div>
+      <div class="help-pins">
+        <div class="help-pin"><label>Voeding / Massa</label><strong>3V3 &bull; GND</strong></div>
+        <div class="help-pin"><label>DS18B20 / DHT22</label><strong id="hpOw">D7 (GPIO13)</strong></div>
+        <div class="help-pin"><label>BMP280 SDA</label><strong id="hpSda">D2 (GPIO4)</strong></div>
+        <div class="help-pin"><label>BMP280 SCL</label><strong id="hpScl">D1 (GPIO5)</strong></div>
+        <div class="help-pin"><label>Firmware (.bin)</label><strong id="hpBin">esp8266-nodemcu</strong></div>
+      </div>
+      <div class="note-box" id="helpAvoid" style="margin-top:10px"></div>
     </div>
 
     <div class="card">
       <h3>1. DS18B20 (temperatuur, 1-Wire)</h3>
       <div class="row" style="align-items:center">
         <div class="svg-wrap">
-          <svg viewBox="0 0 260 110" width="100%" style="max-width:260px" aria-label="DS18B20 aansluitschema">
-            <rect x="12" y="18" width="76" height="58" rx="6" fill="#2b3440"/>
-            <text x="50" y="45" fill="#fff" font-size="11" text-anchor="middle" font-family="sans-serif">DS18B20</text>
-            <text x="50" y="60" fill="#9fb0c3" font-size="9" text-anchor="middle" font-family="sans-serif">TO-92 / kabel</text>
-            <line x1="88" y1="28" x2="185" y2="28" stroke="#dc3545" stroke-width="2.5"/>
-            <line x1="88" y1="47" x2="185" y2="47" stroke="#d97706" stroke-width="2.5"/>
-            <line x1="88" y1="66" x2="185" y2="66" stroke="#475569" stroke-width="2.5"/>
-            <line x1="138" y1="28" x2="138" y2="33" stroke="#0f62fe" stroke-width="2"/>
-            <rect x="131" y="33" width="14" height="9" rx="2" fill="#e2e8f0" stroke="#0f62fe" stroke-width="1.5"/>
-            <line x1="138" y1="42" x2="138" y2="47" stroke="#0f62fe" stroke-width="2"/>
-            <text x="150" y="40" fill="#0f62fe" font-size="8.5" font-family="sans-serif">4.7k&Omega;</text>
-            <rect x="185" y="16" width="65" height="62" rx="6" fill="#eef2f6" stroke="#94a3b8"/>
-            <text x="192" y="32" fill="#dc3545" font-size="10" font-weight="bold" font-family="sans-serif">3V3</text>
-            <text x="192" y="51" fill="#b45309" font-size="10" font-weight="bold" font-family="sans-serif">D7 (G13)</text>
-            <text x="192" y="70" fill="#334155" font-size="10" font-weight="bold" font-family="sans-serif">GND</text>
-            <text x="130" y="98" fill="#5f6b7a" font-size="9" text-anchor="middle" font-family="sans-serif">Rood = 3V3 &bull; Geel/Wit = Data &bull; Zwart = GND</text>
+          <svg viewBox="0 0 268 112" width="100%" style="max-width:268px" aria-label="DS18B20 aansluitschema">
+            <rect x="10" y="18" width="76" height="58" rx="6" fill="#2b3440"/>
+            <text x="48" y="45" fill="#fff" font-size="11" text-anchor="middle" font-family="sans-serif">DS18B20</text>
+            <text x="48" y="60" fill="#9fb0c3" font-size="9" text-anchor="middle" font-family="sans-serif">TO-92 / kabel</text>
+            <line x1="86" y1="28" x2="180" y2="28" stroke="#dc3545" stroke-width="2.5"/>
+            <line x1="86" y1="47" x2="180" y2="47" stroke="#d97706" stroke-width="2.5"/>
+            <line x1="86" y1="66" x2="180" y2="66" stroke="#475569" stroke-width="2.5"/>
+            <line x1="133" y1="28" x2="133" y2="33" stroke="#0f62fe" stroke-width="2"/>
+            <rect x="126" y="33" width="14" height="9" rx="2" fill="#e2e8f0" stroke="#0f62fe" stroke-width="1.5"/>
+            <line x1="133" y1="42" x2="133" y2="47" stroke="#0f62fe" stroke-width="2"/>
+            <text x="144" y="40" fill="#0f62fe" font-size="8.5" font-family="sans-serif">4.7k&Omega;</text>
+            <rect x="180" y="16" width="78" height="62" rx="6" fill="#eef2f6" stroke="#94a3b8"/>
+            <text x="187" y="32" fill="#dc3545" font-size="10" font-weight="bold" font-family="sans-serif">3V3</text>
+            <text id="svgDsData" x="187" y="51" fill="#b45309" font-size="10" font-weight="bold" font-family="sans-serif">D7 (G13)</text>
+            <text x="187" y="70" fill="#334155" font-size="10" font-weight="bold" font-family="sans-serif">GND</text>
+            <text x="134" y="99" fill="#5f6b7a" font-size="9" text-anchor="middle" font-family="sans-serif">Rood = 3V3 &bull; Geel/Wit = Data &bull; Zwart = GND</text>
           </svg>
         </div>
         <div>
           <p style="margin:0 0 6px;font-size:.91rem"><strong>Herkenning:</strong> kleine zwarte halfronde transistor (3 pootjes) óf waterdichte stalen probe aan een 3-aderige kabel.</p>
-          <p class="hint" style="font-size:.85rem">Meestal aangesloten op <strong><code>D7</code> (<code>GPIO13</code>)</strong>. Plaats een 4,7 k&Omega; weerstand tussen <code>3V3</code> en <code>DATA</code> als die nog niet op het bordje zit.</p>
+          <p class="hint" style="font-size:.85rem">Standaardpin: <strong id="txtDsPin">D7 (GPIO13)</strong>. Plaats een 4,7 k&Omega; weerstand tussen <code>3V3</code> en <code>DATA</code> (gebruik altijd <strong>3V3</strong>, nooit 5V).</p>
+          <p class="hint" style="font-size:.82rem">Krijg je <code>-127 °C</code> of <code>Sensor niet gevonden</code>? Controleer voeding, massa en de 4,7 k&Omega; pull-up.</p>
         </div>
       </div>
     </div>
@@ -497,25 +541,25 @@ a{color:var(--pri);text-decoration:none}a:hover{text-decoration:underline}
       <h3>2. DHT22 / AM2302 (temperatuur + luchtvochtigheid)</h3>
       <div class="row" style="align-items:center">
         <div class="svg-wrap">
-          <svg viewBox="0 0 260 110" width="100%" style="max-width:260px" aria-label="DHT22 aansluitschema">
-            <rect x="12" y="14" width="76" height="66" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
-            <line x1="24" y1="26" x2="76" y2="26" stroke="#cbd5e1" stroke-width="3"/>
-            <line x1="24" y1="35" x2="76" y2="35" stroke="#cbd5e1" stroke-width="3"/>
-            <line x1="24" y1="44" x2="76" y2="44" stroke="#cbd5e1" stroke-width="3"/>
-            <text x="50" y="65" fill="#334155" font-size="11" font-weight="bold" text-anchor="middle" font-family="sans-serif">DHT22</text>
-            <line x1="88" y1="28" x2="185" y2="28" stroke="#dc3545" stroke-width="2.5"/>
-            <line x1="88" y1="47" x2="185" y2="47" stroke="#d97706" stroke-width="2.5"/>
-            <line x1="88" y1="66" x2="185" y2="66" stroke="#475569" stroke-width="2.5"/>
-            <rect x="185" y="16" width="65" height="62" rx="6" fill="#eef2f6" stroke="#94a3b8"/>
-            <text x="192" y="32" fill="#dc3545" font-size="10" font-weight="bold" font-family="sans-serif">3V3</text>
-            <text x="192" y="51" fill="#b45309" font-size="10" font-weight="bold" font-family="sans-serif">D7 (G13)</text>
-            <text x="192" y="70" fill="#334155" font-size="10" font-weight="bold" font-family="sans-serif">GND</text>
-            <text x="130" y="98" fill="#5f6b7a" font-size="9" text-anchor="middle" font-family="sans-serif">Pin 1: VCC &bull; Pin 2: DATA &bull; Pin 4: GND (pin 3 leeg)</text>
+          <svg viewBox="0 0 268 112" width="100%" style="max-width:268px" aria-label="DHT22 aansluitschema">
+            <rect x="10" y="14" width="76" height="66" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+            <line x1="22" y1="26" x2="74" y2="26" stroke="#cbd5e1" stroke-width="3"/>
+            <line x1="22" y1="35" x2="74" y2="35" stroke="#cbd5e1" stroke-width="3"/>
+            <line x1="22" y1="44" x2="74" y2="44" stroke="#cbd5e1" stroke-width="3"/>
+            <text x="48" y="65" fill="#334155" font-size="11" font-weight="bold" text-anchor="middle" font-family="sans-serif">DHT22</text>
+            <line x1="86" y1="28" x2="180" y2="28" stroke="#dc3545" stroke-width="2.5"/>
+            <line x1="86" y1="47" x2="180" y2="47" stroke="#d97706" stroke-width="2.5"/>
+            <line x1="86" y1="66" x2="180" y2="66" stroke="#475569" stroke-width="2.5"/>
+            <rect x="180" y="16" width="78" height="62" rx="6" fill="#eef2f6" stroke="#94a3b8"/>
+            <text x="187" y="32" fill="#dc3545" font-size="10" font-weight="bold" font-family="sans-serif">3V3</text>
+            <text id="svgDhtData" x="187" y="51" fill="#b45309" font-size="10" font-weight="bold" font-family="sans-serif">D7 (G13)</text>
+            <text x="187" y="70" fill="#334155" font-size="10" font-weight="bold" font-family="sans-serif">GND</text>
+            <text x="134" y="99" fill="#5f6b7a" font-size="9" text-anchor="middle" font-family="sans-serif">Pin 1: VCC &bull; Pin 2: DATA &bull; Pin 4: GND (pin 3 leeg)</text>
           </svg>
         </div>
         <div>
-          <p style="margin:0 0 6px;font-size:.91rem"><strong>Herkenning:</strong> witte geribbelde kunststof behuizing met 4 pootjes (of 3 pinnen op een klein printje: <code>+</code>, <code>out</code>, <code>-</code>).</p>
-          <p class="hint" style="font-size:.85rem">Meestal aangesloten op <strong><code>D7</code> (<code>GPIO13</code>)</strong>. Kies in <em>API &amp; Auth</em> sensortype <code>DHT22</code>.</p>
+          <p style="margin:0 0 6px;font-size:.91rem"><strong>Herkenning:</strong> witte geribbelde behuizing met 4 pootjes (of 3 pinnen op een printje: <code>+</code>, <code>out</code>, <code>-</code>).</p>
+          <p class="hint" style="font-size:.85rem">Standaardpin: <strong id="txtDhtPin">D7 (GPIO13)</strong>. Kies in <em>API &amp; Auth</em> sensortype <code>DHT22</code>. Bij een losse 4-pins sensor is vaak een 10 k&Omega; pull-up nodig tussen <code>3V3</code> en <code>DATA</code>.</p>
         </div>
       </div>
     </div>
@@ -524,38 +568,37 @@ a{color:var(--pri);text-decoration:none}a:hover{text-decoration:underline}
       <h3>3. BMP280 (temperatuur + luchtdruk, I2C)</h3>
       <div class="row" style="align-items:center">
         <div class="svg-wrap">
-          <svg viewBox="0 0 260 120" width="100%" style="max-width:260px" aria-label="BMP280 aansluitschema">
-            <rect x="12" y="14" width="76" height="76" rx="6" fill="#4c1d95"/>
-            <rect x="38" y="32" width="18" height="18" rx="2" fill="#cbd5e1"/>
-            <text x="50" y="74" fill="#fff" font-size="11" font-weight="bold" text-anchor="middle" font-family="sans-serif">BMP280</text>
-            <line x1="88" y1="24" x2="185" y2="24" stroke="#dc3545" stroke-width="2.5"/>
-            <line x1="88" y1="42" x2="185" y2="42" stroke="#475569" stroke-width="2.5"/>
-            <line x1="88" y1="60" x2="185" y2="60" stroke="#0f62fe" stroke-width="2.5"/>
-            <line x1="88" y1="78" x2="185" y2="78" stroke="#198754" stroke-width="2.5"/>
-            <rect x="185" y="12" width="65" height="78" rx="6" fill="#eef2f6" stroke="#94a3b8"/>
-            <text x="192" y="28" fill="#dc3545" font-size="10" font-weight="bold" font-family="sans-serif">3V3</text>
-            <text x="192" y="46" fill="#334155" font-size="10" font-weight="bold" font-family="sans-serif">GND</text>
-            <text x="192" y="64" fill="#0f62fe" font-size="10" font-weight="bold" font-family="sans-serif">D2 (SDA)</text>
-            <text x="192" y="82" fill="#198754" font-size="10" font-weight="bold" font-family="sans-serif">D1 (SCL)</text>
-            <text x="130" y="108" fill="#5f6b7a" font-size="9" text-anchor="middle" font-family="sans-serif">VCC &bull; GND &bull; SDA (GPIO4) &bull; SCL (GPIO5)</text>
+          <svg viewBox="0 0 268 122" width="100%" style="max-width:268px" aria-label="BMP280 aansluitschema">
+            <rect x="10" y="14" width="76" height="76" rx="6" fill="#4c1d95"/>
+            <rect x="36" y="32" width="18" height="18" rx="2" fill="#cbd5e1"/>
+            <text x="48" y="74" fill="#fff" font-size="11" font-weight="bold" text-anchor="middle" font-family="sans-serif">BMP280</text>
+            <line x1="86" y1="24" x2="180" y2="24" stroke="#dc3545" stroke-width="2.5"/>
+            <line x1="86" y1="42" x2="180" y2="42" stroke="#475569" stroke-width="2.5"/>
+            <line x1="86" y1="60" x2="180" y2="60" stroke="#0f62fe" stroke-width="2.5"/>
+            <line x1="86" y1="78" x2="180" y2="78" stroke="#198754" stroke-width="2.5"/>
+            <rect x="180" y="12" width="78" height="78" rx="6" fill="#eef2f6" stroke="#94a3b8"/>
+            <text x="187" y="28" fill="#dc3545" font-size="10" font-weight="bold" font-family="sans-serif">3V3</text>
+            <text x="187" y="46" fill="#334155" font-size="10" font-weight="bold" font-family="sans-serif">GND</text>
+            <text id="svgBmpSda" x="187" y="64" fill="#0f62fe" font-size="10" font-weight="bold" font-family="sans-serif">D2 (SDA)</text>
+            <text id="svgBmpScl" x="187" y="82" fill="#198754" font-size="10" font-weight="bold" font-family="sans-serif">D1 (SCL)</text>
+            <text id="svgBmpCap" x="134" y="109" fill="#5f6b7a" font-size="9" text-anchor="middle" font-family="sans-serif">VCC &bull; GND &bull; SDA (GPIO4) &bull; SCL (GPIO5)</text>
           </svg>
         </div>
         <div>
-          <p style="margin:0 0 6px;font-size:.91rem"><strong>Herkenning:</strong> klein paars of blauw printplaatje met een minuscuul zilveren metalen chipje (met gaatje) en 4 of 6 pinnen.</p>
-          <p class="hint" style="font-size:.85rem">Gebruikt I2C: <strong><code>D2</code> (<code>GPIO4</code>) = SDA</strong> en <strong><code>D1</code> (<code>GPIO5</code>) = SCL</strong>. Adres <code>0x76</code> of <code>0x77</code> wordt automatisch gevonden. Kies in <em>API &amp; Auth</em> sensortype <code>BMP280</code>.</p>
+          <p style="margin:0 0 6px;font-size:.91rem"><strong>Herkenning:</strong> klein paars of blauw printplaatje met een zilveren metalen chipje (met gaatje) en 4 of 6 pinnen.</p>
+          <p class="hint" style="font-size:.85rem">I2C-pinnen: <strong id="txtBmpPins">SDA = D2 (GPIO4), SCL = D1 (GPIO5)</strong>. Adres <code>0x76</code> of <code>0x77</code> wordt automatisch gevonden. Kies in <em>API &amp; Auth</em> sensortype <code>BMP280</code>.</p>
         </div>
       </div>
     </div>
 
     <div class="card">
-      <h3>WiFi-wachtwoord van het tijdelijke netwerk opzoeken</h3>
-      <p class="hint" style="font-size:.86rem;line-height:1.55;margin:0">
-        Ieder bordje heeft een eigen willekeurig WPA2-wachtwoord voor <code>OpenTempNode-&lt;chip-id&gt;</code>.
-        Om veiligheidsredenen staat dit wachtwoord <strong>nooit</strong> in deze webinterface.
-        Sluit het bordje via een USB-datakabel aan op de computer, open de
-        <strong>OpenTempNode Firmware Flasher</strong> in <strong>Microsoft Edge</strong> en klik op
-        <strong>Toon WiFi-wachtwoord</strong>.
-      </p>
+      <h3>Veelvoorkomende vragen &amp; tips</h3>
+      <ul class="faq-list">
+        <li><strong>Juiste firmware-update kiezen:</strong> gebruik bij handmatige upload op het tabblad <em>Onderhoud</em> altijd exact het bestand voor jouw bord (<code>opentempnode-esp8266-nodemcu.bin</code>, <code>opentempnode-esp32dev.bin</code> of <code>opentempnode-esp32s3.bin</code>) &mdash; nooit een <code>-merged.bin</code> (die is alleen voor eerste USB-installatie).</li>
+        <li><strong>HTTPS werkt niet:</strong> controleer op <em>Systeem</em> of <strong>NTP gesynchroniseerd</strong> op <em>Ja</em> staat (de sensor heeft internettoegang nodig op poort UDP 123).</li>
+        <li><strong>Andere pin gebruiken:</strong> gebruik je een andere GPIO-pin dan standaard? Pas die dan aan onder <em>API &amp; Auth</em>; ongeldige flash- of bootpinnen worden automatisch geweigerd.</li>
+        <li><strong>Tijdelijk WiFi-wachtwoord opzoeken:</strong> dit wachtwoord staat om veiligheidsredenen nooit in deze webinterface. Sluit het bordje via USB aan, open de <strong>OpenTempNode Firmware Flasher</strong> in <strong>Microsoft Edge</strong> en klik op <strong>Toon WiFi-wachtwoord</strong>.</li>
+      </ul>
     </div>
   </section>
 </main>
@@ -605,6 +648,21 @@ function toggleTheme(){
 }
 function rssiPct(r){return Math.max(0,Math.min(100,Math.round(2*(r+100))));}
 function fmtRssi(r){return `${r} dBm (${rssiPct(r)}%)`;}
+const _helpPins={
+  'esp8266-nodemcu':{ow:'D7 (GPIO13)',owSvg:'D7 (G13)',sda:'D2 (GPIO4)',sdaSvg:'D2 (SDA)',scl:'D1 (GPIO5)',sclSvg:'D1 (SCL)',cap:'VCC • GND • SDA (GPIO4) • SCL (GPIO5)',bin:'opentempnode-esp8266-nodemcu.bin',note:'Standaard voor NodeMCU v2/v3 en D1 mini (4 MB).',avoid:'Vermijd GPIO6–11 (flashgeheugen) en let op met boot-strapping pinnen GPIO0, GPIO2 en GPIO15.'},
+  'esp32':{ow:'GPIO32',owSvg:'GPIO32',sda:'GPIO21',sdaSvg:'G21 (SDA)',scl:'GPIO22',sclSvg:'G22 (SCL)',cap:'VCC • GND • SDA (GPIO21) • SCL (GPIO22)',bin:'opentempnode-esp32dev.bin',note:'Standaard voor ESP32-WROOM-32 DevKit (dual-slot OTA met rollback).',avoid:'Vermijd GPIO6–11 (flashgeheugen) en GPIO34–39 (alleen input; ongeschikt voor DS18B20/DHT22).'},
+  'esp32-s3':{ow:'GPIO4',owSvg:'GPIO4',sda:'GPIO8',sdaSvg:'G8 (SDA)',scl:'GPIO9',sclSvg:'G9 (SCL)',cap:'VCC • GND • SDA (GPIO8) • SCL (GPIO9)',bin:'opentempnode-esp32s3.bin',note:'Standaard voor ESP32-S3 DevKitC-1 / S3 Mini (native USB-C, rollback).',avoid:'Vermijd GPIO19/20 (native USB) en GPIO26–37 (flash/PSRAM op N8R2/N16R8).'}
+};
+function updateHelpBoard(){
+  const sel=$('helpBoard');if(!sel)return;
+  const p=_helpPins[sel.value]||_helpPins['esp8266-nodemcu'];
+  $('hpOw').textContent=p.ow;$('hpSda').textContent=p.sda;$('hpScl').textContent=p.scl;$('hpBin').textContent=p.bin;
+  $('helpBoardNote').textContent=p.note;$('helpAvoid').textContent=p.avoid;
+  $('svgDsData').textContent=p.owSvg;$('svgDhtData').textContent=p.owSvg;
+  $('svgBmpSda').textContent=p.sdaSvg;$('svgBmpScl').textContent=p.sclSvg;$('svgBmpCap').textContent=p.cap;
+  $('txtDsPin').textContent=p.ow;$('txtDhtPin').textContent=p.ow;
+  $('txtBmpPins').textContent=`SDA = ${p.sda}, SCL = ${p.scl}`;
+}
 function setPill(el,text,cls){el.textContent='';const sp=document.createElement('span');sp.className='pill '+cls;sp.textContent=text;el.appendChild(sp);}
 function updateOtaAdminUi(){
   const otaOk=window._otaSupported!==false;
@@ -655,7 +713,17 @@ async function loadStatus(){
   }else{$('sOta').textContent=d.ota_message||'Geen controle uitgevoerd';}
   const errTxt=d.last_tx_error||d.last_log_error||'';
   $('rowErr').classList.toggle('hide',!errTxt);
+  $('rowFwUpd').classList.toggle('no-bdr',!errTxt);
   $('sErr').textContent=errTxt||'-';
+  $('mCurFw').textContent=d.firmware_version||'-';
+  if(d.ota_update_available){
+    setPill($('mOtaStat'),`Nieuw: ${d.ota_latest_version}`,'pill-warn');
+  }else{setPill($('mOtaStat'),d.ota_message||'Up-to-date','pill-ok');}
+  $('mOtaChan').textContent=(d.ota_channel||'stable').toUpperCase();
+  if(!window._helpUserPicked&&_helpPins[d.hardware_type]){
+    $('helpBoard').value=d.hardware_type;
+    updateHelpBoard();
+  }
   $('updBanner').classList.toggle('hide',!(d.ota_update_available&&d.ota_can_install));
   $('updBannerTxt').textContent=`Nieuwe firmware beschikbaar: ${d.ota_latest_version} (${d.ota_channel}).`;
   $('btnInstallOta').classList.toggle('hide',!(d.ota_update_available&&d.ota_can_install));
@@ -782,6 +850,11 @@ async function installOta(){
 }
 function uploadOta(e){
   e.preventDefault();const f=$('otaFile').files[0];if(!f)return false;
+  const bn=($('otaBinName').textContent||'').trim();
+  const fn=(f.name||'').toLowerCase();
+  if(fn.includes('merged')||((bn.includes('esp32s3')&&!fn.includes('esp32s3'))||(bn.includes('esp32dev')&&!fn.includes('esp32dev'))||(bn.includes('esp8266')&&!fn.includes('esp8266')))){
+    if(bn&&bn!=='-'&&!confirm(`Let op: "${f.name}" lijkt niet het juiste bestand voor dit bordje (verwacht: ${bn}). Toch uploaden?`))return false;
+  }
   const fd=new FormData();fd.append('firmware',f);const xhr=new XMLHttpRequest();
   xhr.open('POST','/api/ota/upload',true);
   xhr.upload.onprogress=p=>{if(p.lengthComputable)$('otaPct').textContent='Upload: '+Math.round(p.loaded/p.total*100)+'%';};
@@ -847,7 +920,7 @@ async function initApp(){
   }catch{}
   loadCfg();loadStatus();setInterval(loadStatus,10000);
 }
-initApp();syncThemeBtn();
+initApp();syncThemeBtn();updateHelpBoard();
 if(window.matchMedia){const mq=window.matchMedia('(prefers-color-scheme:dark)');if(mq.addEventListener)mq.addEventListener('change',syncThemeBtn);}
 </script>
 </body>

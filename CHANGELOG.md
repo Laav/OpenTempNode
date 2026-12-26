@@ -2,6 +2,16 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-1.2.5` (stable)
+
+Verfijning van de webinterface (`src/web/web_assets.h`) naar aanleiding van praktijktests op `esp8266-nodemcu`, `esp32dev` en `esp32s3`. De onderliggende firmwarelogica blijft volledig ongewijzigd.
+
+### Verbeterd (GUI only)
+- **Tabblad *Hulp* met bordkeuze:** nieuwe dropdown om te wisselen tussen **ESP8266 (NodeMCU / D1 mini)**, **ESP32 (WROOM-32 / DevKit)** en **ESP32-S3 (DevKitC-1 / S3 Mini)**. Selecteert automatisch het aangesloten bord en werkt het pin-overzicht, alle 3 SVG-aansluitschema's (`DS18B20`, `DHT22`, `BMP280`), de vermijd-pinnen en de juiste `.bin`-naam direct bij. Uitgebreid met praktische tips voor veelvoorkomende situaties.
+- **Tabblad *Status*:** dubbele scheidingslijn onder *Firmware-update* verwijderd wanneer de foutmeldingrij verborgen is.
+- **Tabblad *Netwerk*:** Engelse term *AP fallback* vervangen door **Noodnetwerk (hotspot)** en de overtollige verticale ruimte onder de laatste tabelrij weggewerkt.
+- **Tabblad *Onderhoud*:** **Firmware-update** opgeruimd met een compacte samenvatting (*Geïnstalleerde versie*, *Status*, *Kanaal*), geavanceerde opties (*manifest-URL* en `X-Update-Available`) netjes ingeklapt onder `<details>`, compactere **Handmatig bijwerken (.bin)**-rij met directe uploadknop naast het bestand, én een waarschuwing als per ongeluk een `.bin` voor een ander bord of `-merged.bin` gekozen wordt.
+
 ## `OTN-1.2.4` (stable)
 
 Uitsluitend een visuele modernisering van de offline-first webinterface (`src/web/web_assets.h`). De firmwarelogica, sensoren, API, HTTPS/TLS, authenticatie, configuratie en OTA-werking zijn **volledig ongewijzigd** gebleven.
