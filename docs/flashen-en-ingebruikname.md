@@ -38,11 +38,12 @@ Je hoeft **zelf niets te downloaden**: de website herkent automatisch jouw bordj
 
 ## Stap 2 – Het unieke WiFi-wachtwoord ophalen
 
-Sluit het installatievenster zodra het installeren klaar is.
-
-1. De flasherpagina vraagt **automatisch via USB** de tijdelijke netwerknaam (`OpenTempNode-<nummer>`) en het unieke wachtwoord op (dit kan bij een eerste opstart tot 30 seconden duren).
-2. Zie je nog niets? Klik dan op **Toon WiFi-wachtwoord**. Heeft jouw bordje twee USB-poorten (zoals een ESP32-S3)? Probeer dan zo nodig ook de **andere USB-poort**.
-3. Je kunt het wachtwoord met één klik kopiëren of als **afdrukbaar label** opslaan. Het wordt nergens online verzonden of bewaard.
+1. Laat **dit Microsoft Edge-tabblad open** en laat de **USB-kabel aangesloten**. Je hoeft het bordje **niet** zelf opnieuw op te starten.
+2. Zodra je in het kleine pop-upvenster *"Installation complete!"* ziet, klik je **alleen dat pop-upvenster dicht** (op *Close* / *Next* of het kruisje **×** — sluit *niet* de hele browser!).
+   - *Waarom moet het pop-upvenster eerst dicht?* Zolang dat venster open staat, houdt het de USB-verbinding bezet.
+3. Zodra het pop-upvenster dicht is, vraagt de flasherpagina **automatisch via USB** de tijdelijke netwerknaam (`OpenTempNode-<nummer>`) en het unieke wachtwoord op (dit kan bij een eerste opstart tot 30 seconden duren).
+4. Zie je na 30 seconden nog niets? Klik dan op **Toon WiFi-wachtwoord**. Heeft jouw bordje twee USB-poorten (zoals een ESP32-S3)? Probeer dan zo nodig ook de **andere USB-poort**.
+5. Je kunt het wachtwoord met één klik kopiëren of als **afdrukbaar label** opslaan. Het wordt nergens online verzonden of bewaard.
 
 ---
 
