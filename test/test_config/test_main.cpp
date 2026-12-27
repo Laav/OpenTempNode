@@ -343,6 +343,36 @@ void test_calibration_offsets_validation_and_legacy_defaults() {
   TEST_ASSERT_FALSE(deserializeConfigJson(R"({"pres_offset_hpa":80.0})", cfg, true, err));
 }
 
+void test_wifi_tx_power_validation_and_export_import() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "12345678");
+  TEST_ASSERT_EQUAL_UINT8(0, cfg.wifiTxPower);
+
+  std::string err;
+  for (int p : {0, 8, 11, 13, 15, 17, 19}) {
+    TEST_ASSERT_TRUE(deserializeConfigJson("{\"wifi_tx_power\":" + std::to_string(p) + "}", cfg, true, err));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(p), cfg.wifiTxPower);
+  }
+  TEST_ASSERT_FALSE(deserializeConfigJson(R"({"wifi_tx_power":10})", cfg, true, err));
+  TEST_ASSERT_FALSE(deserializeConfigJson(R"({"wifi_tx_power":"max"})", cfg, true, err));
+
+  // Lenient flash load corrects bad value to 0 (default/max) without wiping config.
+  std::string warn;
+  cfg.deviceName = "Behouden";
+  TEST_ASSERT_TRUE(deserializeConfigJson(R"({"wifi_tx_power":99})", cfg, true, err, false, &warn));
+  TEST_ASSERT_EQUAL_UINT8(0, cfg.wifiTxPower);
+  TEST_ASSERT_EQUAL_STRING("Behouden", cfg.deviceName.c_str());
+
+  // Export & import preserve wifi_tx_power.
+  cfg.wifiTxPower = 13;
+  std::string exported;
+  TEST_ASSERT_TRUE(serializeConfigExportJson(cfg, exported));
+  DeviceConfig dst;
+  initDefaultConfig(dst, "87654321");
+  TEST_ASSERT_TRUE(deserializeConfigImportJson(exported, dst, err));
+  TEST_ASSERT_EQUAL_UINT8(13, dst.wifiTxPower);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_secrets_are_masked_when_include_secrets_false);
@@ -359,5 +389,6 @@ int main() {
   RUN_TEST(test_export_never_contains_secrets_and_import_preserves_them);
   RUN_TEST(test_import_rejects_bad_json_future_version_and_wrong_types);
   RUN_TEST(test_calibration_offsets_validation_and_legacy_defaults);
+  RUN_TEST(test_wifi_tx_power_validation_and_export_import);
   return UNITY_END();
 }

@@ -2,6 +2,19 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-1.4.0` (stable)
+
+Nieuwe instelbare WiFi TX-power limiet voor ESP32/ESP32-S3 en een rustigere, uniformere webinterface met dynamische paginatitel, status-favicons, compact logboek met bordtijd en vaste footer.
+
+### Wijzigingen
+- **ESP32/ESP32-S3 WiFi TX-power limiet (verborgen op ESP8266):** instelbaar onder *Netwerk* → *WiFi-instellingen* (`Standaard / 19.5 dBm`, `17`, `15`, `13`, `11` of `8.5 dBm`), opgeslagen in `wifi_tx_power` (inclusief export/import en backwards-compatible standaardwaarde `0`). Compile-time afgeschermd met `#if defined(OTN_TARGET_ESP32)` en op ESP8266 volledig verborgen in de webinterface.
+- **Update-knoppen verbergen zonder OTA-ondersteuning:** op borden zonder OTA (`ota_supported == false`, zoals `esp8266-1m`) worden nu de update-banner, `Installeer update`-knop, uploadkaart en directe `.bin`-links allemaal verborgen — alleen controleren op updates en de USB-uitleg blijven zichtbaar.
+- **Dynamische paginatitel:** browsertabblad toont voortaan `<Apparaatnaam> - OpenTempNode`.
+- **Status-favicons (offline SVG data-URI):** vierkant favicon in groen (`OK`), oranje (`Geen WiFi` / `API-fout` / `Instellen`) of rood (`Sensorfout`), gesynchroniseerd met de headerbadge zonder extra flashbestanden.
+- **Compacte logweergave (max. 10 regels met bordtijd):** `kDiagLogCapacity` op stable teruggebracht naar `10` (beta debug houdt `24`). Zodra NTP actief is toont elke regel het echte tijdstip (`[14:02:15 INF]`), met automatische terugval op uptime (`[60s INF]`) vóór tijdsynchronisatie.
+- **Subtiele footer:** toont het tijdstip van het bord op het moment van laden van de pagina (blijft vast tijdens automatisch verversen), de firmwareversie en links naar GitHub, Releases en MIT-licentie.
+- **Uniformere & rustigere webinterface:** tabblad *API & Auth* hernoemd naar **Sensor & API** en opgesplitst in twee heldere kaarten (*Apparaat & sensor* met inklapbare optionele kalibratie en *Server & beveiliging*); consistentere Nederlandse koppen en labels over alle tabbladen.
+
 ## `OTN-1.3.2` (stable)
 
 Gerichte verbeteringen voor mobiele weergave, foutzichtbaarheid, flashruimte op ESP8266 (1 MB / 4 MB), timingnauwkeurigheid, veiligere handmatige firmware-uploads en 1-Wire-robuustheid.

@@ -14,6 +14,7 @@ static const char kIndexHtml[] PROGMEM = R"HTML(<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>OpenTempNode</title>
+<link id="favicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23b45309'/%3E%3C/svg%3E">
 <style>
 :root{--bg:#eef2f6;--card:#fff;--card2:#f6f8fb;--fg:#14202e;--mut:#526275;--pri:#0b5ed7;--pri-h:#094db3;--pri-bg:#eaf2ff;--ok:#157347;--ok-bg:#e7f5ee;--ok-bdr:#a6d8be;--bad:#b42318;--bad-bg:#fef0f0;--bad-bdr:#f4b7b4;--warn:#b45309;--warn-bg:#fff6e6;--warn-bdr:#f5cf86;--info:#075985;--info-bg:#e8f5fd;--info-bdr:#a6d6f5;--bdr:#d6dfe9;--bdr-s:#e6ecf2;--hdr1:#0b4b99;--hdr2:#0b5ed7;--shd:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.06);--pre-bg:#111827;--pre-fg:#e5e7eb;--rad:10px;--hl-bg:#edf4ff;--hl-bdr:#0b5ed7;--msg-ok-bg:#e7f5ee;--msg-ok-fg:#0f5132;--msg-bad-bg:#fef0f0;--msg-bad-fg:#842029;--msg-info-bg:#e8f5fd;--msg-info-fg:#055160}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0c1219;--card:#141c26;--card2:#192330;--fg:#e7edf4;--mut:#95a4b8;--pri:#4c8dff;--pri-h:#3b7cf0;--pri-bg:#16253b;--ok:#3fb97a;--ok-bg:#132b20;--ok-bdr:#22543d;--bad:#f27474;--bad-bg:#33181a;--bad-bdr:#63292d;--warn:#f0a848;--warn-bg:#332613;--warn-bdr:#614720;--info:#60b8f0;--info-bg:#12293a;--info-bdr:#214d6c;--bdr:#273445;--bdr-s:#1f2a38;--hdr1:#0f1d33;--hdr2:#163158;--shd:0 1px 3px rgba(0,0,0,.35);--pre-bg:#0a0f16;--pre-fg:#dbe4ee;--hl-bg:#15243b;--hl-bdr:#4c8dff;--msg-ok-bg:#132b20;--msg-ok-fg:#9be0bc;--msg-bad-bg:#33181a;--msg-bad-fg:#f7b0b0;--msg-info-bg:#12293a;--msg-info-fg:#9fd4f5}}
@@ -122,6 +123,10 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
 .help-pin strong{font-size:.86rem;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
 .faq-list{margin:0;padding-left:18px;font-size:.86rem;line-height:1.6}
 .faq-list li{margin-bottom:5px}
+.site-ftr{max-width:960px;margin:0 auto 28px;padding:12px 16px 0;border-top:1px solid var(--bdr);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 14px;font-size:.78rem;color:var(--mut)}
+.site-ftr a{color:var(--mut);font-weight:500}.site-ftr a:hover{color:var(--pri)}
+.cal-adv{margin-top:12px}
+.card-tight{margin-bottom:14px}
 @media(max-width:780px){.grid{grid-template-columns:1fr 1fr}.kpi-hero strong{font-size:1.75rem}}
 @media(max-width:600px){
   .hdr-in{padding:12px 14px}
@@ -173,7 +178,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
   <nav id="tabs">
     <button class="act" data-t="status">Status</button>
     <button data-t="wifi">Netwerk</button>
-    <button data-t="api">API &amp; Auth</button>
+    <button data-t="api">Sensor &amp; API</button>
     <button data-t="sys">Systeem</button>
     <button data-t="maint">Onderhoud</button>
     <button data-t="help">Hulp</button>
@@ -237,7 +242,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
       <div class="kpi"><label>WiFi signaal (RSSI)</label><strong id="sRssi">-</strong></div>
     </div>
     <div class="card tbl-card">
-      <h3>Sensor &amp; Verzendstatus</h3>
+      <h3>Meet- &amp; verzendstatus</h3>
       <table>
         <tr><td>Sensorstatus</td><td id="sSensor">-</td></tr>
         <tr><td>Sensortype / adres</td><td id="sOw">-</td></tr>
@@ -257,13 +262,13 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
       </div>
     </div>
     <div class="card">
-      <h3>Verbindingsbewaking</h3>
+      <h3>Verbindingen</h3>
       <table>
-        <tr><td>WiFi-verbinding</td><td id="cmWifi">-</td></tr>
-        <tr><td>IP-configuratie</td><td id="cmIp">-</td></tr>
-        <tr><td>NTP-tijdsynchronisatie</td><td id="cmNtp">-</td></tr>
+        <tr><td>WiFi</td><td id="cmWifi">-</td></tr>
+        <tr><td>IP-adres</td><td id="cmIp">-</td></tr>
+        <tr><td>Tijd (NTP)</td><td id="cmNtp">-</td></tr>
         <tr><td>API-server</td><td id="cmApi">-</td></tr>
-        <tr class="no-bdr"><td>TLS-communicatie</td><td id="cmTls">-</td></tr>
+        <tr class="no-bdr"><td>TLS-beveiliging</td><td id="cmTls">-</td></tr>
       </table>
     </div>
   </section>
@@ -274,11 +279,11 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
       <table>
         <tr><td>Status</td><td id="wStatus">-</td></tr>
         <tr><td>IP-adres</td><td id="wIp">-</td></tr>
-        <tr><td>RSSI</td><td id="wRssi">-</td></tr>
-        <tr><td>Verbindingsverlies (aantal)</td><td id="wDisc">0</td></tr>
+        <tr><td>Signaalsterkte (RSSI)</td><td id="wRssi">-</td></tr>
+        <tr><td>Onderbrekingen</td><td id="wDisc">0</td></tr>
         <tr><td>Laatste verbinding</td><td id="wLastConn">-</td></tr>
-        <tr><td>Laatste verbindingsverlies</td><td id="wLastDisc">-</td></tr>
-        <tr><td>NTP-tijd</td><td id="wNtp">-</td></tr>
+        <tr><td>Laatste onderbreking</td><td id="wLastDisc">-</td></tr>
+        <tr><td>Tijd (NTP)</td><td id="wNtp">-</td></tr>
         <tr class="no-bdr"><td>Noodnetwerk (hotspot)</td><td id="wAp">-</td></tr>
       </table>
       <div class="btn-bar">
@@ -287,10 +292,10 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
       <div id="scanList" class="scan-grid"></div>
     </div>
     <div class="card">
-      <h3>WiFi-netwerk instellen</h3>
+      <h3>WiFi-instellingen</h3>
       <div class="row">
         <div>
-          <label class="f" for="wifi_ssid">SSID</label>
+          <label class="f" for="wifi_ssid">Netwerknaam (SSID)</label>
           <input id="wifi_ssid" maxlength="32">
         </div>
         <div>
@@ -299,8 +304,25 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
           <div class="hint" id="wifiPwdHint"></div>
         </div>
       </div>
+      <div id="wifiTxPowerWrap" class="hide" style="margin-top:4px">
+        <div class="row">
+          <div>
+            <label class="f" for="wifi_tx_power">Zendvermogen (TX-power, ESP32)</label>
+            <select id="wifi_tx_power">
+              <option value="0">Standaard (maximaal, 19.5 dBm)</option>
+              <option value="17">17 dBm (licht verlaagd)</option>
+              <option value="15">15 dBm (lager piekverbruik)</option>
+              <option value="13">13 dBm (aanbevolen bij zwakke adapter)</option>
+              <option value="11">11 dBm (laag)</option>
+              <option value="8">8.5 dBm (zeer laag, dichtbij router)</option>
+            </select>
+            <div class="hint">Verlagen helpt op ESP32-bordjes die bij piekbelasting via een 5V-adapter instabiel worden.</div>
+          </div>
+          <div></div>
+        </div>
+      </div>
       <div class="btn-bar">
-        <button class="btn" onclick="saveCfg({wifi_ssid:val('wifi_ssid'),wifi_password:val('wifi_password')})">WiFi opslaan</button>
+        <button class="btn" onclick="saveWifi()">WiFi opslaan</button>
         <button class="btn bad" onclick="if(confirm('WiFi-wachtwoord wissen (bijv. voor een open netwerk)?'))saveCfg({clear_wifi_password:true})">WiFi-wachtwoord wissen</button>
       </div>
     </div>
@@ -308,8 +330,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
 
   <section id="tab-api" class="hide">
     <div class="card">
-      <h3>Apparaat, Sensor &amp; API-instellingen</h3>
-      <div class="sub-h" style="margin-top:0;padding-top:0;border-top:0">Apparaat &amp; Sensor</div>
+      <h3>Apparaat &amp; sensor</h3>
       <div class="row">
         <div>
           <label class="f" for="device_name">Apparaatnaam</label>
@@ -318,7 +339,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         <div>
           <label class="f" for="device_id">Unieke Identifier (device_id)</label>
           <input id="device_id" maxlength="48">
-          <div class="hint">Wordt automatisch ingevuld op basis van het chip-id; alleen aanpassen als je een bestaand ID wilt overnemen.</div>
+          <div class="hint">Standaard het chip-id; alleen wijzigen om een bestaand ID over te nemen.</div>
         </div>
       </div>
       <div class="row">
@@ -339,28 +360,32 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         <div><label class="f" for="i2c_sda_pin">I2C SDA-pin (BMP280)</label><input id="i2c_sda_pin" type="number" min="0" max="48"></div>
         <div><label class="f" for="i2c_scl_pin">I2C SCL-pin (BMP280)</label><input id="i2c_scl_pin" type="number" min="0" max="48"></div>
       </div>
-      <div class="sub-h">Sensorcalibratie (optioneel)</div>
-      <div class="row">
-        <div>
-          <label class="f" for="temp_offset_c">Temperatuurcorrectie (&deg;C, -10..+10)</label>
-          <input id="temp_offset_c" type="number" step="0.1" min="-10" max="10" value="0">
+      <details class="adv cal-adv">
+        <summary>Sensorcalibratie (optioneel)</summary>
+        <div class="row">
+          <div>
+            <label class="f" for="temp_offset_c">Temperatuurcorrectie (&deg;C, -10..+10)</label>
+            <input id="temp_offset_c" type="number" step="0.1" min="-10" max="10" value="0">
+          </div>
+          <div id="calHumWrap" class="hide">
+            <label class="f" for="hum_offset_pct">Luchtvochtigheidscorrectie (%, -20..+20)</label>
+            <input id="hum_offset_pct" type="number" step="0.1" min="-20" max="20" value="0">
+          </div>
+          <div id="calPresWrap" class="hide">
+            <label class="f" for="pres_offset_hpa">Luchtdrukcorrectie (hPa, -50..+50)</label>
+            <input id="pres_offset_hpa" type="number" step="0.1" min="-50" max="50" value="0">
+          </div>
         </div>
-        <div id="calHumWrap" class="hide">
-          <label class="f" for="hum_offset_pct">Luchtvochtigheidscorrectie (%, -20..+20)</label>
-          <input id="hum_offset_pct" type="number" step="0.1" min="-20" max="20" value="0">
-        </div>
-        <div id="calPresWrap" class="hide">
-          <label class="f" for="pres_offset_hpa">Luchtdrukcorrectie (hPa, -50..+50)</label>
-          <input id="pres_offset_hpa" type="number" step="0.1" min="-50" max="50" value="0">
-        </div>
-      </div>
-      <div id="calPreview" class="hint" style="margin-top:6px">Wordt alleen toegepast op geldige metingen vóór API-verzending.</div>
-      <div class="api-box">
+        <div id="calPreview" class="hint" style="margin-top:6px">Wordt alleen toegepast op geldige metingen vóór API-verzending.</div>
+      </details>
+    </div>
+    <div class="card">
+      <h3>Server &amp; beveiliging</h3>
+      <div class="api-box" style="margin-top:0">
         <h4>Dataverzending naar server</h4>
         <label class="chk"><input type="checkbox" id="api_enabled"> API-verzending inschakelen</label>
         <div class="hint">Schakel dit in om meetgegevens automatisch naar jouw eigen server te versturen.</div>
       </div>
-      <div class="sub-h" style="margin-top:6px">Server &amp; Verbinding</div>
       <div class="row">
         <div><label class="f" for="api_https">Protocol</label>
           <select id="api_https" onchange="syncPort()">
@@ -378,13 +403,12 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         <div><label class="f" for="timeout_sec">HTTP time-out (sec)</label><input id="timeout_sec" type="number" min="3" max="60"></div>
         <div></div>
       </div>
-      <div class="sub-h">Authenticatie &amp; Beveiliging</div>
+      <div class="sub-h">Authenticatie</div>
       <div class="row">
         <div>
           <label class="f" for="api_key">API-key (optioneel)</label>
           <input id="api_key" type="password" maxlength="128" placeholder="Leeg laten om huidige te behouden">
           <div class="hint" id="apiKeyHint"></div>
-          <div class="hint">Alleen invullen als jouw server een token vereist.</div>
         </div>
         <div>
           <label class="f" for="auth_mode">Authenticatiemodus</label>
@@ -429,9 +453,10 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
       </table>
     </div>
     <div class="card">
-      <h3>Recente meldingen &amp; foutlog</h3>
+      <h3>Recente meldingen</h3>
       <div id="yDebugNote" class="note-box hide" style="margin:0 0 10px"><strong>BETA DEBUG actief:</strong> uitgebreide sensor-, netwerk- en heap-logging (24 regels + RTC/flash snapshot).</div>
       <pre id="yLog">Laden...</pre>
+      <div class="hint" style="margin-top:6px">Toont maximaal de laatste 10 meldingen met bordtijd (<code>HH:MM:SS</code>) zodra NTP actief is; daarvóór uptime in seconden.</div>
       <div id="yPrevLogWrap" class="hide" style="margin-top:12px">
         <div class="hint" style="margin-bottom:5px"><strong>Opgeslagen log vóór laatste TX/herstart:</strong></div>
         <pre id="yPrevLog"></pre>
@@ -498,7 +523,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
       <div id="otaPct" class="hint"></div>
     </div>
     <div class="card">
-      <h3>Webinterface beveiliging</h3>
+      <h3>Beheertoegang</h3>
       <div class="row">
         <div><label class="f" for="admin_user">Gebruikersnaam</label><input id="admin_user" maxlength="32"></div>
         <div><label class="f" for="admin_password">Nieuw admin-wachtwoord</label><input id="admin_password" type="password" maxlength="64" placeholder="Leeg laten om te behouden"></div>
@@ -538,7 +563,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
 
   <section id="tab-help" class="hide">
     <div class="card">
-      <h3>Sensoren herkennen &amp; aansluiten</h3>
+      <h3>Bord &amp; pinnen</h3>
       <div class="row" style="align-items:end">
         <div>
           <label class="f" for="helpBoard" style="margin-top:0">Kies jouw bordje (automatisch geselecteerd)</label>
@@ -612,7 +637,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         </div>
         <div>
           <p style="margin:0 0 6px;font-size:.91rem"><strong>Herkenning:</strong> witte geribbelde behuizing met 4 pootjes (of 3 pinnen op een printje: <code>+</code>, <code>out</code>, <code>-</code>).</p>
-          <p class="hint" style="font-size:.85rem">Standaardpin: <strong id="txtDhtPin">D7 (GPIO13)</strong>. Kies in <em>API &amp; Auth</em> sensortype <code>DHT22</code>. Bij een losse 4-pins sensor is vaak een 10 k&Omega; pull-up nodig tussen <code>3V3</code> en <code>DATA</code>.</p>
+          <p class="hint" style="font-size:.85rem">Standaardpin: <strong id="txtDhtPin">D7 (GPIO13)</strong>. Kies in <em>Sensor &amp; API</em> sensortype <code>DHT22</code>. Bij een losse 4-pins sensor is vaak een 10 k&Omega; pull-up nodig tussen <code>3V3</code> en <code>DATA</code>.</p>
         </div>
       </div>
     </div>
@@ -639,26 +664,39 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         </div>
         <div>
           <p style="margin:0 0 6px;font-size:.91rem"><strong>Herkenning:</strong> klein paars of blauw printplaatje met een zilveren metalen chipje (met gaatje) en 4 of 6 pinnen.</p>
-          <p class="hint" style="font-size:.85rem">I2C-pinnen: <strong id="txtBmpPins">SDA = D2 (GPIO4), SCL = D1 (GPIO5)</strong>. Adres <code>0x76</code> of <code>0x77</code> wordt automatisch gevonden. Kies in <em>API &amp; Auth</em> sensortype <code>BMP280</code>.</p>
+          <p class="hint" style="font-size:.85rem">I2C-pinnen: <strong id="txtBmpPins">SDA = D2 (GPIO4), SCL = D1 (GPIO5)</strong>. Adres <code>0x76</code> of <code>0x77</code> wordt automatisch gevonden. Kies in <em>Sensor &amp; API</em> sensortype <code>BMP280</code>.</p>
         </div>
       </div>
     </div>
 
     <div class="card">
-      <h3>Veelvoorkomende vragen &amp; tips</h3>
+      <h3>Veelgestelde vragen</h3>
       <ul class="faq-list">
         <li><strong>Juiste firmware-update kiezen:</strong> gebruik bij handmatige upload op het tabblad <em>Onderhoud</em> altijd exact het bestand voor jouw bord (<code>opentempnode-esp8266-nodemcu.bin</code>, <code>opentempnode-esp32dev.bin</code> of <code>opentempnode-esp32s3.bin</code>) &mdash; nooit een <code>-merged.bin</code> (die is alleen voor eerste USB-installatie).</li>
         <li><strong>HTTPS werkt niet:</strong> controleer op <em>Systeem</em> of <strong>NTP gesynchroniseerd</strong> op <em>Ja</em> staat (de sensor heeft internettoegang nodig op poort UDP 123).</li>
-        <li><strong>Andere pin gebruiken:</strong> gebruik je een andere GPIO-pin dan standaard? Pas die dan aan onder <em>API &amp; Auth</em>; ongeldige flash- of bootpinnen worden automatisch geweigerd.</li>
+        <li><strong>Andere pin gebruiken:</strong> gebruik je een andere GPIO-pin dan standaard? Pas die dan aan onder <em>Sensor &amp; API</em>; ongeldige flash- of bootpinnen worden automatisch geweigerd.</li>
         <li><strong>Tijdelijk WiFi-wachtwoord opzoeken:</strong> dit wachtwoord staat om veiligheidsredenen nooit in deze webinterface. Sluit het bordje via USB aan, open de <strong>OpenTempNode Firmware Flasher</strong> in <strong>Microsoft Edge</strong> en klik op <strong>Toon WiFi-wachtwoord</strong>.</li>
       </ul>
     </div>
   </section>
 </main>
+<footer class="site-ftr">
+  <span id="ftrTime">Pagina geladen: -</span>
+  <span><span id="ftrVer">OpenTempNode</span> &bull; <a href="https://github.com/Laav/OpenTempNode" target="_blank" rel="noopener">GitHub</a> &bull; <a href="https://github.com/Laav/OpenTempNode/releases" target="_blank" rel="noopener">Releases</a> &bull; MIT</span>
+</footer>
 <div id="toast" class="hide" role="status" aria-live="polite"></div>
 <script>
 const $=id=>document.getElementById(id),val=id=>$(id).value;
-let _toastTimer=null,_curTab='status';
+let _toastTimer=null,_curTab='status',_curFav='',_pageLoadedAt='';
+function setFavicon(hex){
+  if(_curFav===hex)return;_curFav=hex;
+  const el=$('favicon');if(!el)return;
+  el.href=`data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23${hex}'/%3E%3C/svg%3E`;
+}
+function setPageTitle(name){
+  const n=(name||'').trim();
+  document.title=n?`${n} - OpenTempNode`:'OpenTempNode';
+}
 function showToast(t,cls='ok',ms=4500){
   const el=$('toast');if(!el)return;
   el.textContent=t;el.className=cls;
@@ -720,10 +758,14 @@ function setPill(el,text,cls){el.textContent='';const sp=document.createElement(
 function updateOtaAdminUi(){
   const otaOk=window._otaSupported!==false;
   const needAdm=window._admSet===false;
+  $('otaBinInfo').classList.toggle('hide',!otaOk);
   $('otaForm').classList.toggle('hide',!otaOk);
   $('otaFile').disabled=!otaOk||needAdm;$('btnUploadOta').disabled=!otaOk||needAdm;
   $('ota_manifest_url').disabled=needAdm;
-  if(!otaOk)$('btnInstallOta').classList.add('hide');
+  if(!otaOk){
+    $('btnInstallOta').classList.add('hide');
+    $('updBanner').classList.add('hide');
+  }
   $('btnInstallOta').disabled=!otaOk||needAdm;
   $('otaNoSupport').classList.toggle('hide',otaOk);
   $('otaAdminReq').classList.toggle('hide',!otaOk||!needAdm);
@@ -739,13 +781,23 @@ function toggleSensorPins(){
 }
 async function loadStatus(){
   const r=await fetch('/api/status');if(!r.ok)return;const d=await r.json();
-  $('hdrName').textContent=d.device_name||'OpenTempNode';
+  const devName=d.device_name||'OpenTempNode';
+  $('hdrName').textContent=devName;
+  setPageTitle(devName);
   $('hdrMeta').textContent=`${d.hardware_type} • ${d.firmware_version}${d.debug_mode?' • DEBUG':''} • ${d.ip}`;
   const b=$('hdrBadge');
   const apiErr=d.sensor_ok&&d.wifi_connected&&!!d.last_tx_error;
   b.textContent=!d.sensor_ok?'Sensorfout':(!d.wifi_connected?'Geen WiFi':(apiErr?'API-fout':'OK'));
   b.className='badge '+(!d.sensor_ok?'b-bad':((!d.wifi_connected||apiErr)?'b-warn':'b-ok'));
   b.title=apiErr?d.last_tx_error:'';
+  setFavicon(!d.sensor_ok?'b42318':((!d.wifi_connected||apiErr)?'b45309':'157347'));
+  if(!_pageLoadedAt){
+    _pageLoadedAt=d.server_epoch>0?new Date(d.server_epoch*1000).toLocaleString('nl-NL'):('uptime '+fmtUp(d.uptime_sec||0));
+    if($('ftrTime'))$('ftrTime').textContent='Pagina geladen: '+_pageLoadedAt;
+  }
+  if($('ftrVer'))$('ftrVer').textContent=`OpenTempNode ${d.firmware_version||''}`.trim();
+  window._txPowSupported=!!d.wifi_tx_power_supported;
+  if($('wifiTxPowerWrap'))$('wifiTxPowerWrap').classList.toggle('hide',!window._txPowSupported);
   $('sTemp').textContent=d.has_reading?d.temp_c.toFixed(2)+' °C':'-';
   const tOff=Number(d.temp_offset_c||0);
   if(d.has_reading&&Math.abs(tOff)>=0.05){
@@ -804,10 +856,11 @@ async function loadStatus(){
     $('helpBoard').value=d.hardware_type;
     updateHelpBoard();
   }
-  $('updBanner').classList.toggle('hide',!(d.ota_update_available&&d.ota_can_install));
-  $('updBannerTxt').textContent=`Nieuwe firmware beschikbaar: ${d.ota_latest_version} (${d.ota_channel}).`;
-  $('btnInstallOta').classList.toggle('hide',!(d.ota_update_available&&d.ota_can_install));
   window._otaSupported=d.ota_supported!==false;
+  const showInstall=window._otaSupported&&d.ota_update_available&&d.ota_can_install;
+  $('updBanner').classList.toggle('hide',!showInstall);
+  $('updBannerTxt').textContent=`Nieuwe firmware beschikbaar: ${d.ota_latest_version} (${d.ota_channel}).`;
+  $('btnInstallOta').classList.toggle('hide',!showInstall);
   updateOtaAdminUi();
   setPill($('wStatus'),d.wifi_status||'-',d.wifi_connected?'pill-ok':(d.ap_active?'pill-warn':'pill-mut'));
   $('wIp').textContent=d.ip;$('wRssi').textContent=d.wifi_connected?fmtRssi(d.rssi):'-';
@@ -830,7 +883,12 @@ async function loadStatus(){
   $('yPrevStop').textContent=d.prev_stop||'-';
   $('yNtp').textContent=d.ntp_synced?'Ja':'Nee (vereist voor HTTPS)';
   $('yDebugNote').classList.toggle('hide',!dbg);
-  $('yLog').textContent=(d.logs||[]).map(l=>`[${l.up}s ${l.lvl}] ${l.msg}`).join('\n')||'Geen meldingen';
+  const rawLogs=d.logs||[];
+  const viewLogs=dbg?rawLogs:rawLogs.slice(-10);
+  $('yLog').textContent=viewLogs.map(l=>{
+    const stamp=(l.ep>0)?new Date(l.ep*1000).toLocaleTimeString('nl-NL'):(l.up+'s');
+    return `[${stamp} ${l.lvl}] ${l.msg}`;
+  }).join('\n')||'Geen meldingen';
   const pl=dbg?(d.prev_log||''):'';
   $('yPrevLogWrap').classList.toggle('hide',!pl);
   $('yPrevLog').textContent=pl;
@@ -848,7 +906,7 @@ async function loadStatus(){
 }
 async function loadCfg(){
   const r=await fetch('/api/config');if(!r.ok)return;const c=await r.json();
-  ['device_name','device_id','sensor_type','onewire_pin','i2c_sda_pin','i2c_scl_pin','temp_offset_c','hum_offset_pct','pres_offset_hpa','interval_sec','api_host','api_path','api_port','timeout_sec','auth_mode','wifi_ssid','admin_user','ota_manifest_url','ota_check_days','ota_channel'].forEach(k=>{if($(k))$(k).value=c[k]??'';});
+  ['device_name','device_id','sensor_type','onewire_pin','i2c_sda_pin','i2c_scl_pin','temp_offset_c','hum_offset_pct','pres_offset_hpa','interval_sec','api_host','api_path','api_port','timeout_sec','auth_mode','wifi_ssid','wifi_tx_power','admin_user','ota_manifest_url','ota_check_days','ota_channel'].forEach(k=>{if($(k))$(k).value=c[k]??'';});
   $('api_enabled').checked=!!c.api_enabled;$('api_hmac').checked=!!c.api_hmac;
   $('api_https').value=c.api_https?'true':'false';
   $('ota_check_enabled').checked=!!c.ota_check_enabled;
@@ -871,6 +929,11 @@ async function saveCfg(obj){
     try{sessionStorage.setItem('otn_toast',JSON.stringify({t:txt,cls:'ok'}));sessionStorage.setItem('otn_tab',_curTab);}catch{}
     setTimeout(()=>location.reload(),1200);
   }else showToast(d.error||'Opslaan mislukt','bad',6000);
+}
+function saveWifi(){
+  const p={wifi_ssid:val('wifi_ssid'),wifi_password:val('wifi_password')};
+  if(window._txPowSupported)p.wifi_tx_power=Number(val('wifi_tx_power')||0);
+  saveCfg(p);
 }
 function saveApi(){saveCfg({
   device_name:val('device_name'),device_id:val('device_id'),sensor_type:val('sensor_type'),
@@ -1013,11 +1076,15 @@ async function initApp(){
     const r=await fetch('/api/setup/status');
     if(r.ok){
       const s=await r.json();
-      $('hdrName').textContent=s.device_name||'OpenTempNode';
+      const sn=s.device_name||'OpenTempNode';
+      $('hdrName').textContent=sn;
+      setPageTitle(sn);
       $('hdrMeta').textContent=`${s.hardware_type||''} • ${s.firmware_version||''}`;
+      if($('ftrVer'))$('ftrVer').textContent=`OpenTempNode ${s.firmware_version||''}`.trim();
       if(s.needs_admin_password){
         $('hdrBadge').textContent='Instellen';
         $('hdrBadge').className='badge b-warn';
+        setFavicon('b45309');
         $('tabs').classList.add('hide');
         document.querySelectorAll('main section').forEach(sec=>sec.classList.add('hide'));
         $('tab-setup').classList.remove('hide');

@@ -283,6 +283,13 @@ void WebServerApp::handleGetStatus() {
 #endif
   doc["ntp_synced"] = network_.isTimeSynced();
   doc["ntp_status"] = network_.ntpStatusString();
+  const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
+  doc["server_epoch"] = (nowEpoch >= defaults::kMinValidEpoch) ? nowEpoch : 0;
+#if defined(OTN_TARGET_ESP32)
+  doc["wifi_tx_power_supported"] = true;
+#else
+  doc["wifi_tx_power_supported"] = false;
+#endif
 
   doc["wifi_connected"] = network_.isConnected();
   doc["ip_ok"] = network_.hasValidIp();
@@ -364,6 +371,7 @@ void WebServerApp::handleGetStatus() {
     if (diag_.get(i, *entryPtr)) {
       JsonObject o = logs.add<JsonObject>();
       o["up"] = entryPtr->uptimeSec;
+      o["ep"] = entryPtr->epochSec;
       o["lvl"] = (entryPtr->level == LogLevel::Error) ? "ERR"
                  : (entryPtr->level == LogLevel::Warn ? "WRN" : "INF");
       o["msg"] = entryPtr->message;

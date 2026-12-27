@@ -27,6 +27,7 @@ struct DeviceConfig {
   // WiFi settings
   std::string wifiSsid;
   std::string wifiPassword;
+  uint8_t wifiTxPower = defaults::kDefaultWifiTxPowerDbm;  // 0=default/max; 8,11,13,15,17,19 dBm (ESP32 only)
   // Setup AP WPA2 password: flash-only, random via hardware RNG (never exposed via web API).
   std::string apPassword;
 
@@ -94,5 +95,8 @@ bool isValidGpioPin(uint8_t pin, PinProfile profile = currentPinProfile(), bool 
 
 // Helper: validates hostname or IPv4 string (no scheme/path/whitespace).
 bool isValidHost(const std::string& host);
+
+// Helper: validates ESP32 WiFi TX power limit (0 = default/max, or 8/11/13/15/17/19 dBm).
+bool isValidWifiTxPower(uint8_t dbm);
 
 }  // namespace otn
