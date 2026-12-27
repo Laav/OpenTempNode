@@ -33,6 +33,12 @@ void test_http_client_and_auth_errors() {
   ApiClassification c404 = classifyApiResponse(404, true, "");
   TEST_ASSERT_TRUE(c404.permanent);
   TEST_ASSERT_EQUAL_INT(static_cast<int>(ApiReachability::EndpointError), static_cast<int>(c404.reachability));
+
+  ApiClassification c422 = classifyApiResponse(422, true, "");
+  TEST_ASSERT_FALSE(c422.ok);
+  TEST_ASSERT_TRUE(c422.permanent);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(ApiErrorKind::Endpoint), static_cast<int>(c422.kind));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(ApiReachability::EndpointError), static_cast<int>(c422.reachability));
 }
 
 void test_http_temporary_and_rate_limit_errors() {

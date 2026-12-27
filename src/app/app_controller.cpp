@@ -25,6 +25,8 @@ void AppController::begin() {
 #endif
   delay(100);
   bootMs_ = millis();
+  lastUptimeSampleMs_ = bootMs_;
+  totalUptimeMs_ = bootMs_;
 
   hal::initWatchdog();
   otaPendingVerify_ = hal::hasPendingOtaVerify();
@@ -386,6 +388,12 @@ SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) 
   m.maxLoopMicros = maxLoopMicros_;
   m.intervalMs = cfg.intervalSec * 1000UL;
   m.rssiDbm = network_.rssi();
+  m.localIp = network_.localIpOrEmpty();
+  m.wifiSsid = network_.connectedSsid();
+  const uint32_t nowUpMs = millis();
+  totalUptimeMs_ += static_cast<uint32_t>(nowUpMs - lastUptimeSampleMs_);
+  lastUptimeSampleMs_ = nowUpMs;
+  m.uptimeSec = totalUptimeMs_ / 1000ULL;
 
   const std::string updHeader = otaInfo_.updateAvailable ? otaInfo_.latestVersion : "";
   const uint32_t txStartMs = millis();
@@ -473,6 +481,9 @@ void AppController::pollSerialCommands() {
 }
 
 void AppController::loop() {
+  const uint32_t nowUpMs = millis();
+  totalUptimeMs_ += static_cast<uint32_t>(nowUpMs - lastUptimeSampleMs_);
+  lastUptimeSampleMs_ = nowUpMs;
   const uint32_t loopNowUs = micros();
   const uint32_t loopDurUs = loopNowUs - lastLoopStartUs_;
   lastLoopStartUs_ = loopNowUs;

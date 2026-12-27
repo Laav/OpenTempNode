@@ -68,6 +68,12 @@ ApiClassification classifyApiResponse(int statusCode, bool tlsUsed, const std::s
       c.reachability = ApiReachability::Unreachable;
       c.message = "HTTP 408: server time-out";
       return c;
+    case 422:
+      c.permanent = true;
+      c.kind = ApiErrorKind::Endpoint;
+      c.reachability = ApiReachability::EndpointError;
+      c.message = "HTTP 422: meting niet verwerkt door server (controleer sensorregistratie/data)";
+      return c;
     case 429:
       c.permanent = false;
       c.kind = ApiErrorKind::RateLimit;

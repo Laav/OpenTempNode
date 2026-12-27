@@ -35,6 +35,8 @@ class NetworkManager {
   uint32_t lastDisconnectEpoch() const { return lastDisconnectEpoch_; }
   uint32_t lastDisconnectUptimeSec() const { return lastDisconnectUptimeSec_; }
   std::string localIp() const;
+  std::string localIpOrEmpty() const;
+  std::string connectedSsid() const;
   std::string apIp() const;
   std::string apSsid() const { return apSsid_; }
   std::string apPassword() const { return apPassword_; }

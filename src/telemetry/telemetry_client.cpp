@@ -38,6 +38,7 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
   req.timeoutSec = cfg.timeoutSec;
   req.contentType = "application/json";
   req.sensorHeader = formatCompatSensorHeader(m.deviceId);
+  const std::string normalizedChipId = normalizeDeviceId(m.deviceId);
   req.macHeader = hal::getMacString();
   if (m.sensorType == "dht22") {
     req.pinHeader = defaults::kCompatXPinDht22;
@@ -70,7 +71,7 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
     }
     req.timestampHeader = std::to_string(nowEpoch);
     const std::string signingInput =
-        security::buildHmacSigningInputForMode("hmac_only", req.timestampHeader, m.deviceId, req.payload);
+        security::buildHmacSigningInputForMode("hmac_only", req.timestampHeader, normalizedChipId, req.payload);
     req.signatureHeader = security::hmacSha256Hex(cfg.hmacSecret, signingInput);
   } else {
     req.bearerToken = cfg.apiKey;

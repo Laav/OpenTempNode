@@ -1,6 +1,6 @@
 # OpenTempNode
 
-**OpenTempNode** (huidige stabiele release: **`OTN-1.3.0`**) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**, **DHT22/AM2302** en **BMP280** sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
+**OpenTempNode** (huidige stabiele release: **`OTN-1.3.1`**) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**, **DHT22/AM2302** en **BMP280** sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
 
 ## Belangrijkste eigenschappen
 
@@ -13,8 +13,8 @@
   - **GPIO-pin whitelist** per hardwaretype (blokkeert flash-/UART-/USB-/input-only pinnen en `SDA == SCL`).
 - **Configureerbare REST-API (HTTP & HTTPS) & slimme foutafhandeling:**
   - Géén hardcoded domeinnamen, serveradressen of API-sleutels.
-  - **Sensor.Community v1 JSON-compatibiliteit** (`esp8266id`, `software_version`, `sensordatavalues`) + `X-Sensor`, `X-MAC-ID`, `X-PIN`.
-  - Classificeert `200`/`201`/`204`, `400`/`401`/`403`/`404`, `408`, `429`, `500`/`502`/`503` plus DNS-, connect- en TLS-fouten.
+  - **Sensor Portal & v1 JSON-compatibiliteit:** neutrale header **`X-Sensor: sensor-<ID>`** (max. 64 tekens, `[a-zA-Z0-9_-]`), **`chip_id`** op top-level (legacy `esp8266id`-alias behouden), **`software_version`** (`OTN-x.y.z`), **`local_ip`**, **`wifi_ssid`**, overflow-safe **`uptime_s`**, plus `X-MAC-ID` en `X-PIN`.
+  - Classificeert `200`/`201`/`204`, `400`/`401`/`403`/`404`/`422`, `408`, `429`, `500`/`502`/`503` plus DNS-, connect- en TLS-fouten.
   - Gecontroleerde backoff (`5 s → 15 s → 30 s → 60 s → 300 s` + jitter) voor tijdelijke fouten; geen retry-hammering op permanente fouten (`400`/`401`/`403`/`404`).
 - **Strikte TLS-validatie:** BearSSL (ESP8266 op **160 MHz**, met LittleFS `CertStore` vanuit `PROGMEM`, MFLN-cache/probe, heap-besparende `cont`-stack architectuur en 4096 B fallback) / mbedTLS (ESP32) met **7 ingebouwde Root CA's**: Let's Encrypt Generation X & Y (`ISRG Root X1`, `X2`, `YR`, `YE`), `DigiCert Global Root G2` en Sectigo `USERTrust RSA` + `R46` (gepinde SHA-256 verificatie), zonder fallback naar `setInsecure()`. *Standaard NTP-server: `ntppool.time.nl`.*
 - **Slimmere verbindingsbewaking (zonder extra polling):** bewaakt WiFi (inclusief teller voor verbindingsverliezen en laatste connect/disconnect-tijden), IP-configuratie, NTP-status (`not_synced` / `synced` / `failed`), API-bereikbaarheid en TLS-status op basis van reguliere verzoeken.

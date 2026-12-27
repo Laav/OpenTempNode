@@ -1,6 +1,6 @@
 # Handleiding: firmware installeren & sensor instellen
 
-Deze handleiding helpt je stap voor stap op weg met **OpenTempNode (`OTN-1.3.0`)** op een **ESP8266** (NodeMCU, D1 mini), **ESP32** of **ESP32-S3**. Je hebt geen programmeerkennis nodig.
+Deze handleiding helpt je stap voor stap op weg met **OpenTempNode (`OTN-1.3.1`)** op een **ESP8266** (NodeMCU, D1 mini), **ESP32** of **ESP32-S3**. Je hebt geen programmeerkennis nodig.
 
 ---
 

@@ -10,8 +10,8 @@ declare(strict_types=1);
  *   2. HMAC-only mode (no plaintext Authorization / X-API-Key header transmitted):
  *      uses X-Timestamp + X-Signature computed over "<timestamp>.<device_id>.<body>"
  *      with the device's dedicated `hmac_secret` column (required in hmac_only mode).
- *      Note: <device_id> is the raw `device_id` / JSON `esp8266id` (e.g. "12345678"),
- *      WITHOUT the "esp8266-" or "esp32-" prefix used in the X-Sensor header.
+ *      Note: <device_id> is the raw `device_id` / JSON `chip_id` (e.g. "12345678"),
+ *      WITHOUT the "sensor-" prefix used in the X-Sensor header.
  *
  * Migration modes:
  *   $enforceAuth = false : Checks per-device auth when present; falls back to

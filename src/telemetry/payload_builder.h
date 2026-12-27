@@ -19,14 +19,23 @@ struct CompatMeasurement {
   uint32_t maxLoopMicros = 0;
   uint32_t intervalMs = 900000;
   int32_t rssiDbm = 0;
+  // Runtime metadata included on every API upload (OTN-1.3.1+)
+  std::string localIp;     // IPv4 string (e.g. "192.168.1.42"), "" if disconnected
+  std::string wifiSsid;    // Connected WiFi SSID
+  uint64_t uptimeSec = 0;  // Overflow-safe uptime in seconds
 };
 
-// Builds the Sensor.Community v1 compatible JSON payload expected by legacy
-// PHP ingest endpoints.
+// Strips known hardware/portal prefixes (esp8266-, esp32-, esp32-s3-, otn-, sensor-, etc.),
+// keeps only [a-zA-Z0-9_-], and clamps length to 57 chars so "sensor-<ID>" is <= 64 chars.
+std::string normalizeDeviceId(const std::string& rawDeviceId);
+
+// Builds the Sensor Portal / Sensor.Community v1 compatible JSON payload.
+// Sends `chip_id` (matching <ID> in X-Sensor header), legacy `esp8266id` alias,
+// `software_version`, `local_ip`, `wifi_ssid`, `uptime_s`, and `sensordatavalues`.
 bool buildCompatV1Payload(const CompatMeasurement& m, std::string& outJson);
 
-// Formats X-Sensor header value without double-prefixing if deviceId already
-// begins with "esp8266-" or "esp32-".
+// Formats X-Sensor header value neutrally as "sensor-<ID>" (max 64 chars, [a-zA-Z0-9_-]),
+// matching app_normalize_hostname() in Sensor Portal.
 std::string formatCompatSensorHeader(const std::string& deviceId);
 
 }  // namespace otn
