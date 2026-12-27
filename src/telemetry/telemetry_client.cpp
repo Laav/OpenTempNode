@@ -39,7 +39,6 @@ TelemetryAuthDecision evaluateTelemetryAuthPolicy(const DeviceConfig& cfg, bool 
   }
 
   // Bearer / X-API-Key mode.
-  d.sendBearer = true;
   if (cfg.apiUseHmac) {
     // Fail-closed: when HMAC signing is explicitly enabled in bearer mode,
     // never silently downgrade to an unsigned request.
@@ -55,12 +54,14 @@ TelemetryAuthDecision evaluateTelemetryAuthPolicy(const DeviceConfig& cfg, bool 
       return d;
     }
     d.allowed = true;
+    d.sendBearer = true;
     d.sendHmac = true;
     d.hmacKey = hmacKey;
     return d;
   }
 
   d.allowed = true;
+  d.sendBearer = true;
   d.sendHmac = false;
   return d;
 }
