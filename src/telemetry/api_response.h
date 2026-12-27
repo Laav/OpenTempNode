@@ -18,6 +18,7 @@ enum class ApiErrorKind : uint8_t {
   Server = 9,
   Config = 10,
   Payload = 11,
+  TimeNotSynced = 12,
 };
 
 enum class ApiReachability : uint8_t {

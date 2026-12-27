@@ -373,6 +373,29 @@ void test_wifi_tx_power_validation_and_export_import() {
   TEST_ASSERT_EQUAL_UINT8(13, dst.wifiTxPower);
 }
 
+void test_strict_validation_is_atomic_and_checks_port_interval_timeout() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "12345678");
+  cfg.deviceName = "Ongewijzigd";
+  cfg.apiPort = 443;
+  cfg.intervalSec = 900;
+  cfg.timeoutSec = 15;
+  std::string err;
+
+  // First field (device_name) is valid, second field (onewire_pin) is invalid:
+  // cfg MUST remain completely unchanged.
+  TEST_ASSERT_FALSE(deserializeConfigJson(R"({"device_name":"HalfWay","onewire_pin":7})", cfg, true, err));
+  TEST_ASSERT_EQUAL_STRING("Ongewijzigd", cfg.deviceName.c_str());
+
+  TEST_ASSERT_FALSE(deserializeConfigJson(R"({"api_port":0})", cfg, true, err));
+  TEST_ASSERT_FALSE(deserializeConfigJson(R"({"api_port":70000})", cfg, true, err));
+  TEST_ASSERT_FALSE(deserializeConfigJson(R"({"interval_sec":5})", cfg, true, err));
+  TEST_ASSERT_FALSE(deserializeConfigJson(R"({"timeout_sec":120})", cfg, true, err));
+  TEST_ASSERT_EQUAL_UINT16(443, cfg.apiPort);
+  TEST_ASSERT_EQUAL_UINT32(900, cfg.intervalSec);
+  TEST_ASSERT_EQUAL_UINT16(15, cfg.timeoutSec);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_secrets_are_masked_when_include_secrets_false);
@@ -390,5 +413,6 @@ int main() {
   RUN_TEST(test_import_rejects_bad_json_future_version_and_wrong_types);
   RUN_TEST(test_calibration_offsets_validation_and_legacy_defaults);
   RUN_TEST(test_wifi_tx_power_validation_and_export_import);
+  RUN_TEST(test_strict_validation_is_atomic_and_checks_port_interval_timeout);
   return UNITY_END();
 }

@@ -60,6 +60,12 @@ void test_http_temporary_and_rate_limit_errors() {
     TEST_ASSERT_EQUAL_INT(static_cast<int>(ApiErrorKind::Server), static_cast<int>(c.kind));
     TEST_ASSERT_EQUAL_INT(static_cast<int>(ApiReachability::Reachable), static_cast<int>(c.reachability));
   }
+
+  ApiClassification c504 = classifyApiResponse(504, true, "");
+  TEST_ASSERT_FALSE(c504.ok);
+  TEST_ASSERT_FALSE(c504.permanent);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(ApiErrorKind::Timeout), static_cast<int>(c504.kind));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(ApiReachability::Reachable), static_cast<int>(c504.reachability));
 }
 
 void test_transport_dns_timeout_tls_errors() {
@@ -83,6 +89,18 @@ void test_transport_dns_timeout_tls_errors() {
   TEST_ASSERT_TRUE(cfg.permanent);
   TEST_ASSERT_EQUAL_INT(static_cast<int>(ApiErrorKind::Config), static_cast<int>(cfg.kind));
   TEST_ASSERT_EQUAL_INT(static_cast<int>(ApiReachability::Unknown), static_cast<int>(cfg.reachability));
+
+  ApiClassification noKey = classifyApiResponse(-204, false, "");
+  TEST_ASSERT_TRUE(noKey.permanent);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(ApiErrorKind::Config), static_cast<int>(noKey.kind));
+
+  ApiClassification noNtp = classifyApiResponse(-203, false, "");
+  TEST_ASSERT_FALSE(noNtp.permanent);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(ApiErrorKind::TimeNotSynced), static_cast<int>(noNtp.kind));
+  TEST_ASSERT_EQUAL_UINT32(30000, computeRetryDelayMs(ApiErrorKind::TimeNotSynced, 1, 900, 0));
+  TEST_ASSERT_EQUAL_UINT32(60000, computeRetryDelayMs(ApiErrorKind::TimeNotSynced, 2, 900, 0));
+  TEST_ASSERT_EQUAL_UINT32(120000, computeRetryDelayMs(ApiErrorKind::TimeNotSynced, 3, 900, 0));
+  TEST_ASSERT_EQUAL_UINT32(300000, computeRetryDelayMs(ApiErrorKind::TimeNotSynced, 4, 900, 0));
 }
 
 void test_retry_backoff_schedule_and_jitter() {

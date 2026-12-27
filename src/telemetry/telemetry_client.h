@@ -4,12 +4,31 @@
 #include <string>
 
 #include "config/config_schema.h"
+#if !defined(OTN_NATIVE_TEST)
 #include "hal/hal_interfaces.h"
+#endif
 #include "telemetry/api_response.h"
 #include "telemetry/payload_builder.h"
 
 namespace otn {
 
+struct TelemetryAuthDecision {
+  bool allowed = false;
+  bool sendBearer = false;
+  bool sendHmac = false;
+  bool hmacOnly = false;
+  int errorCode = 0;            // 0 when allowed; -202 / -203 / -204 on fail-closed rejection
+  const char* errorMessage = "";
+  std::string hmacKey;          // Secret used for HMAC-SHA256 signing when sendHmac == true
+};
+
+// Pure fail-closed authentication policy evaluator (host-testable).
+// - hmac_only: requires dedicated hmac_secret AND valid NTP time (never sends plaintext key).
+// - bearer + apiUseHmac: requires hmac key (hmac_secret or api_key) AND valid NTP time
+//   (NEVER silently downgrades to unsigned bearer requests).
+TelemetryAuthDecision evaluateTelemetryAuthPolicy(const DeviceConfig& cfg, bool hasValidTime);
+
+#if !defined(OTN_NATIVE_TEST)
 struct TelemetryStatus {
   bool lastAttemptOk = false;
   int lastHttpStatus = 0;
@@ -42,7 +61,10 @@ class TelemetryClient {
                             uint32_t jitterSeed = 0) const;
 
  private:
+  void recordLocalFailure(int statusCode, const std::string& message, bool isTestSend);
+
   TelemetryStatus status_;
 };
+#endif
 
 }  // namespace otn

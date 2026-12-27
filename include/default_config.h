@@ -76,12 +76,18 @@ constexpr size_t kDiagLogCapacity = 10;
 constexpr size_t kDiagLogLineMaxLen = 88;
 #endif
 
-// LittleFS paths
+// LittleFS paths & size limits
 constexpr const char* kConfigFilePath = "/config.json";
 constexpr const char* kConfigBackupPath = "/config.bak";
+constexpr const char* kConfigTmpPath = "/config.json.tmp";
 constexpr const char* kCertStoreIdxPath = "/certs.idx";
 constexpr const char* kCertStoreArPath = "/certs.ar";
 constexpr const char* kPrevDiagLogPath = "/diag_prev.log";
+constexpr size_t kMaxConfigFileBytes = 4096;
+constexpr size_t kMaxImportBodyBytes = 2048;
+constexpr size_t kMaxSetupBodyBytes = 512;
+constexpr uint32_t kMinFirmwareSizeBytes = 65536UL;
+constexpr uint32_t kEsp32MaxOtaSlotBytes = 0x180000UL;  // 1.5 MB (matches esp32_ota_littlefs.csv)
 
 // BearSSL buffer defaults on ESP8266 (conserves ~28 KB heap vs 16K/16K defaults)
 constexpr uint16_t kBearSslRxBuf = 2048;

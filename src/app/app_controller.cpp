@@ -6,9 +6,11 @@
 #include <memory>
 #include <time.h>
 
+#include "app/uptime_clock.h"
 #include "app_version.h"
 #include "default_config.h"
 #include "hal/hal_interfaces.h"
+#include "ota/fw_image_check.h"
 #include "ota/semver.h"
 #include "security/hmac_helper.h"
 
@@ -25,8 +27,7 @@ void AppController::begin() {
 #endif
   delay(100);
   bootMs_ = millis();
-  lastUptimeSampleMs_ = bootMs_;
-  totalUptimeMs_ = bootMs_;
+  uptime::globalClock().reset(bootMs_);
 
   hal::initWatchdog();
   otaPendingVerify_ = hal::hasPendingOtaVerify();
@@ -215,14 +216,21 @@ OtaUpdateInfo AppController::runUpdateCheck() {
 
   const std::string hwKey = hal::getHardwareType();
   if (manifest[hwKey].is<JsonObject>()) {
-    info.downloadUrl = manifest[hwKey]["url"] | "";
-    info.sha256Hex = manifest[hwKey]["sha256"] | "";
+    const std::string url = manifest[hwKey]["url"] | "";
+    const std::string sha = manifest[hwKey]["sha256"] | "";
+    if (url.rfind("https://", 0) == 0 && ota::isValidSha256Hex(sha)) {
+      info.downloadUrl = url;
+      info.sha256Hex = sha;
+    } else if (info.updateAvailable) {
+      info.message = "Nieuwe versie gevonden (" + latest + "), maar manifest mist geldige HTTPS-URL/SHA-256";
+      diag_.add(LogLevel::Warn, info.message);
+    }
   }
 
-  if (info.updateAvailable) {
+  if (info.updateAvailable && !info.downloadUrl.empty()) {
     info.message = "Nieuwe versie beschikbaar (" + latest + ")";
     diag_.add(LogLevel::Info, info.message + " - wacht op handmatige bevestiging");
-  } else {
+  } else if (!info.updateAvailable) {
     info.message = "Up-to-date";
   }
 
@@ -390,10 +398,8 @@ SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) 
   m.rssiDbm = network_.rssi();
   m.localIp = network_.localIpOrEmpty();
   m.wifiSsid = network_.connectedSsid();
-  const uint32_t nowUpMs = millis();
-  totalUptimeMs_ += static_cast<uint32_t>(nowUpMs - lastUptimeSampleMs_);
-  lastUptimeSampleMs_ = nowUpMs;
-  m.uptimeSec = totalUptimeMs_ / 1000ULL;
+  uptime::updateFromMillis(millis());
+  m.uptimeSec = uptime::nowSeconds64();
 
   const std::string updHeader = otaInfo_.updateAvailable ? otaInfo_.latestVersion : "";
   const uint32_t txStartMs = millis();
@@ -429,6 +435,7 @@ SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) 
 
       const auto& txSt = telemetry_.status();
       if (!txSt.lastErrorPermanent &&
+          txSt.lastErrorKind != ApiErrorKind::TimeNotSynced &&
           txSt.consecutiveFailures >= defaults::kMaxConsecutiveFailuresBeforeRestart) {
         diag_.add(LogLevel::Error, "Te veel opeenvolgende tijdelijke API-fouten; gecontroleerde herstart");
         hal::restartDevice();
@@ -481,9 +488,7 @@ void AppController::pollSerialCommands() {
 }
 
 void AppController::loop() {
-  const uint32_t nowUpMs = millis();
-  totalUptimeMs_ += static_cast<uint32_t>(nowUpMs - lastUptimeSampleMs_);
-  lastUptimeSampleMs_ = nowUpMs;
+  uptime::updateFromMillis(millis());
   const uint32_t loopNowUs = micros();
   const uint32_t loopDurUs = loopNowUs - lastLoopStartUs_;
   lastLoopStartUs_ = loopNowUs;
@@ -496,7 +501,7 @@ void AppController::loop() {
   network_.loop();
   web_.loop();
 
-  if (!initialReadDone_ && millis() >= 2000UL) {
+  if (!initialReadDone_ && static_cast<uint32_t>(millis() - bootMs_) >= 2000UL) {
     initialReadDone_ = true;
     tempService_.readNow();
   }

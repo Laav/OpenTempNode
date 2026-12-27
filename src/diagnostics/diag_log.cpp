@@ -5,11 +5,13 @@
 #include <cstring>
 #include <time.h>
 
+#include "app/uptime_clock.h"
+
 namespace otn {
 
 void DiagLog::add(LogLevel level, const char* msg) {
   LogEntry& e = entries_[head_];
-  e.uptimeSec = millis() / 1000UL;
+  e.uptimeSec = uptime::nowSeconds32();
   time_t now = time(nullptr);
   e.epochSec = (static_cast<uint32_t>(now) >= defaults::kMinValidEpoch)
                    ? static_cast<uint32_t>(now)

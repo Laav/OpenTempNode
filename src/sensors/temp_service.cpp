@@ -2,10 +2,12 @@
 
 #include <Arduino.h>
 #include <DHTesp.h>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <time.h>
 
+#include "app/uptime_clock.h"
 #include "OneWireNg_CurrentPlatform.h"
 #include "default_config.h"
 #include "drivers/DSTherm.h"
@@ -84,9 +86,15 @@ void TempService::begin(SensorType type, uint8_t pin, uint8_t sdaPin, uint8_t sc
 }
 
 void TempService::setCalibration(float tempOffsetC, float humOffsetPct, float presOffsetHpa) {
+  const bool changed = (std::fabs(tempOffsetC - tempOffsetC_) > 0.001f) ||
+                       (std::fabs(humOffsetPct - humOffsetPct_) > 0.001f) ||
+                       (std::fabs(presOffsetHpa - presOffsetHpa_) > 0.001f);
   tempOffsetC_ = tempOffsetC;
   humOffsetPct_ = humOffsetPct;
   presOffsetHpa_ = presOffsetHpa;
+  if (changed) {
+    recalculateCalibratedStats(stats_, tempOffsetC_, humOffsetPct_, presOffsetHpa_);
+  }
 }
 
 bool TempService::readNow() {
@@ -182,7 +190,7 @@ bool TempService::readDs18b20() {
     }
   }
 
-  const uint32_t uptimeSec = millis() / 1000UL;
+  const uint32_t uptimeSec = uptime::nowSeconds32();
   const uint32_t epochSec = currentEpochIfValid();
   char diagBuf[128];
 
@@ -234,18 +242,28 @@ bool TempService::readDs18b20() {
 
   bool crcFailed = false;
   long readingMilliC = -127000L;
+  bool confirmed85 = false;
   const char* mode = "scan";
 
   bool ok = tryConvert(DSTherm::SCAN_BUS, false, crcFailed, readingMilliC);
-  if (!ok || (readingMilliC == 85000L && !stats_.hasValidReading) || readingMilliC <= -127000L) {
-    // Fallback 1: explicit 750ms wait (helps clones that misreport busy status during SCAN_BUS).
+  const bool firstSaw85 = (ok && readingMilliC == 85000L);
+  if (!ok || firstSaw85 || readingMilliC <= -127000L) {
+    // Fallback 1: explicit 750ms wait (resolves power-on-reset 85 C glitches and clones
+    // that misreport busy status during SCAN_BUS).
     mode = "750ms";
     ok = tryConvert(DSTherm::MAX_CONV_TIME, false, crcFailed, readingMilliC);
+    if (firstSaw85 && ok && readingMilliC == 85000L && stats_.hasValidReading) {
+      confirmed85 = true;
+    }
   }
-  if (!ok || (readingMilliC == 85000L && !stats_.hasValidReading) || readingMilliC <= -127000L) {
+  if (!ok || (readingMilliC == 85000L && !confirmed85) || readingMilliC <= -127000L) {
     // Fallback 2: parasite power 750ms (helps 2-wire DS18B20 wiring).
+    const bool prevSaw85 = (ok && readingMilliC == 85000L);
     mode = "para";
     ok = tryConvert(DSTherm::MAX_CONV_TIME, true, crcFailed, readingMilliC);
+    if (prevSaw85 && ok && readingMilliC == 85000L && stats_.hasValidReading) {
+      confirmed85 = true;
+    }
   }
 
   snprintf(diagBuf, sizeof(diagBuf),
@@ -259,7 +277,8 @@ bool TempService::readDs18b20() {
     return false;
   }
 
-  const TempSensorStatus status = validateDs18b20MilliC(readingMilliC, stats_.hasValidReading);
+  const TempSensorStatus status = validateDs18b20MilliC(
+      readingMilliC, stats_.hasValidReading, stats_.rawCurrentC, confirmed85);
   recordTempResult(stats_, status, readingMilliC, uptimeSec, epochSec, tempOffsetC_);
   return status == TempSensorStatus::Ok;
 }
@@ -267,8 +286,8 @@ bool TempService::readDs18b20() {
 bool TempService::readDht22() {
   hal::feedWatchdog();
   const uint32_t nowMs = millis();
-  if (lastDhtReadMs_ != 0 && (nowMs - lastDhtReadMs_) < 2200UL) {
-    return stats_.hasValidReading;
+  if (lastDhtReadMs_ != 0 && static_cast<uint32_t>(nowMs - lastDhtReadMs_) < 2200UL) {
+    return (stats_.hasValidReading && stats_.status == TempSensorStatus::Ok);
   }
 
   TempAndHumidity data = g_dht.getTempAndHumidity();
@@ -281,7 +300,7 @@ bool TempService::readDht22() {
     lastDhtReadMs_ = millis();
   }
 
-  const uint32_t uptimeSec = millis() / 1000UL;
+  const uint32_t uptimeSec = uptime::nowSeconds32();
   const uint32_t epochSec = currentEpochIfValid();
   const DHTesp::DHT_ERROR_t dhtErr = g_dht.getStatus();
 
@@ -307,7 +326,7 @@ bool TempService::readDht22() {
 
 bool TempService::readBmp280() {
   hal::feedWatchdog();
-  const uint32_t uptimeSec = millis() / 1000UL;
+  const uint32_t uptimeSec = uptime::nowSeconds32();
   const uint32_t epochSec = currentEpochIfValid();
 
   if (!bmp280_.initialized()) {

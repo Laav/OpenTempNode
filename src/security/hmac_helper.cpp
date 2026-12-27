@@ -25,6 +25,13 @@ inline uint32_t rotr(uint32_t x, uint32_t n) {
   return (x >> n) | (x << (32u - n));
 }
 
+void secureWipe(void* ptr, size_t len) {
+  volatile uint8_t* p = static_cast<volatile uint8_t*>(ptr);
+  while (len--) {
+    *p++ = 0;
+  }
+}
+
 std::string bytesToHex(const uint8_t* data, size_t len) {
   std::string out;
   out.resize(len * 2);
@@ -185,7 +192,10 @@ std::string hmacSha256Hex(const std::string& key, const std::string& message) {
   s->hash = Sha256();
   s->hash.update(s->pad, sizeof(s->pad));
   s->hash.update(s->innerDigest, sizeof(s->innerDigest));
-  return s->hash.finalHex();
+  std::string result = s->hash.finalHex();
+  secureWipe(s->pad, sizeof(s->pad));
+  secureWipe(s->innerDigest, sizeof(s->innerDigest));
+  return result;
 }
 
 std::string buildHmacSigningInput(const std::string& timestamp,

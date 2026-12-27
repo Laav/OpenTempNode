@@ -30,6 +30,7 @@ class NetworkManager {
   NtpStatus ntpStatus() const;
   const char* ntpStatusString() const;
   uint32_t disconnectCount() const { return disconnectCount_; }
+  uint32_t currentRetryDelayMs() const { return currentRetryDelayMs_; }
   uint32_t lastConnectEpoch() const { return lastConnectEpoch_; }
   uint32_t lastConnectUptimeSec() const { return lastConnectUptimeSec_; }
   uint32_t lastDisconnectEpoch() const { return lastDisconnectEpoch_; }
@@ -63,6 +64,8 @@ class NetworkManager {
   bool staStarted_ = false;
   bool ntpConfigured_ = false;
   bool wasConnected_ = false;
+  bool hasConnectedSince_ = false;
+  bool ntpFailedLatched_ = false;
   uint32_t connectAttemptStartMs_ = 0;
   uint32_t nextRetryMs_ = 0;
   uint32_t currentRetryDelayMs_ = 10000;

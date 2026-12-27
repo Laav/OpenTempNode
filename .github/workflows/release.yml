@@ -55,9 +55,11 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install PlatformIO & esptool
-        run: pip install --upgrade platformio esptool
+        run: pip install platformio==6.2.0 esptool
       - name: Fetch Root CAs (Let's Encrypt X1/X2/YR/YE + DigiCert/USERTrust/Sectigo)
         run: python certs/update_certs.py
+      - name: Verify web asset generation (lossless gzip & markers)
+        run: python tools/test_web_assets.py
       - name: Run native unit tests
         run: pio test -e native
       - name: Build all targets & collect binaries
@@ -65,15 +67,18 @@ jobs:
           set -euo pipefail
           mkdir -p dist
 
-          pio run -e esp8266_nodemcu
+          pio run -e esp8266_nodemcu | tee /tmp/pio-esp8266_nodemcu.log
+          python tools/check_fw_budget.py esp8266_nodemcu --build-log /tmp/pio-esp8266_nodemcu.log
           cp .pio/build/esp8266_nodemcu/firmware.bin dist/opentempnode-esp8266-nodemcu.bin
           cp .pio/build/esp8266_nodemcu/firmware.elf dist/opentempnode-esp8266-nodemcu.elf
 
-          pio run -e esp8266_1m
+          pio run -e esp8266_1m | tee /tmp/pio-esp8266_1m.log
+          python tools/check_fw_budget.py esp8266_1m --build-log /tmp/pio-esp8266_1m.log
           cp .pio/build/esp8266_1m/firmware.bin dist/opentempnode-esp8266-1m.bin
           cp .pio/build/esp8266_1m/firmware.elf dist/opentempnode-esp8266-1m.elf
 
-          pio run -e esp32dev
+          pio run -e esp32dev | tee /tmp/pio-esp32dev.log
+          python tools/check_fw_budget.py esp32dev --build-log /tmp/pio-esp32dev.log
           cp .pio/build/esp32dev/firmware.bin dist/opentempnode-esp32dev.bin
           cp .pio/build/esp32dev/firmware.elf dist/opentempnode-esp32dev.elf
           python -m esptool --chip esp32 merge-bin -o dist/opentempnode-esp32dev-merged.bin \
@@ -81,7 +86,8 @@ jobs:
             0x8000 .pio/build/esp32dev/partitions.bin \
             0x10000 .pio/build/esp32dev/firmware.bin
 
-          pio run -e esp32s3
+          pio run -e esp32s3 | tee /tmp/pio-esp32s3.log
+          python tools/check_fw_budget.py esp32s3 --build-log /tmp/pio-esp32s3.log
           cp .pio/build/esp32s3/firmware.bin dist/opentempnode-esp32s3.bin
           cp .pio/build/esp32s3/firmware.elf dist/opentempnode-esp32s3.elf
           python -m esptool --chip esp32s3 merge-bin -o dist/opentempnode-esp32s3-merged.bin \

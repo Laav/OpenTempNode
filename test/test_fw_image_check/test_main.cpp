@@ -76,6 +76,19 @@ void test_cross_target_mismatches_rejected() {
 
   TEST_ASSERT_FALSE(validateFirmwareImageHeader(kEsp32S3Hdr, sizeof(kEsp32S3Hdr), "esp8266-nodemcu", err));
   TEST_ASSERT_TRUE(err.find("ESP32-S3") != std::string::npos);
+
+  // Same CPU (ESP8266) but wrong flash size layout MUST be rejected.
+  TEST_ASSERT_FALSE(validateFirmwareImageHeader(kEsp8266OneMHdr, sizeof(kEsp8266OneMHdr), "esp8266-nodemcu", err));
+  TEST_ASSERT_TRUE(err.find("1 MB") != std::string::npos);
+
+  TEST_ASSERT_FALSE(validateFirmwareImageHeader(kEsp8266NodeMcuHdr, sizeof(kEsp8266NodeMcuHdr), "esp8266-1m", err));
+  TEST_ASSERT_TRUE(err.find("4 MB") != std::string::npos);
+}
+
+void test_sha256_hex_validation() {
+  TEST_ASSERT_TRUE(isValidSha256Hex("0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789abcdef"));
+  TEST_ASSERT_FALSE(isValidSha256Hex("0123456789abcdef"));
+  TEST_ASSERT_FALSE(isValidSha256Hex("z123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
 }
 
 void test_merged_and_invalid_files_rejected() {
@@ -102,5 +115,6 @@ int main() {
   RUN_TEST(test_matching_targets_pass);
   RUN_TEST(test_cross_target_mismatches_rejected);
   RUN_TEST(test_merged_and_invalid_files_rejected);
+  RUN_TEST(test_sha256_hex_validation);
   return UNITY_END();
 }

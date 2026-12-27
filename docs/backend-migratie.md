@@ -1,4 +1,4 @@
-# Backend-notities (`OTN-1.3.1` — Sensor Portal)
+# Backend-notities (`OTN-1.5.0` — Sensor Portal)
 
 OpenTempNode sluit generiek aan op het **Sensor Portal** (en overige Sensor.Community v1-compatibele endpoints) voor **ESP8266**, **ESP32** en **ESP32-S3**. Het serveradres, poort (`443` voor HTTPS), pad (bijv. `/includes/public/meting.inc.php`) en optionele token (`X-Api-Key` / `Authorization: Bearer <token>`) zijn volledig configureerbaar via de webinterface.
 
@@ -104,10 +104,11 @@ Stuurt zowel `BMP280_temperature`, `temperature` als `BMP280_pressure` (in Pa) m
 - **`429`**: rate limiting (tijdelijk; backoff vanaf `60 s`).
 - **`500` / `502` / `503`**: tijdelijke serverfout (backoff `5 → 15 → 30 → 60 → 300 s` + jitter).
 
-## Authenticatiemodi (`OTN-1.3.1`)
+## Authenticatiemodi (`OTN-1.5.0`)
 
-- **`bearer` (standaard, backwards compatible):** stuurt `Authorization: Bearer` en `X-API-Key` mee; eventueel met extra HMAC-handtekening over **`<timestamp>.<body>`**.
+- **`bearer` (standaard, backwards compatible):** stuurt `Authorization: Bearer` en `X-API-Key` mee; eventueel met extra HMAC-handtekening over **`<timestamp>.<body>`**. **Belangrijke gedragswijziging (OTN-1.5.0):** wanneer HMAC in `bearer`-modus is ingeschakeld, werkt de firmware voortaan **fail-closed** en verstuurt zij géén ongesigneerd verzoek meer als geldige NTP-tijd of sleutel ontbreekt (`-203` / `-204`).
 - **`hmac_only`:** stuurt **géén** `Authorization` of `X-API-Key` in klare tekst mee; alleen `X-Timestamp`, `X-Signature` en `X-Sensor`. Tekent **`<timestamp>.<chip_id>.<body>`**, waarbij `<chip_id>` zonder het `sensor-`-voorvoegsel is.
+- **Replaybescherming:** de sensor stuurt geen nonce mee; de ontvangende API valideert het tijdvenster (bijv. ±300 s in `auth_helper.php`) en is verantwoordelijk voor het eventueel dedupliceren van `(device_id, timestamp, signature)` binnen dat venster.
 
 ## Migratie gedeeld token → sleutel per sensor
 
