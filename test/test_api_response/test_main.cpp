@@ -120,9 +120,9 @@ void test_advance_schedule_target_ms() {
   TEST_ASSERT_EQUAL_UINT32(135000UL, advanceScheduleTargetMs(15000UL, 75000UL, 60000UL));
 
   // millis() wraparound (UINT32_MAX rollover):
-  const uint32_t prev = 0xFFFFFF00UL;
-  const uint32_t now = prev + 7000UL;  // wrapped past 0
-  const uint32_t expected = prev + 60000UL;
+  const uint32_t prev = 0xFFFFFF00U;
+  const uint32_t now = static_cast<uint32_t>(prev + 7000U);  // wrapped past 0
+  const uint32_t expected = static_cast<uint32_t>(prev + 60000U);
   TEST_ASSERT_EQUAL_UINT32(expected, advanceScheduleTargetMs(prev, now, 60000UL));
 
   // Zero interval safety fallback (1000 ms).

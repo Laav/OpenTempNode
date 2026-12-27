@@ -60,38 +60,40 @@ jobs:
         run: python certs/update_certs.py
       - name: Run native unit tests
         run: pio test -e native
-      - name: Build all targets
+      - name: Build all targets & collect binaries
         run: |
+          set -euo pipefail
+          mkdir -p dist
+
           pio run -e esp8266_nodemcu
-          pio run -e esp8266_1m
-          pio run -e esp32dev
-          pio run -e esp32s3
-      - name: Prepare release binaries, OTA manifests & Pages site
-        run: |
-          set -e
-          mkdir -p dist pages/ota pages/stable pages/beta
-
-          # App images (safe for pull-OTA)
           cp .pio/build/esp8266_nodemcu/firmware.bin dist/opentempnode-esp8266-nodemcu.bin
-          cp .pio/build/esp8266_1m/firmware.bin dist/opentempnode-esp8266-1m.bin
-          cp .pio/build/esp32dev/firmware.bin dist/opentempnode-esp32dev.bin
-          cp .pio/build/esp32s3/firmware.bin dist/opentempnode-esp32s3.bin
-
-          # ELF symbol files for crash-dump / epc1 addr2line decoding
           cp .pio/build/esp8266_nodemcu/firmware.elf dist/opentempnode-esp8266-nodemcu.elf
-          cp .pio/build/esp8266_1m/firmware.elf dist/opentempnode-esp8266-1m.elf
-          cp .pio/build/esp32dev/firmware.elf dist/opentempnode-esp32dev.elf
-          cp .pio/build/esp32s3/firmware.elf dist/opentempnode-esp32s3.elf
 
-          # Merged images (USB / ESP Web Tools first-time install)
+          pio run -e esp8266_1m
+          cp .pio/build/esp8266_1m/firmware.bin dist/opentempnode-esp8266-1m.bin
+          cp .pio/build/esp8266_1m/firmware.elf dist/opentempnode-esp8266-1m.elf
+
+          pio run -e esp32dev
+          cp .pio/build/esp32dev/firmware.bin dist/opentempnode-esp32dev.bin
+          cp .pio/build/esp32dev/firmware.elf dist/opentempnode-esp32dev.elf
           python -m esptool --chip esp32 merge-bin -o dist/opentempnode-esp32dev-merged.bin \
             0x1000 .pio/build/esp32dev/bootloader.bin \
             0x8000 .pio/build/esp32dev/partitions.bin \
             0x10000 .pio/build/esp32dev/firmware.bin
+
+          pio run -e esp32s3
+          cp .pio/build/esp32s3/firmware.bin dist/opentempnode-esp32s3.bin
+          cp .pio/build/esp32s3/firmware.elf dist/opentempnode-esp32s3.elf
           python -m esptool --chip esp32s3 merge-bin -o dist/opentempnode-esp32s3-merged.bin \
             0x0 .pio/build/esp32s3/bootloader.bin \
             0x8000 .pio/build/esp32s3/partitions.bin \
             0x10000 .pio/build/esp32s3/firmware.bin
+
+          ls -lh dist/
+      - name: Prepare release binaries, OTA manifests & Pages site
+        run: |
+          set -e
+          mkdir -p dist pages/ota pages/stable pages/beta
 
           cp flasher/manifest.json dist/manifest.json
           sed -i "s/\"version\": \".*\"/\"version\": \"${GITHUB_REF_NAME}\"/" dist/manifest.json
