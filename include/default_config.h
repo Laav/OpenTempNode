@@ -41,6 +41,7 @@ constexpr float kMaxHumOffsetPct = 20.0f;
 constexpr float kMinPresOffsetHpa = -50.0f;
 constexpr float kMaxPresOffsetHpa = 50.0f;
 constexpr uint16_t kConfigExportVersion = 1;
+constexpr uint8_t kDefaultWifiTxPowerDbm = 0;  // 0 = default/max (ESP32/ESP32-S3 only)
 constexpr uint8_t kDefaultOneWirePin = OTN_DEFAULT_OW_PIN;
 constexpr uint8_t kDefaultSdaPin = OTN_DEFAULT_SDA_PIN;
 constexpr uint8_t kDefaultSclPin = OTN_DEFAULT_SCL_PIN;
@@ -71,7 +72,7 @@ constexpr uint8_t kMaxConsecutiveFailuresBeforeRestart = 24;
 constexpr size_t kDiagLogCapacity = 24;
 constexpr size_t kDiagLogLineMaxLen = 104;
 #else
-constexpr size_t kDiagLogCapacity = 16;
+constexpr size_t kDiagLogCapacity = 10;
 constexpr size_t kDiagLogLineMaxLen = 88;
 #endif
 

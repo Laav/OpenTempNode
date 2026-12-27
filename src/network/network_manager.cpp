@@ -17,6 +17,24 @@
 
 namespace otn {
 
+#if defined(OTN_TARGET_ESP32)
+namespace {
+void applyEsp32TxPower(uint8_t dbm) {
+  wifi_power_t pwr = WIFI_POWER_19_5dBm;
+  switch (dbm) {
+    case 8: pwr = WIFI_POWER_8_5dBm; break;
+    case 11: pwr = WIFI_POWER_11dBm; break;
+    case 13: pwr = WIFI_POWER_13dBm; break;
+    case 15: pwr = WIFI_POWER_15dBm; break;
+    case 17: pwr = WIFI_POWER_17dBm; break;
+    case 19:
+    default: pwr = WIFI_POWER_19_5dBm; break;
+  }
+  WiFi.setTxPower(pwr);
+}
+}  // namespace
+#endif
+
 void NetworkManager::begin(const DeviceConfig& cfg, const std::string& chipId) {
   chipId_ = chipId;
   apSsid_ = std::string(defaults::kDefaultApPrefix) + chipId_;
@@ -30,12 +48,14 @@ void NetworkManager::applyConfig(const DeviceConfig& cfg) {
   const bool wifiChanged = !initialized_ || (cfg.wifiSsid != ssid_) ||
                            (cfg.wifiPassword != password_) || (newHostname != hostname_);
   const bool ntpChanged = !initialized_ || (cfg.ntpServer1 != ntp1_) || (cfg.ntpServer2 != ntp2_);
+  const bool txPowerChanged = !initialized_ || (cfg.wifiTxPower != txPower_);
 
   ssid_ = cfg.wifiSsid;
   password_ = cfg.wifiPassword;
   hostname_ = newHostname;
   ntp1_ = cfg.ntpServer1;
   ntp2_ = cfg.ntpServer2;
+  txPower_ = cfg.wifiTxPower;
   initialized_ = true;
 
   if (ntpChanged) {
@@ -46,6 +66,13 @@ void NetworkManager::applyConfig(const DeviceConfig& cfg) {
   }
 
   if (!wifiChanged) {
+#if defined(OTN_TARGET_ESP32)
+    if (txPowerChanged) {
+      applyEsp32TxPower(txPower_);
+    }
+#else
+    (void)txPowerChanged;
+#endif
     return;
   }
 
@@ -73,6 +100,9 @@ void NetworkManager::applyConfig(const DeviceConfig& cfg) {
 void NetworkManager::startStaConnect() {
   if (ssid_.empty()) return;
   WiFi.mode(apActive_ ? WIFI_AP_STA : WIFI_STA);
+#if defined(OTN_TARGET_ESP32)
+  applyEsp32TxPower(txPower_);
+#endif
   WiFi.begin(ssid_.c_str(), password_.c_str());
   staStarted_ = true;
   connectAttemptStartMs_ = millis();
@@ -87,6 +117,9 @@ void NetworkManager::startApPortal() {
     apPassword_ = security::formatRandomApPassword(rnd);
   }
   WiFi.mode(ssid_.empty() ? WIFI_AP : WIFI_AP_STA);
+#if defined(OTN_TARGET_ESP32)
+  applyEsp32TxPower(txPower_);
+#endif
   WiFi.softAP(apSsid_.c_str(), apPassword_.c_str());
   delay(50);
   dns_.setErrorReplyCode(DNSReplyCode::NoError);

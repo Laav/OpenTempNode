@@ -56,6 +56,7 @@ class NetworkManager {
   std::string ntp2_;
   std::string apSsid_;
   std::string apPassword_;
+  uint8_t txPower_ = 0;
 
   bool initialized_ = false;
   bool apActive_ = false;

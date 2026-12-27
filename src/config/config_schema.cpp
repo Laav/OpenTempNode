@@ -51,6 +51,9 @@ void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg.tempOffsetC = 0.0f;
   cfg.humOffsetPct = 0.0f;
   cfg.presOffsetHpa = 0.0f;
+  cfg.wifiSsid = "";
+  cfg.wifiPassword = "";
+  cfg.wifiTxPower = defaults::kDefaultWifiTxPowerDbm;
   cfg.apiEnabled = false;
   cfg.apiUseHttps = true;
   cfg.apiHost = "";
@@ -117,6 +120,10 @@ bool isValidHost(const std::string& host) {
   return host.find("://") == std::string::npos;
 }
 
+bool isValidWifiTxPower(uint8_t dbm) {
+  return dbm == 0 || dbm == 8 || dbm == 11 || dbm == 13 || dbm == 15 || dbm == 17 || dbm == 19;
+}
+
 void sanitizeConfig(DeviceConfig& cfg) {
   cfg.schemaVersion = kConfigSchemaVersion;
   cfg.configVersion = defaults::kConfigExportVersion;
@@ -155,6 +162,7 @@ void sanitizeConfig(DeviceConfig& cfg) {
 
   cfg.wifiSsid = clampLen(cfg.wifiSsid, 32);
   cfg.wifiPassword = clampLen(cfg.wifiPassword, 64);
+  if (!isValidWifiTxPower(cfg.wifiTxPower)) cfg.wifiTxPower = defaults::kDefaultWifiTxPowerDbm;
   cfg.apPassword = clampLen(cfg.apPassword, 64);
   cfg.apiHost = clampLen(trimCopy(cfg.apiHost), 128);
   cfg.apiPath = clampLen(trimCopy(cfg.apiPath), 128);
@@ -214,6 +222,7 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
 
   doc["wifi_ssid"] = cfg.wifiSsid;
   doc["wifi_password_set"] = !cfg.wifiPassword.empty();
+  doc["wifi_tx_power"] = cfg.wifiTxPower;
   if (includeSecrets) {
     doc["wifi_password"] = cfg.wifiPassword;
     if (!cfg.apPassword.empty()) {
@@ -272,6 +281,7 @@ bool serializeConfigExportJson(const DeviceConfig& cfg, std::string& outJson) {
   doc["hum_offset_pct"] = roundTenth(cfg.humOffsetPct);
   doc["pres_offset_hpa"] = roundTenth(cfg.presOffsetHpa);
   doc["wifi_ssid"] = cfg.wifiSsid;
+  doc["wifi_tx_power"] = cfg.wifiTxPower;
   doc["api_enabled"] = cfg.apiEnabled;
   doc["api_https"] = cfg.apiUseHttps;
   doc["api_host"] = cfg.apiHost;
@@ -361,7 +371,8 @@ bool deserializeConfigImportJson(const std::string& json, DeviceConfig& cfg,
       !requireNum("onewire_pin") || !requireNum("i2c_sda_pin") || !requireNum("i2c_scl_pin") ||
       !requireNum("api_port") || !requireNum("interval_sec") || !requireNum("timeout_sec") ||
       !requireNum("ota_check_days") || !requireNum("temp_offset_c") ||
-      !requireNum("hum_offset_pct") || !requireNum("pres_offset_hpa")) {
+      !requireNum("hum_offset_pct") || !requireNum("pres_offset_hpa") ||
+      !requireNum("wifi_tx_power")) {
     return false;
   }
 
@@ -507,6 +518,28 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   }
   if (doc["clear_wifi_password"].is<bool>() && doc["clear_wifi_password"].as<bool>()) {
     cfg.wifiPassword.clear();
+  }
+  if (!doc["wifi_tx_power"].isNull()) {
+    if (!doc["wifi_tx_power"].is<int>()) {
+      if (strictValidation) {
+        outError = "Ongeldige waarde voor WiFi-zendvermogen";
+        return false;
+      }
+      appendWarn("ongeldig wifi_tx_power teruggezet naar standaard");
+      cfg.wifiTxPower = defaults::kDefaultWifiTxPowerDbm;
+    } else {
+      const int pwr = doc["wifi_tx_power"].as<int>();
+      if (pwr < 0 || pwr > 255 || !isValidWifiTxPower(static_cast<uint8_t>(pwr))) {
+        if (strictValidation) {
+          outError = "Ongeldige waarde voor WiFi-zendvermogen (kies 0, 8, 11, 13, 15, 17 of 19 dBm)";
+          return false;
+        }
+        appendWarn("ongeldig wifi_tx_power teruggezet naar standaard");
+        cfg.wifiTxPower = defaults::kDefaultWifiTxPowerDbm;
+      } else {
+        cfg.wifiTxPower = static_cast<uint8_t>(pwr);
+      }
+    }
   }
   // AP password is flash-only: ignore it on Web UI updates (strictValidation == true).
   if (!strictValidation && doc["ap_password"].is<const char*>()) {
