@@ -5,45 +5,64 @@
 
 using namespace otn;
 
-void test_compat_v1_payload_matches_legacy_schema() {
+void test_compat_v1_payload_includes_portal_fields_and_runtime_meta() {
   CompatMeasurement m;
   m.deviceId = "12345678";
-  m.softwareVersion = "OTN-1.0.0";
-  m.temperatureC = 11.44f;
+  m.softwareVersion = "OTN-1.3.1";
+  m.temperatureC = 25.00f;  // Explicitly verify 25.00 C is formatted and valid
   m.loopSamples = 33407351;
   m.minLoopMicros = 26;
   m.maxLoopMicros = 1765;
   m.intervalMs = 900000;
   m.rssiDbm = -87;
+  m.localIp = "192.168.1.42";
+  m.wifiSsid = "Mijn \"WiFi\" Netwerk";
+  m.uptimeSec = 4294967296ULL + 123ULL;  // > 32-bit seconds overflow safety check
 
   std::string json;
   TEST_ASSERT_TRUE(buildCompatV1Payload(m, json));
 
   JsonDocument doc;
   TEST_ASSERT_FALSE(deserializeJson(doc, json));
+  TEST_ASSERT_EQUAL_STRING("12345678", doc["chip_id"].as<const char*>());
   TEST_ASSERT_EQUAL_STRING("12345678", doc["esp8266id"].as<const char*>());
-  TEST_ASSERT_EQUAL_STRING("OTN-1.0.0", doc["software_version"].as<const char*>());
+  TEST_ASSERT_EQUAL_STRING("OTN-1.3.1", doc["software_version"].as<const char*>());
+  TEST_ASSERT_EQUAL_STRING("192.168.1.42", doc["local_ip"].as<const char*>());
+  TEST_ASSERT_EQUAL_STRING("Mijn \"WiFi\" Netwerk", doc["wifi_ssid"].as<const char*>());
+  TEST_ASSERT_EQUAL_UINT64(4294967296ULL + 123ULL, doc["uptime_s"].as<uint64_t>());
 
   JsonArray arr = doc["sensordatavalues"].as<JsonArray>();
   TEST_ASSERT_EQUAL_INT(6, arr.size());
   TEST_ASSERT_EQUAL_STRING("DS18B20_temperature", arr[0]["value_type"].as<const char*>());
-  TEST_ASSERT_EQUAL_STRING("11.44", arr[0]["value"].as<const char*>());
+  TEST_ASSERT_EQUAL_STRING("25.00", arr[0]["value"].as<const char*>());
   TEST_ASSERT_EQUAL_STRING("samples", arr[1]["value_type"].as<const char*>());
   TEST_ASSERT_EQUAL_STRING("33407351", arr[1]["value"].as<const char*>());
   TEST_ASSERT_EQUAL_STRING("signal", arr[5]["value_type"].as<const char*>());
   TEST_ASSERT_EQUAL_STRING("-87", arr[5]["value"].as<const char*>());
 }
 
-void test_sensor_header_avoids_double_prefix() {
-  TEST_ASSERT_EQUAL_STRING("esp8266-12345678", formatCompatSensorHeader("12345678").c_str());
-  TEST_ASSERT_EQUAL_STRING("esp8266-12345678", formatCompatSensorHeader("esp8266-12345678").c_str());
-  TEST_ASSERT_EQUAL_STRING("esp32-99887766", formatCompatSensorHeader("esp32-99887766").c_str());
+void test_sensor_header_normalizes_all_hardware_prefixes() {
+  TEST_ASSERT_EQUAL_STRING("sensor-12345678", formatCompatSensorHeader("12345678").c_str());
+  TEST_ASSERT_EQUAL_STRING("sensor-12345678", formatCompatSensorHeader("esp8266-12345678").c_str());
+  TEST_ASSERT_EQUAL_STRING("sensor-99887766", formatCompatSensorHeader("esp32-99887766").c_str());
+  TEST_ASSERT_EQUAL_STRING("sensor-55443322", formatCompatSensorHeader("esp32-s3-55443322").c_str());
+  TEST_ASSERT_EQUAL_STRING("sensor-55443322", formatCompatSensorHeader("esp32s3-55443322").c_str());
+  TEST_ASSERT_EQUAL_STRING("sensor-77889900", formatCompatSensorHeader("ESP32-WROOM-32-77889900").c_str());
+  TEST_ASSERT_EQUAL_STRING("sensor-11223344", formatCompatSensorHeader("otn-11223344").c_str());
+  TEST_ASSERT_EQUAL_STRING("sensor-11223344", formatCompatSensorHeader("sensor-11223344").c_str());
+
+  // Strip invalid chars and enforce <= 64 char total header length
+  const std::string longId = "esp32-s3-" + std::string(80, 'A');
+  const std::string hdr = formatCompatSensorHeader(longId);
+  TEST_ASSERT_TRUE(hdr.size() <= 64);
+  TEST_ASSERT_TRUE(hdr.rfind("sensor-", 0) == 0);
+  TEST_ASSERT_EQUAL_STRING("sensor-AB_12-cd", formatCompatSensorHeader("AB_12-cd!@#").c_str());
 }
 
 void test_dht22_payload_uses_temperature_and_humidity() {
   CompatMeasurement m;
-  m.deviceId = "12345678";
-  m.softwareVersion = "OTN-1.0.0";
+  m.deviceId = "esp32-12345678";
+  m.softwareVersion = "OTN-1.3.1";
   m.sensorType = "dht22";
   m.temperatureC = 21.5f;
   m.hasHumidity = true;
@@ -53,11 +72,17 @@ void test_dht22_payload_uses_temperature_and_humidity() {
   m.maxLoopMicros = 500;
   m.intervalMs = 900000;
   m.rssiDbm = -70;
+  m.localIp = "10.0.0.12";
+  m.wifiSsid = "Kantoor";
+  m.uptimeSec = 3600;
 
   std::string json;
   TEST_ASSERT_TRUE(buildCompatV1Payload(m, json));
   JsonDocument doc;
   TEST_ASSERT_FALSE(deserializeJson(doc, json));
+  TEST_ASSERT_EQUAL_STRING("12345678", doc["chip_id"].as<const char*>());
+  TEST_ASSERT_EQUAL_STRING("10.0.0.12", doc["local_ip"].as<const char*>());
+  TEST_ASSERT_EQUAL_UINT64(3600, doc["uptime_s"].as<uint64_t>());
   JsonArray arr = doc["sensordatavalues"].as<JsonArray>();
   TEST_ASSERT_EQUAL_INT(7, arr.size());
   TEST_ASSERT_EQUAL_STRING("temperature", arr[0]["value_type"].as<const char*>());
@@ -69,7 +94,7 @@ void test_dht22_payload_uses_temperature_and_humidity() {
 void test_bmp280_payload_includes_compat_temperature_and_pressure() {
   CompatMeasurement m;
   m.deviceId = "12345678";
-  m.softwareVersion = "OTN-1.1.0";
+  m.softwareVersion = "OTN-1.3.1";
   m.sensorType = "bmp280";
   m.temperatureC = 19.25f;
   m.hasPressure = true;
@@ -79,11 +104,16 @@ void test_bmp280_payload_includes_compat_temperature_and_pressure() {
   m.maxLoopMicros = 500;
   m.intervalMs = 900000;
   m.rssiDbm = -68;
+  m.localIp = "";
+  m.wifiSsid = "";
+  m.uptimeSec = 0;
 
   std::string json;
   TEST_ASSERT_TRUE(buildCompatV1Payload(m, json));
   JsonDocument doc;
   TEST_ASSERT_FALSE(deserializeJson(doc, json));
+  TEST_ASSERT_EQUAL_STRING("", doc["local_ip"].as<const char*>());
+  TEST_ASSERT_EQUAL_UINT64(0, doc["uptime_s"].as<uint64_t>());
   JsonArray arr = doc["sensordatavalues"].as<JsonArray>();
   TEST_ASSERT_EQUAL_INT(8, arr.size());
   TEST_ASSERT_EQUAL_STRING("BMP280_temperature", arr[0]["value_type"].as<const char*>());
@@ -95,8 +125,8 @@ void test_bmp280_payload_includes_compat_temperature_and_pressure() {
 
 int main() {
   UNITY_BEGIN();
-  RUN_TEST(test_compat_v1_payload_matches_legacy_schema);
-  RUN_TEST(test_sensor_header_avoids_double_prefix);
+  RUN_TEST(test_compat_v1_payload_includes_portal_fields_and_runtime_meta);
+  RUN_TEST(test_sensor_header_normalizes_all_hardware_prefixes);
   RUN_TEST(test_dht22_payload_uses_temperature_and_humidity);
   RUN_TEST(test_bmp280_payload_includes_compat_temperature_and_pressure);
   return UNITY_END();

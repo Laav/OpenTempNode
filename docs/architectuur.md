@@ -2,7 +2,7 @@
 
 Clean-room C++ implementatie (MIT) zonder code uit `opendata-stuttgart/sensors-software`.
 
-## Structuur (bijgewerkt t/m `OTN-1.3.0`)
+## Structuur (bijgewerkt t/m `OTN-1.3.1`)
 
 - `src/app/`: Niet-blokkerende `millis()`-state machine, asynchrone `Test API-verzending` (uitgevoerd vanuit `loop()`), watchdog, `serial_cmd.*` (`OTN?AP` → `OTN:AP {...}` alleen over USB-serieel; op `esp32s3` op zowel `Serial` (native USB) als `Serial0` (UART) met eigen regelbuffers), loopstatistieken (`samples`, `min_micro`, `max_micro`), epoch-gebaseerde updatecontrole (`1–93` dagen met chip-id jitter, 6 uur retry bij fout, nooit automatisch installeren) en ESP32 OTA health-check.
   - *Opmerking over meetinterval:* `nextSendMs_` wordt gezet na afronding van de sensoruitlezing en eventuele synchrone HTTP/HTTPS-verzending (`millis() + intervalSec * 1000`). Bij een interval van 60 s en een ESP8266 HTTPS-handshake van ~6–9 s is de gemeten periode daardoor ~67–71 s. `max_micro` geeft de langste loopiteratie weer (inclusief synchrone netwerkaanroep).

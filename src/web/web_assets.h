@@ -368,7 +368,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
       </div>
       <div class="row">
         <div><label class="f" for="api_host">Serveradres (domein of IP)</label><input id="api_host" maxlength="128" placeholder="bijv. domein.nl"></div>
-        <div><label class="f" for="api_path">API-pad</label><input id="api_path" maxlength="128" placeholder="/api/ingest.php"></div>
+        <div><label class="f" for="api_path">API-pad</label><input id="api_path" maxlength="128" placeholder="/includes/public/meting.inc.php"></div>
       </div>
       <div class="row">
         <div><label class="f" for="timeout_sec">HTTP time-out (sec)</label><input id="timeout_sec" type="number" min="3" max="60"></div>

@@ -61,6 +61,8 @@ class AppController {
   bool initialReadDone_ = false;
   bool otaPendingVerify_ = false;
   uint32_t bootMs_ = 0;
+  uint32_t lastUptimeSampleMs_ = 0;
+  uint64_t totalUptimeMs_ = 0;
 };
 
 }  // namespace otn

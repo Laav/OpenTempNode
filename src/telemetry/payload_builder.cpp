@@ -1,14 +1,74 @@
 #include "telemetry/payload_builder.h"
 
 #include <ArduinoJson.h>
+#include <cctype>
 #include <cstdio>
+#include <cstring>
 
 namespace otn {
 
+namespace {
+
+bool startsWithIgnoreCase(const std::string& s, const char* prefix) {
+  const size_t n = std::strlen(prefix);
+  if (s.size() < n) return false;
+  for (size_t i = 0; i < n; ++i) {
+    if (std::tolower(static_cast<unsigned char>(s[i])) !=
+        std::tolower(static_cast<unsigned char>(prefix[i]))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+}  // namespace
+
+std::string normalizeDeviceId(const std::string& rawDeviceId) {
+  // Ordered longest-first so e.g. "esp32-s3-123" strips to "123" rather than "s3-123".
+  static const char* const kPrefixes[] = {
+      "esp32-wroom-32-", "esp32-wroom-", "esp32wroom32-", "esp32-s3-", "esp32-s2-",
+      "esp32-c3-",       "esp32-c6-",    "esp32s3-",      "esp32s2-",  "esp32c3-",
+      "esp32c6-",        "esp8266-",     "esp32-",        "sensor-",   "otn-",
+  };
+
+  size_t start = 0;
+  size_t end = rawDeviceId.size();
+  while (start < end && std::isspace(static_cast<unsigned char>(rawDeviceId[start]))) ++start;
+  while (end > start && std::isspace(static_cast<unsigned char>(rawDeviceId[end - 1]))) --end;
+  std::string s = rawDeviceId.substr(start, end - start);
+
+  for (const char* p : kPrefixes) {
+    if (startsWithIgnoreCase(s, p)) {
+      const size_t plen = std::strlen(p);
+      if (plen < s.size()) {
+        s = s.substr(plen);
+        break;
+      }
+    }
+  }
+
+  std::string clean;
+  clean.reserve(s.size());
+  for (char c : s) {
+    const unsigned char uc = static_cast<unsigned char>(c);
+    if (std::isalnum(uc) || c == '_' || c == '-') {
+      clean.push_back(c);
+      if (clean.size() >= 57) break;  // "sensor-" (7) + 57 = max 64 chars
+    }
+  }
+  return clean;
+}
+
 bool buildCompatV1Payload(const CompatMeasurement& m, std::string& outJson) {
+  const std::string chipId = normalizeDeviceId(m.deviceId);
+
   JsonDocument doc;
-  doc["esp8266id"] = m.deviceId;
+  doc["chip_id"] = chipId;
+  doc["esp8266id"] = chipId;  // Legacy alias for older Sensor.Community v1 endpoints
   doc["software_version"] = m.softwareVersion;
+  doc["local_ip"] = m.localIp;
+  doc["wifi_ssid"] = m.wifiSsid;
+  doc["uptime_s"] = m.uptimeSec;
 
   JsonArray values = doc["sensordatavalues"].to<JsonArray>();
 
@@ -50,10 +110,7 @@ bool buildCompatV1Payload(const CompatMeasurement& m, std::string& outJson) {
 }
 
 std::string formatCompatSensorHeader(const std::string& deviceId) {
-  if (deviceId.rfind("esp8266-", 0) == 0 || deviceId.rfind("esp32-", 0) == 0) {
-    return deviceId;
-  }
-  return std::string("esp8266-") + deviceId;
+  return std::string("sensor-") + normalizeDeviceId(deviceId);
 }
 
 }  // namespace otn

@@ -1,20 +1,36 @@
-# Backend-notities (`OTN-1.3.0`)
+# Backend-notities (`OTN-1.3.1` — Sensor Portal)
 
-## Verzonden JSON (v1 compatibel met Sensor.Community)
+OpenTempNode sluit generiek aan op het **Sensor Portal** (en overige Sensor.Community v1-compatibele endpoints) voor **ESP8266**, **ESP32** en **ESP32-S3**. Het serveradres, poort (`443` voor HTTPS), pad (bijv. `/includes/public/meting.inc.php`) en optionele token (`X-Api-Key` / `Authorization: Bearer <token>`) zijn volledig configureerbaar via de webinterface.
 
-### DS18B20 (`X-PIN: 13`)
+## Top-level JSON-velden (elke API-upload)
+
+| Veld | Type | Omschrijving |
+| :--- | :--- | :--- |
+| `chip_id` | `string` | Genormaliseerd chip-ID zonder hardwareprefix (exact gelijk aan `<ID>` in `X-Sensor: sensor-<ID>`). |
+| `esp8266id` | `string` | Legacy-alias met exact dezelfde waarde als `chip_id` voor oudere v1-endpoints (`vloot_raw_info()` geeft prioriteit aan `chip_id`). |
+| `software_version` | `string` | Firmwareversie in formaat `OTN-x.y.z` (pre-releases: `OTN-x.y.z-beta.n` / `-rc.n` / `-alpha.n`), passend bij `vloot_versie_rang()` en `vloot_versie_familie()`. |
+| `local_ip` | `string` | Actueel lokaal IPv4-adres (bijv. `"192.168.1.42"`, leeg `""` als niet verbonden). |
+| `wifi_ssid` | `string` | Verbonden WiFi-SSID (netjes JSON-escaped). |
+| `uptime_s` | `integer` | Overflow-safe uptime in seconden (64-bit millisecondenteller, `millis()`-wraparound afgevangen). |
+| `sensordatavalues` | `array` | Array met `{ "value_type": "...", "value": "..." }` meetwaarden (decimale punt). |
+
+## Volledig JSON-voorbeeld (DS18B20, `X-PIN: 13`)
 
 ```json
 {
+  "chip_id": "12345678",
   "esp8266id": "12345678",
-  "software_version": "OTN-1.3.0",
+  "software_version": "OTN-1.3.1",
+  "local_ip": "192.168.1.42",
+  "wifi_ssid": "VoorbeeldWiFi",
+  "uptime_s": 86412,
   "sensordatavalues": [
-    { "value_type": "DS18B20_temperature", "value": "11.44" },
+    { "value_type": "DS18B20_temperature", "value": "19.25" },
     { "value_type": "samples", "value": "33407351" },
     { "value_type": "min_micro", "value": "26" },
     { "value_type": "max_micro", "value": "1765" },
     { "value_type": "interval", "value": "900000" },
-    { "value_type": "signal", "value": "-87" }
+    { "value_type": "signal", "value": "-68" }
   ]
 }
 ```
@@ -23,8 +39,12 @@
 
 ```json
 {
+  "chip_id": "12345678",
   "esp8266id": "12345678",
-  "software_version": "OTN-1.3.0",
+  "software_version": "OTN-1.3.1",
+  "local_ip": "192.168.1.42",
+  "wifi_ssid": "VoorbeeldWiFi",
+  "uptime_s": 3600,
   "sensordatavalues": [
     { "value_type": "temperature", "value": "21.50" },
     { "value_type": "humidity", "value": "48.2" },
@@ -39,12 +59,16 @@
 
 ### BMP280 (`X-PIN: 3`)
 
-Stuurt zowel `BMP280_temperature`, `BMP280_pressure` (in Pa) als `temperature` mee voor directe compatibiliteit met bestaande PHP-validaties:
+Stuurt zowel `BMP280_temperature`, `temperature` als `BMP280_pressure` (in Pa) mee:
 
 ```json
 {
+  "chip_id": "12345678",
   "esp8266id": "12345678",
-  "software_version": "OTN-1.3.0",
+  "software_version": "OTN-1.3.1",
+  "local_ip": "192.168.1.42",
+  "wifi_ssid": "VoorbeeldWiFi",
+  "uptime_s": 3600,
   "sensordatavalues": [
     { "value_type": "BMP280_temperature", "value": "19.25" },
     { "value_type": "temperature", "value": "19.25" },
@@ -64,20 +88,27 @@ Stuurt zowel `BMP280_temperature`, `BMP280_pressure` (in Pa) als `temperature` m
 | :--- | :--- |
 | `Authorization` | `Bearer <api_key>` *(alleen in modus `bearer` als API-key is ingevuld)* |
 | `X-API-Key` | `<api_key>` *(fallback in modus `bearer` als webserver `Authorization` stript)* |
-| `X-Sensor` | `esp8266-12345678` *(geen dubbele prefix als `device_id` al met `esp8266-` of `esp32-` begint)* |
+| `X-Sensor` | `sensor-12345678` *(max. 64 tekens, `[a-zA-Z0-9_-]`; hardwareprefixen zoals `esp8266-`, `esp32-`, `esp32-s3-`, `otn-` worden automatisch omgezet naar `sensor-`, gelijk aan `app_normalize_hostname()`)* |
 | `X-MAC-ID` | `AA:BB:CC:DD:EE:FF` |
 | `X-PIN` | `13` (DS18B20), `7` (DHT22) of `3` (BMP280) |
-| `X-FW-Version` | `OTN-1.3.0` |
+| `X-FW-Version` | `OTN-1.3.1` |
 | `X-HW-Type` | `esp8266-nodemcu` / `esp8266-1m` / `esp32` / `esp32-s3` |
-| `X-Update-Available` | `OTN-1.3.0` *(optioneel, standaard uit in web-GUI)* |
-| `X-Timestamp` / `X-Signature` | HMAC-SHA256: `bearer` tekent `<timestamp>.<body>` (compatibel); `hmac_only` tekent `<timestamp>.<device_id>.<body>` |
+| `X-Update-Available` | `OTN-1.3.1` *(optioneel, standaard uit in web-GUI)* |
+| `X-Timestamp` / `X-Signature` | HMAC-SHA256: `bearer` tekent `<timestamp>.<body>`; `hmac_only` tekent `<timestamp>.<chip_id>.<body>` |
 
-## Authenticatiemodi (`OTN-1.3.0`)
+## HTTP-responsecodes (`Sensor Portal` / `meting.inc.php`)
 
-- **`bearer` (standaard, backwards compatible):** stuurt `Authorization: Bearer` en `X-API-Key` mee; eventueel met extra HMAC-handtekening over **`<timestamp>.<body>`** (gebruikt `hmac_secret` indien ingesteld, anders `api_key`).
-- **`hmac_only`:** stuurt **géén** `Authorization` of `X-API-Key` in klare tekst mee; alleen `X-Timestamp`, `X-Signature` en `X-Sensor`. Tekent **`<timestamp>.<device_id>.<body>`**, waarbij `<device_id>` de kale `device_id` / JSON `esp8266id` is (dus **zonder** het `esp8266-`- of `esp32-`-voorvoegsel van `X-Sensor`). Vereist gesynchroniseerde NTP-tijd én een apart `hmac_secret` aan beide kanten.
+- **`200` / `201` / `204`**: verzending succesvol opgeslagen.
+- **`403`**: authenticatie geweigerd (permanent; geen snelle retry-loop).
+- **`422`**: meting niet verwerkt door server (bijv. sensor niet geregistreerd of databasefout; permanent).
+- **`429`**: rate limiting (tijdelijk; backoff vanaf `60 s`).
+- **`500` / `502` / `503`**: tijdelijke serverfout (backoff `5 → 15 → 30 → 60 → 300 s` + jitter).
+
+## Authenticatiemodi (`OTN-1.3.1`)
+
+- **`bearer` (standaard, backwards compatible):** stuurt `Authorization: Bearer` en `X-API-Key` mee; eventueel met extra HMAC-handtekening over **`<timestamp>.<body>`**.
+- **`hmac_only`:** stuurt **géén** `Authorization` of `X-API-Key` in klare tekst mee; alleen `X-Timestamp`, `X-Signature` en `X-Sensor`. Tekent **`<timestamp>.<chip_id>.<body>`**, waarbij `<chip_id>` zonder het `sensor-`-voorvoegsel is.
 
 ## Migratie gedeeld token → sleutel per sensor
 
-De firmware werkt zowel zonder API-key als met een gedeeld ingest-token (`Authorization: Bearer` of `X-API-Key`).
-Om door te groeien naar een unieke sleutel per sensor of `hmac_only`-authenticatie staat een voorbeeldschema en helper in `backend_example/` (`migration.sql` inclusief `ALTER TABLE` voor bestaande installaties en `auth_helper.php`).
+Zie `backend_example/` (`migration.sql` inclusief MySQL 8-compatibele `ALTER TABLE` en `auth_helper.php`).

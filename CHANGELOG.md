@@ -2,6 +2,20 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-1.3.1` (stable)
+
+Patch-release voor volledige, generieke aansluiting op het **Sensor Portal** (ESP8266, ESP32 en ESP32-S3) met extra runtime-telemetrie bij elke API-upload.
+
+### Wijzigingen
+- **Neutrale sensor-header & `chip_id`:** `formatCompatSensorHeader()` verstuurt voortaan **`X-Sensor: sensor-<ID>`** (max. 64 tekens, `[a-zA-Z0-9_-]`), waarbij bekende hardwareprefixen (`esp8266-`, `esp32-`, `esp32-s3-`, `esp32-wroom-32-`, `otn-`, `sensor-`) automatisch worden genormaliseerd overeenkomstig `app_normalize_hostname()`.
+- **`chip_id` op top-level JSON:** exact gelijk aan `<ID>` in de header (legacy `esp8266id`-alias blijft behouden voor oudere v1-endpoints; `vloot_raw_info()` geeft prioriteit aan `chip_id`). `hmac_only`-handtekeningen tekenen hetzelfde genormaliseerde `chip_id`.
+- **Nieuwe runtime-velden bij elke upload:**
+  - `local_ip` (`string`): actueel lokaal IPv4-adres (`""` als niet verbonden).
+  - `wifi_ssid` (`string`): verbonden WiFi-SSID (JSON-escaped).
+  - `uptime_s` (`integer`): overflow-safe 64-bit uptime in seconden (`millis()`-wraparound afgevangen).
+- **Expliciete HTTP `422`-afhandeling:** toegevoegd in `classifyApiResponse()` als permanente endpoint-/verwerkingsfout (`"HTTP 422: meting niet verwerkt door server (controleer sensorregistratie/data)"`).
+- **Documentatie & placeholders:** `api_path`-placeholder in de web-GUI bijgewerkt naar `/includes/public/meting.inc.php`; `README.md`, `docs/backend-migratie.md` en `backend_example/auth_helper.php` bijgewerkt met **Sensor Portal**-terminologie en compleet JSON-voorbeeld.
+
 ## `OTN-1.3.0` (stable)
 
 Vier nieuwe functionaliteiten bovenop de stabiele `OTN-1.2.5`-basis, met volledige backwards compatibility (bestaande configuraties en API-koppelingen blijven zonder herconfiguratie werken) en zonder zware nieuwe libraries.

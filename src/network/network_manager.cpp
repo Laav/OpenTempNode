@@ -203,6 +203,14 @@ std::string NetworkManager::localIp() const {
   return isConnected() ? std::string(WiFi.localIP().toString().c_str()) : std::string("-");
 }
 
+std::string NetworkManager::localIpOrEmpty() const {
+  return isConnected() ? std::string(WiFi.localIP().toString().c_str()) : std::string();
+}
+
+std::string NetworkManager::connectedSsid() const {
+  return isConnected() ? std::string(WiFi.SSID().c_str()) : std::string();
+}
+
 std::string NetworkManager::apIp() const {
   return apActive_ ? std::string(WiFi.softAPIP().toString().c_str()) : std::string("-");
 }
