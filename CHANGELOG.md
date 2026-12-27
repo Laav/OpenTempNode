@@ -2,6 +2,40 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-1.5.0` (stable)
+
+Grote **Security, Reliability & Stability Update** zonder brekende configuratie- of hardwarewijzigingen (behoudens de gedocumenteerde fail-closed HMAC-wijziging in `bearer`-modus).
+
+### Security
+- **Fail-closed HMAC in `bearer`-modus (`telemetry_client.cpp`):** wanneer `api_hmac` is ingeschakeld, maar nog geen geldige NTP-tijd (`-203`) of geen sleutel (`-204`) beschikbaar is, wordt géén ongesigneerd verzoek meer verstuurd. Zodra NTP synct wordt telemetrie automatisch hervat.
+- **Brute-forcebescherming op lokale login (`web_server_app.cpp`):** na 5 mislukte HTTP Basic Auth-pogingen volgt een tijdelijke blokkade (`HTTP 429` + `Retry-After`: `15s → 30s → 60s → 300s`).
+- **CSRF-hardening (`checkSameOrigin()`):** controleert voortaan zowel `Origin` als `Referer` (strikt authority-match, fail-closed bij lege `Host`).
+- **Lichaamsgroottelimieten & headers:** limieten op `POST /api/setup` (`512 B`) en `POST /api/config` (`2048 B`), plus `X-Frame-Options: DENY` op `/api/config/export`.
+- **ESP8266 flash-groottecontrole & pull-OTA headervalidatie (`fw_image_check.cpp`, `hal_esp8266.cpp`, `hal_esp32.cpp`):** weigert kruisinstallaties tussen `esp8266-1m` en `esp8266-nodemcu` (4 MB+); ook pull-OTA controleert nu de 36-byte imageheader, bestandsgrootte, `https://`, `isValidSha256Hex()` en schakelt redirects uit (`HTTPC_DISABLE_FOLLOW_REDIRECTS`).
+- **Geheugenhygiëne:** volatile wipe van `HmacScratch` buffers in `hmacSha256Hex()` en sanering van bestandsnamen in `DiagLog`.
+
+### Fixed
+- **Configuratieherstel & factory reset (`config_store.cpp`, `web_server_app.cpp`):** controleert nu de retourwaarde van `save()` na back-upherstel en meldt eventuele schrijffouten in `lastLoadWarning()`; `factoryReset()` verifieert mount-status en verwijdering van `/config.json`, `/config.bak` en `/config.json.tmp` en retourneert `HTTP 500` zonder reboot bij falen.
+- **Atomische opslag & corrupte bestandsgroottes (`hal_esp32.cpp`, `hal_esp8266.cpp`):** `storageWriteFileAtomic()` gebruikt `<path>.tmp`, controleert `getWriteError()`, `remove(backup)` en `rename(path, backup)`; `storageReadFile()` begrensd met `maxBytes` tegen OOM.
+- **Atomische configvalidatie (`config_schema.cpp`):** valideert op een kopie zodat een deels ongeldige JSON nooit `cfg` muteert; strikte range-checks op `api_port` (1–65535), `interval_sec` (30–86400) en `timeout_sec` (3–60).
+- **OTA-upload cleanup & underflowbescherming (`web_server_app.cpp`):** voorkomt `uint32_t`-underflow bij `ESP.getFreeSketchSpace() <= 0x1000` en breekt `Update` direct af bij schrijffouten of eerdere foutstatus.
+- **DHT22 snelle heraanroep (`temp_service.cpp`):** voorkomt dat een eerdere leesfout binnen 2,2 s onterecht `true` retourneert.
+- **Alle pre-flight fouten geregistreerd (`telemetry_client.cpp`):** `-200..-204` werken nu `TelemetryStatus` bij (en voorkomen dubbele fouttekst).
+
+### Reliability
+- **Overflow-safe monotonic uptime (`app/uptime_clock.h`):** vervangt alle losse `millis() / 1000UL`-aanroepen in `DiagLog`, `NetworkManager`, `TempService`, `TelemetryClient` en `WebServerApp` (geen 49,7-daagse wraparound).
+- **NTP-status & MFLN-cache rollover-safe:** `ntpFailedLatched_` in `NetworkManager` en `uptime::nowSeconds32()` in de ESP8266 MFLN-cache.
+- **Context-aware DS18B20 85°C-filter (`temp_filter.cpp`, `temp_service.cpp`):** wijst onbevestigde 85°C-sprongen (bijv. brownout-reset) ook na de eerste geldige meting af via een 750 ms retry, zonder echte 85°C-metingen blind te blokkeren.
+- **Stale reading detectie & calibratie-recalculatie:** `rawMin`/`rawMax` herberekent `min`/`max` direct bij gewijzigde calibratie; `reading_stale` markeert verouderde waarden in de UI.
+- **WiFi reconnect jitter & NTP-backoff:** jitter (0–25%, max +15s) op WiFi reconnect; `-203` (`TimeNotSynced`) geclassificeerd als tijdelijk (`30s → 60s → 120s → 300s`) zonder reboot-loop.
+- **ESP8266 `httpGet()` stackveiligheid:** `WiFiClientSecure` en `HTTPClient` op de heap i.p.v. de 4 KB `cont`-stack.
+
+### Improved & Testing
+- **Lossless reproduceerbare webassets (`tools/gen_web_assets.py`):** onveilige regel-minifier vervangen door lossless gzip niveau 9 (`mtime=0`), plus verificatiescript `tools/test_web_assets.py`.
+- **Reproduceerbare builds:** exact gepinde `lib_deps` (`OneWireNg@0.14.2`, `DHTesp@1.19.0`, `ArduinoJson@7.4.3`) en `platformio==6.2.0` in CI/Release; `tools/check_fw_budget.py` bewaakt flash- en RAM-budgetten per hardwarevariant.
+- **Nieuwe regressietests:** `test_config_store`, `test_uptime`, `test_telemetry_auth`, plus uitbreidingen in `test_api_response`, `test_sensor_filter`, `test_fw_image_check` en `test_config`.
+- **Documentatie:** nieuw `docs/hardwaretestplan.md` en `docs/ota-ondertekening-voorstel.md` (ECDSA P-256).
+
 ## `OTN-1.4.0` (stable)
 
 Nieuwe instelbare WiFi TX-power limiet voor ESP32/ESP32-S3 en een rustigere, uniformere webinterface met dynamische paginatitel, status-favicons, compact logboek met bordtijd en vaste footer.

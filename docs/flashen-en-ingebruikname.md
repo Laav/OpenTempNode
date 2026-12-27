@@ -1,6 +1,6 @@
 # Handleiding: firmware installeren & sensor instellen
 
-Deze handleiding helpt je stap voor stap op weg met **OpenTempNode (`OTN-1.3.1`)** op een **ESP8266** (NodeMCU, D1 mini), **ESP32** of **ESP32-S3**. Je hebt geen programmeerkennis nodig.
+Deze handleiding helpt je stap voor stap op weg met **OpenTempNode (`OTN-1.5.0`)** op een **ESP8266** (NodeMCU, D1 mini), **ESP32** of **ESP32-S3**. Je hebt geen programmeerkennis nodig.
 
 ---
 
@@ -76,8 +76,8 @@ Log in met gebruikersnaam **`admin`** en het wachtwoord dat je in stap 3 hebt ge
   ![Tabblad Status](screenshots/01-status.png)
 - **Netwerk:** WiFi wijzigen of terugzetten naar een open netwerk (*WiFi-wachtwoord wissen*).
   ![Tabblad Netwerk](screenshots/02-netwerk.png)
-- **API & Auth:** Vul hier het **serveradres** (bijv. `domein.nl`), het **API-pad** (bijv. `/api/ingest.php`) en *eventueel* een **API-key** in (alleen als jouw server daarom vraagt). Het `device_id` wordt vanzelf uit het bordje overgenomen.
-  ![Tabblad API & Auth](screenshots/03-api-auth.png)
+- **Sensor & API:** Vul hier het **serveradres** (bijv. `domein.nl`), het **API-pad** (bijv. `/includes/public/meting.inc.php`) en *eventueel* een **API-key** in (alleen als jouw server daarom vraagt). Het `device_id` wordt vanzelf uit het bordje overgenomen.
+  ![Tabblad Sensor & API](screenshots/03-api-auth.png)
 - **Systeem:** Gezondheid, vrij geheugen, uptime en recente meldingen.
   ![Tabblad Systeem](screenshots/04-systeem.png)
 - **Onderhoud:** Automatisch *zoeken* naar updates (alleen melden, installeren doe je zelf met **OK – installeer**), handmatige `.bin` upload *(niet op 1 MB flash)*, wachtwoord wijzigen en herstarten.

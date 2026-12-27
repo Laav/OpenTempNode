@@ -11,12 +11,50 @@
 #include <Update.h>
 #endif
 
+#include "app/uptime_clock.h"
 #include "app_version.h"
 #include "generated/web_assets_gz.h"
 #include "hal/hal_interfaces.h"
 #include "ota/fw_image_check.h"
+#include "sensors/temp_filter.h"
 
 namespace otn {
+
+namespace {
+
+std::string sanitizeForLog(const char* raw, size_t maxLen = 64) {
+  if (!raw) return "";
+  std::string out;
+  out.reserve(maxLen);
+  for (size_t i = 0; raw[i] != '\0' && out.size() < maxLen; ++i) {
+    const unsigned char c = static_cast<unsigned char>(raw[i]);
+    if (c >= 0x20 && c <= 0x7E) {
+      out.push_back(static_cast<char>(c));
+    } else {
+      out.push_back('?');
+    }
+  }
+  return out;
+}
+
+String extractAuthority(const String& urlOrOrigin) {
+  String s = urlOrOrigin;
+  if (s.startsWith("http://")) s = s.substring(7);
+  else if (s.startsWith("https://")) s = s.substring(8);
+  const int slash = s.indexOf('/');
+  if (slash >= 0) s = s.substring(0, slash);
+  const int query = s.indexOf('?');
+  if (query >= 0) s = s.substring(0, query);
+  const int hash = s.indexOf('#');
+  if (hash >= 0) s = s.substring(0, hash);
+  return s;
+}
+
+bool isValidOtaManifestEntry(const std::string& url, const std::string& sha256Hex) {
+  return url.rfind("https://", 0) == 0 && ota::isValidSha256Hex(sha256Hex);
+}
+
+}  // namespace
 
 WebServerApp::WebServerApp(ConfigStore& configStore, NetworkManager& network,
                            TempService& tempService, TelemetryClient& telemetry, DiagLog& diag)
@@ -28,10 +66,10 @@ WebServerApp::WebServerApp(ConfigStore& configStore, NetworkManager& network,
 
 void WebServerApp::begin() {
 #if defined(OTN_TARGET_ESP8266)
-  server_.collectHeaders("Origin", "Referer", "Host");
+  server_.collectHeaders("Origin", "Referer", "Host", "Authorization");
 #else
-  static const char* kCollectedHeaders[] = {"Origin", "Referer", "Host"};
-  server_.collectHeaders(kCollectedHeaders, 3);
+  static const char* kCollectedHeaders[] = {"Origin", "Referer", "Host", "Authorization"};
+  server_.collectHeaders(kCollectedHeaders, 4);
 #endif
   registerRoutes();
   server_.begin();
@@ -60,30 +98,95 @@ bool WebServerApp::requireConfiguredAndAuth() {
   return checkAuth();
 }
 
+bool WebServerApp::isAuthLockedOut(uint32_t& outRetryAfterSec) const {
+  outRetryAfterSec = 0;
+  if (!authLocked_) return false;
+  const int32_t remMs = static_cast<int32_t>(authLockUntilMs_ - millis());
+  if (remMs <= 0) return false;
+  outRetryAfterSec = static_cast<uint32_t>((remMs + 999) / 1000);
+  return true;
+}
+
+void WebServerApp::recordAuthFailure() {
+  if (authFailCount_ < 255) ++authFailCount_;
+  if (authFailCount_ < 5) return;
+  uint32_t lockSec = 15UL;
+  if (authFailCount_ >= 8) lockSec = 300UL;
+  else if (authFailCount_ == 7) lockSec = 60UL;
+  else if (authFailCount_ == 6) lockSec = 30UL;
+  authLocked_ = true;
+  authLockUntilMs_ = millis() + (lockSec * 1000UL);
+  diag_.add(LogLevel::Warn, "Herhaalde mislukte loginpoging; tijdelijke blokkade (" +
+                                std::to_string(lockSec) + "s)");
+}
+
+void WebServerApp::resetAuthFailures() {
+  authFailCount_ = 0;
+  authLocked_ = false;
+  authLockUntilMs_ = 0;
+}
+
 bool WebServerApp::checkAuth() {
   const auto& cfg = configStore_.config();
   if (cfg.adminPassword.empty()) return true;
+
+  uint32_t retrySec = 0;
+  if (isAuthLockedOut(retrySec)) {
+    server_.sendHeader("Retry-After", std::to_string(retrySec).c_str());
+    sendMessage(429, false, "Te veel mislukte inlogpogingen; probeer opnieuw over " +
+                                std::to_string(retrySec) + " s");
+    return false;
+  }
+
   if (!server_.authenticate(cfg.adminUser.c_str(), cfg.adminPassword.c_str())) {
+    if (server_.hasHeader("Authorization") && server_.header("Authorization").length() > 0) {
+      recordAuthFailure();
+    }
     server_.requestAuthentication(BASIC_AUTH, "OpenTempNode Admin");
     return false;
   }
+  if (authFailCount_ > 0 || authLocked_) resetAuthFailures();
   return true;
 }
 
 bool WebServerApp::isAuthenticatedSilent() {
   const auto& cfg = configStore_.config();
   if (cfg.adminPassword.empty()) return true;
-  return server_.authenticate(cfg.adminUser.c_str(), cfg.adminPassword.c_str());
+  uint32_t retrySec = 0;
+  if (isAuthLockedOut(retrySec)) return false;
+  if (!server_.authenticate(cfg.adminUser.c_str(), cfg.adminPassword.c_str())) {
+    if (server_.hasHeader("Authorization") && server_.header("Authorization").length() > 0) {
+      recordAuthFailure();
+    }
+    return false;
+  }
+  if (authFailCount_ > 0 || authLocked_) resetAuthFailures();
+  return true;
 }
 
 bool WebServerApp::checkSameOrigin() {
-  if (!server_.hasHeader("Origin")) return true;
-  String origin = server_.header("Origin");
-  String host = server_.header("Host");
-  if (host.length() == 0) return true;
-  if (origin.startsWith("http://")) origin = origin.substring(7);
-  else if (origin.startsWith("https://")) origin = origin.substring(8);
-  return origin.equalsIgnoreCase(host);
+  const String host = server_.header("Host");
+  if (server_.hasHeader("Origin")) {
+    if (host.length() == 0) return false;
+    const String origin = extractAuthority(server_.header("Origin"));
+    return origin.length() > 0 && origin.equalsIgnoreCase(host);
+  }
+  if (server_.hasHeader("Referer")) {
+    if (host.length() == 0) return false;
+    const String ref = extractAuthority(server_.header("Referer"));
+    return ref.length() > 0 && ref.equalsIgnoreCase(host);
+  }
+  return true;
+}
+
+void WebServerApp::abortActiveOta() {
+  if (!otaStarted_) return;
+#if defined(OTN_TARGET_ESP8266)
+  Update.end(false);
+#else
+  Update.abort();
+#endif
+  otaStarted_ = false;
 }
 
 void WebServerApp::sendJson(int code, const std::string& json) {
@@ -171,11 +274,16 @@ void WebServerApp::handlePostSetup() {
     sendMessage(403, false, "Origin niet toegestaan");
     return;
   }
+  const String rawBody = server_.arg("plain");
+  if (rawBody.length() == 0 || static_cast<size_t>(rawBody.length()) > defaults::kMaxSetupBodyBytes) {
+    sendMessage(400, false, "Ongeldige gegevensgrootte");
+    return;
+  }
   hal::resetFreeContStack();
 
   std::unique_ptr<JsonDocument> docPtr(new JsonDocument());
   JsonDocument& doc = *docPtr;
-  if (deserializeJson(doc, server_.arg("plain").c_str())) {
+  if (deserializeJson(doc, rawBody.c_str())) {
     sendMessage(400, false, "Ongeldige gegevens");
     return;
   }
@@ -259,11 +367,14 @@ void WebServerApp::handleGetStatus() {
   doc["partition"] = hal::getActivePartitionName();
   doc["ota_supported"] = hal::supportsOta();
   doc["hw_rollback"] = hal::supportsHardwareRollback();
-  doc["uptime_sec"] = millis() / 1000UL;
+  const uint64_t upSec64 = uptime::nowSeconds64();
+  const uint32_t upSec32 = static_cast<uint32_t>(upSec64);
+  doc["uptime_sec"] = upSec64;
   doc["free_heap"] = hal::getFreeHeap();
   doc["max_alloc"] = hal::getMaxAllocBlock();
   doc["heap_frag"] = hal::getHeapFragmentation();
   doc["reset_reason"] = hal::getResetReason();
+  doc["config_warning"] = configStore_.lastLoadWarning();
 #if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
   doc["reset_info"] = hal::getResetInfo();
   const hal::CrashBreadcrumb prevBc = hal::getPreviousCrashBreadcrumb();
@@ -334,6 +445,10 @@ void WebServerApp::handleGetStatus() {
   doc["i2c_scl_pin"] = tempService_.sclPin();
   doc["last_read_epoch"] = ts.lastValidEpoch;
   doc["last_read_uptime"] = ts.lastValidUptimeSec;
+  doc["reading_stale"] = isReadingStale(ts, upSec32, cfg.intervalSec);
+  doc["reading_age_sec"] = (ts.hasValidReading && upSec32 >= ts.lastValidUptimeSec)
+                               ? (upSec32 - ts.lastValidUptimeSec)
+                               : 0UL;
 
   doc["last_send_epoch"] = tx.lastSuccessEpoch;
   doc["last_send_uptime"] = tx.lastSuccessUptimeSec;
@@ -352,12 +467,13 @@ void WebServerApp::handleGetStatus() {
   doc["tx_ok"] = tx.successCount;
   doc["tx_fail"] = tx.failureCount;
   doc["last_tx_error"] = tx.lastError;
+  doc["retry_delay_sec"] = telemetry_.nextRetryDelayMs(cfg.intervalSec, 0) / 1000UL;
 
   doc["ota_update_available"] = ota.updateAvailable;
   doc["ota_latest_version"] = ota.latestVersion;
   doc["ota_channel"] = ota.channel.empty() ? cfg.otaChannel : ota.channel;
   doc["ota_can_install"] = (hal::supportsOta() && ota.updateAvailable &&
-                            !ota.downloadUrl.empty() && ota.sha256Hex.size() == 64);
+                            isValidOtaManifestEntry(ota.downloadUrl, ota.sha256Hex));
   doc["ota_message"] = ota.message;
   doc["ota_last_check_epoch"] = ota.lastCheckEpoch;
 
@@ -405,6 +521,10 @@ void WebServerApp::handlePostConfig() {
   hal::resetFreeContStack();
 
   const std::string body = server_.arg("plain").c_str();
+  if (body.empty() || body.size() > defaults::kMaxImportBodyBytes) {
+    sendMessage(400, false, "Ongeldige configuratiegrootte (max 2048 bytes)");
+    return;
+  }
   const std::string prevManifestUrl = configStore_.config().otaManifestUrl;
   std::unique_ptr<DeviceConfig> candPtr(new DeviceConfig(configStore_.config()));
   DeviceConfig& candidate = *candPtr;
@@ -454,6 +574,7 @@ void WebServerApp::handleExportConfig() {
   }
   server_.sendHeader("Cache-Control", "no-store");
   server_.sendHeader("X-Content-Type-Options", "nosniff");
+  server_.sendHeader("X-Frame-Options", "DENY");
   server_.sendHeader("Content-Disposition", "attachment; filename=\"opentempnode-config.json\"");
   server_.send(200, "application/json; charset=utf-8", out.c_str());
 }
@@ -564,7 +685,11 @@ void WebServerApp::handleFactoryReset() {
     return;
   }
   std::string err;
-  configStore_.factoryReset(hal::getChipIdString(), err);
+  if (!configStore_.factoryReset(hal::getChipIdString(), err)) {
+    diag_.add(LogLevel::Error, std::string("Fabrieksreset mislukt: ") + err);
+    sendMessage(500, false, err.empty() ? "Fabrieksreset mislukt" : err);
+    return;
+  }
   diag_.add(LogLevel::Warn, "Fabrieksinstellingen hersteld");
   pendingReboot_ = true;
   rebootAtMs_ = millis() + 800;
@@ -581,7 +706,7 @@ void WebServerApp::handleOtaCheck() {
   doc["channel"] = info.channel;
   doc["update_available"] = info.updateAvailable;
   doc["can_install"] = (hal::supportsOta() && info.updateAvailable &&
-                        !info.downloadUrl.empty() && info.sha256Hex.size() == 64);
+                        isValidOtaManifestEntry(info.downloadUrl, info.sha256Hex));
   doc["message"] = info.message;
 
   std::string out;
@@ -614,8 +739,8 @@ void WebServerApp::handleOtaInstall() {
     sendMessage(400, false, "Geen nieuwere versie beschikbaar");
     return;
   }
-  if (info.downloadUrl.empty() || info.sha256Hex.size() != 64) {
-    sendMessage(400, false, "Manifest bevat geen geldige download-URL of SHA-256 voor dit hardwaretype");
+  if (!isValidOtaManifestEntry(info.downloadUrl, info.sha256Hex)) {
+    sendMessage(400, false, "Manifest bevat geen geldige HTTPS download-URL of SHA-256 voor dit hardwaretype");
     return;
   }
 
@@ -666,7 +791,7 @@ void WebServerApp::handleOtaUploadChunk() {
       otaError_ = "Stel eerst een admin-wachtwoord in onder Onderhoud voordat je firmware uploadt";
       return;
     }
-    diag_.add(LogLevel::Info, std::string("OTA upload gestart: ") + upload.filename.c_str());
+    diag_.add(LogLevel::Info, "OTA upload gestart: " + sanitizeForLog(upload.filename.c_str()));
   } else if (upload.status == UPLOAD_FILE_WRITE && otaError_.empty()) {
     hal::feedWatchdog();
     const uint8_t* ptr = upload.buf;
@@ -694,7 +819,12 @@ void WebServerApp::handleOtaUploadChunk() {
         return;
       }
 #if defined(OTN_TARGET_ESP8266)
-      uint32_t maxSketchSpace = (ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000;
+      const uint32_t freeSketch = ESP.getFreeSketchSpace();
+      if (freeSketch <= 0x1000UL) {
+        otaError_ = "Onvoldoende OTA-flashruimte beschikbaar";
+        return;
+      }
+      const uint32_t maxSketchSpace = (freeSketch - 0x1000UL) & 0xFFFFF000UL;
       if (!Update.begin(maxSketchSpace, U_FLASH)) {
         otaError_ = Update.getErrorString().c_str();
         return;
@@ -712,6 +842,7 @@ void WebServerApp::handleOtaUploadChunk() {
 #else
         otaError_ = Update.errorString();
 #endif
+        abortActiveOta();
         return;
       }
     }
@@ -723,9 +854,14 @@ void WebServerApp::handleOtaUploadChunk() {
 #else
         otaError_ = Update.errorString();
 #endif
+        abortActiveOta();
       }
     }
-  } else if (upload.status == UPLOAD_FILE_END && otaError_.empty()) {
+  } else if (upload.status == UPLOAD_FILE_END) {
+    if (!otaError_.empty()) {
+      abortActiveOta();
+      return;
+    }
     if (!otaHeaderChecked_) {
       std::string hdrErr;
       if (!ota::validateFirmwareImageHeader(otaHeaderBuf_, otaHeaderLen_,
@@ -751,27 +887,24 @@ void WebServerApp::handleOtaUploadChunk() {
 #endif
     }
   } else if (upload.status == UPLOAD_FILE_ABORTED) {
-    if (otaStarted_) {
-#if defined(OTN_TARGET_ESP8266)
-      Update.end(false);
-#else
-      Update.abort();
-#endif
-      otaStarted_ = false;
-    }
+    abortActiveOta();
     otaError_ = "OTA upload afgebroken";
   }
 }
 
 void WebServerApp::handleOtaUploadResult() {
   if (!requireConfiguredAndAuth()) return;
-  if (otaOk_) {
+  const bool ok = otaOk_;
+  const std::string err = otaError_;
+  otaOk_ = false;
+  otaError_.clear();
+  if (ok) {
     pendingReboot_ = true;
     rebootAtMs_ = millis() + 800;
     sendMessage(200, true, "Firmware bijgewerkt; herstart...");
   } else {
-    diag_.add(LogLevel::Error, std::string("OTA fout: ") + otaError_);
-    sendMessage(500, false, otaError_.empty() ? "OTA mislukt" : otaError_);
+    diag_.add(LogLevel::Error, std::string("OTA fout: ") + err);
+    sendMessage(500, false, err.empty() ? "OTA mislukt" : err);
   }
 }
 

@@ -1,0 +1,172 @@
+#include <map>
+#include <string>
+#include <unity.h>
+
+#include "config/config_store.h"
+#include "default_config.h"
+
+using namespace otn;
+
+namespace {
+
+struct FakeFs {
+  bool mounted = true;
+  bool failWrite = false;
+  std::string failRemovePath;
+  std::map<std::string, std::string> files;
+};
+
+FakeFs g_fs;
+
+bool fakeBegin() { return g_fs.mounted; }
+
+bool fakeExists(const char* path) {
+  return g_fs.mounted && path && g_fs.files.find(path) != g_fs.files.end();
+}
+
+bool fakeReadFile(const char* path, std::string& out) {
+  if (!g_fs.mounted || !path) return false;
+  auto it = g_fs.files.find(path);
+  if (it == g_fs.files.end()) return false;
+  out = it->second;
+  return true;
+}
+
+bool fakeWriteAtomic(const char* path, const char* backupPath, const std::string& content) {
+  if (!g_fs.mounted || g_fs.failWrite || !path) return false;
+  if (backupPath && g_fs.files.count(path) > 0) {
+    g_fs.files[backupPath] = g_fs.files[path];
+  }
+  g_fs.files[path] = content;
+  return true;
+}
+
+bool fakeRemove(const char* path) {
+  if (!g_fs.mounted || !path) return false;
+  if (!g_fs.failRemovePath.empty() && g_fs.failRemovePath == path) return false;
+  return g_fs.files.erase(path) > 0;
+}
+
+ConfigStorageOps makeOps() {
+  ConfigStorageOps ops;
+  ops.begin = fakeBegin;
+  ops.exists = fakeExists;
+  ops.readFile = fakeReadFile;
+  ops.writeFileAtomic = fakeWriteAtomic;
+  ops.remove = fakeRemove;
+  return ops;
+}
+
+void resetFs() {
+  g_fs = FakeFs{};
+}
+
+}  // namespace
+
+void test_begin_fresh_install_does_not_write() {
+  resetFs();
+  ConfigStore store(makeOps());
+  TEST_ASSERT_TRUE(store.begin("12345678"));
+  TEST_ASSERT_FALSE(store.loadedFromFlash());
+  TEST_ASSERT_FALSE(store.restoredFromBackup());
+  TEST_ASSERT_TRUE(store.lastLoadWarning().empty());
+  TEST_ASSERT_TRUE(g_fs.files.empty());
+  TEST_ASSERT_EQUAL_STRING("12345678", store.config().deviceId.c_str());
+}
+
+void test_begin_restores_backup_and_rewrites_main() {
+  resetFs();
+  g_fs.files[defaults::kConfigFilePath] = "{corrupt json";
+  g_fs.files[defaults::kConfigBackupPath] =
+      R"({"device_name":"VanBackup","device_id":"87654321","wifi_ssid":"Thuis","api_host":"api.test","api_enabled":true})";
+
+  ConfigStore store(makeOps());
+  TEST_ASSERT_TRUE(store.begin("11111111"));
+  TEST_ASSERT_TRUE(store.loadedFromFlash());
+  TEST_ASSERT_TRUE(store.restoredFromBackup());
+  TEST_ASSERT_EQUAL_STRING("VanBackup", store.config().deviceName.c_str());
+  TEST_ASSERT_EQUAL_STRING("87654321", store.config().deviceId.c_str());
+  TEST_ASSERT_TRUE(store.lastLoadWarning().find("back-up") != std::string::npos);
+  TEST_ASSERT_TRUE(store.lastLoadWarning().find("mislukt") == std::string::npos);
+  TEST_ASSERT_TRUE(g_fs.files[defaults::kConfigFilePath].find("VanBackup") != std::string::npos);
+}
+
+void test_begin_backup_restore_reports_save_failure() {
+  resetFs();
+  g_fs.failWrite = true;
+  g_fs.files[defaults::kConfigFilePath] = "{corrupt";
+  g_fs.files[defaults::kConfigBackupPath] = R"({"device_name":"BackupOK","device_id":"22222222"})";
+
+  ConfigStore store(makeOps());
+  TEST_ASSERT_TRUE(store.begin("11111111"));
+  TEST_ASSERT_TRUE(store.loadedFromFlash());
+  TEST_ASSERT_TRUE(store.restoredFromBackup());
+  TEST_ASSERT_EQUAL_STRING("BackupOK", store.config().deviceName.c_str());
+  // Regression guard: save() failure during backup restore MUST be surfaced.
+  TEST_ASSERT_TRUE(store.lastLoadWarning().find("terugschrijven") != std::string::npos);
+  TEST_ASSERT_TRUE(store.lastLoadWarning().find("mislukt") != std::string::npos);
+}
+
+void test_begin_both_corrupt_sets_warning_and_uses_defaults() {
+  resetFs();
+  g_fs.files[defaults::kConfigFilePath] = "{bad1";
+  g_fs.files[defaults::kConfigBackupPath] = "{bad2";
+
+  ConfigStore store(makeOps());
+  TEST_ASSERT_TRUE(store.begin("33333333"));
+  TEST_ASSERT_FALSE(store.loadedFromFlash());
+  TEST_ASSERT_FALSE(store.lastLoadWarning().empty());
+  TEST_ASSERT_EQUAL_STRING("33333333", store.config().deviceId.c_str());
+}
+
+void test_save_failure_preserves_loaded_flag() {
+  resetFs();
+  g_fs.failWrite = true;
+  ConfigStore store(makeOps());
+  TEST_ASSERT_TRUE(store.begin("44444444"));
+  std::string err;
+  TEST_ASSERT_FALSE(store.save(err));
+  TEST_ASSERT_FALSE(err.empty());
+  TEST_ASSERT_FALSE(store.loadedFromFlash());
+}
+
+void test_factory_reset_checks_mount_and_remove_failures() {
+  resetFs();
+  g_fs.files[defaults::kConfigFilePath] = R"({"device_name":"A"})";
+  g_fs.files[defaults::kConfigBackupPath] = R"({"device_name":"B"})";
+  g_fs.files[defaults::kConfigTmpPath] = "partial";
+
+  // Unmounted filesystem MUST fail factoryReset().
+  g_fs.mounted = false;
+  ConfigStore store(makeOps());
+  std::string err;
+  TEST_ASSERT_FALSE(store.factoryReset("55555555", err));
+  TEST_ASSERT_FALSE(err.empty());
+
+  // Failed removal of config.bak MUST fail factoryReset().
+  g_fs.mounted = true;
+  g_fs.failRemovePath = defaults::kConfigBackupPath;
+  err.clear();
+  TEST_ASSERT_FALSE(store.factoryReset("55555555", err));
+  TEST_ASSERT_TRUE(err.find("config.bak") != std::string::npos);
+
+  // Full success removes main, backup, and stale tmp file.
+  g_fs.failRemovePath.clear();
+  err.clear();
+  TEST_ASSERT_TRUE(store.factoryReset("55555555", err));
+  TEST_ASSERT_TRUE(err.empty());
+  TEST_ASSERT_TRUE(g_fs.files.empty());
+  TEST_ASSERT_FALSE(store.loadedFromFlash());
+  TEST_ASSERT_EQUAL_STRING("55555555", store.config().deviceId.c_str());
+}
+
+int main() {
+  UNITY_BEGIN();
+  RUN_TEST(test_begin_fresh_install_does_not_write);
+  RUN_TEST(test_begin_restores_backup_and_rewrites_main);
+  RUN_TEST(test_begin_backup_restore_reports_save_failure);
+  RUN_TEST(test_begin_both_corrupt_sets_warning_and_uses_defaults);
+  RUN_TEST(test_save_failure_preserves_loaded_flag);
+  RUN_TEST(test_factory_reset_checks_mount_and_remove_failures);
+  return UNITY_END();
+}

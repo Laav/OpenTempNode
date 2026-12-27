@@ -68,8 +68,12 @@ class WebServerApp {
   bool needsInitialSetup() const;
   bool requireConfiguredAndAuth();
   bool checkAuth();
+  bool isAuthLockedOut(uint32_t& outRetryAfterSec) const;
+  void recordAuthFailure();
+  void resetAuthFailures();
   bool isAuthenticatedSilent();
   bool checkSameOrigin();
+  void abortActiveOta();
   void sendJson(int code, const std::string& json);
   void sendMessage(int code, bool ok, const std::string& msg);
   void registerRoutes();
@@ -111,6 +115,9 @@ class WebServerApp {
   uint32_t rebootAtMs_ = 0;
   bool pendingConfigApply_ = false;
   uint32_t applyConfigAtMs_ = 0;
+  uint8_t authFailCount_ = 0;
+  bool authLocked_ = false;
+  uint32_t authLockUntilMs_ = 0;
   bool otaOk_ = false;
   bool otaStarted_ = false;
   bool otaHeaderChecked_ = false;

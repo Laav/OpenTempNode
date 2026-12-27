@@ -14,8 +14,10 @@
 #include <memory>
 #include <time.h>
 
+#include "app/uptime_clock.h"
 #include "app_version.h"
 #include "default_config.h"
+#include "ota/fw_image_check.h"
 #include "security/hmac_helper.h"
 #include "trust_anchors.h"
 
@@ -225,19 +227,19 @@ struct MflnCacheEntry {
   uint16_t port = 0;
   bool mfln2048 = false;
   bool valid = false;
-  uint32_t cachedAtMs = 0;
+  uint32_t cachedAtSec = 0;
 };
 
 constexpr size_t kMflnCacheSize = 4;
-constexpr uint32_t kMflnCacheTtlMs = 86400000UL;  // 24 hours
+constexpr uint32_t kMflnCacheTtlSec = 86400UL;  // 24 hours
 MflnCacheEntry g_mflnCache[kMflnCacheSize] = {};
 size_t g_mflnNextSlot = 0;
 
 bool lookupMflnCache(const std::string& host, uint16_t port, bool& outMfln) {
-  const uint32_t now = millis();
+  const uint32_t nowSec = uptime::nowSeconds32();
   for (const auto& entry : g_mflnCache) {
     if (entry.valid && entry.port == port && host == entry.host &&
-        (now - entry.cachedAtMs) < kMflnCacheTtlMs) {
+        (nowSec - entry.cachedAtSec) < kMflnCacheTtlSec) {
       outMfln = entry.mfln2048;
       return true;
     }
@@ -250,7 +252,7 @@ void storeMflnCache(const std::string& host, uint16_t port, bool mfln) {
   for (auto& entry : g_mflnCache) {
     if (entry.valid && entry.port == port && host == entry.host) {
       entry.mfln2048 = mfln;
-      entry.cachedAtMs = millis();
+      entry.cachedAtSec = uptime::nowSeconds32();
       return;
     }
   }
@@ -260,7 +262,7 @@ void storeMflnCache(const std::string& host, uint16_t port, bool mfln) {
   slot.port = port;
   slot.mfln2048 = mfln;
   slot.valid = true;
-  slot.cachedAtMs = millis();
+  slot.cachedAtSec = uptime::nowSeconds32();
   g_mflnNextSlot = (g_mflnNextSlot + 1) % kMflnCacheSize;
 }
 
@@ -468,40 +470,63 @@ bool storageExists(const char* path) {
   return g_storageMounted && LittleFS.exists(path);
 }
 
-bool storageReadFile(const char* path, std::string& out) {
-  if (!g_storageMounted) return false;
+bool storageReadFile(const char* path, std::string& out, size_t maxBytes) {
+  if (!g_storageMounted || !path) return false;
   File f = LittleFS.open(path, "r");
   if (!f) return false;
-  out.clear();
-  out.reserve(f.size());
-  while (f.available()) {
-    out.push_back(static_cast<char>(f.read()));
+  const size_t fsize = static_cast<size_t>(f.size());
+  if (fsize > maxBytes) {
+    f.close();
+    out.clear();
+    return false;
   }
+  out.clear();
+  out.reserve(fsize);
+  while (f.available() && out.size() < maxBytes) {
+    const int ch = f.read();
+    if (ch < 0) break;
+    out.push_back(static_cast<char>(ch));
+  }
+  const bool truncated = f.available() > 0;
   f.close();
+  if (truncated) {
+    out.clear();
+    return false;
+  }
   return true;
 }
 
 bool storageWriteFileAtomic(const char* path, const char* backupPath, const std::string& content) {
-  if (!g_storageMounted) return false;
-  const char* tmpPath = "/config.tmp";
-  File f = LittleFS.open(tmpPath, "w");
+  if (!g_storageMounted || !path || content.size() > 8192) return false;
+  const std::string tmpPath = std::string(path) + ".tmp";
+  File f = LittleFS.open(tmpPath.c_str(), "w");
   if (!f) return false;
-  size_t written = f.write(reinterpret_cast<const uint8_t*>(content.data()), content.size());
+  const size_t written = f.write(reinterpret_cast<const uint8_t*>(content.data()), content.size());
+  const int writeErr = f.getWriteError();
   f.flush();
   f.close();
-  if (written != content.size()) {
-    LittleFS.remove(tmpPath);
+  if (written != content.size() || writeErr != 0) {
+    LittleFS.remove(tmpPath.c_str());
     return false;
   }
+  bool movedOldToBackup = false;
   if (backupPath && LittleFS.exists(path)) {
-    LittleFS.remove(backupPath);
-    LittleFS.rename(path, backupPath);
+    if (LittleFS.exists(backupPath) && !LittleFS.remove(backupPath)) {
+      LittleFS.remove(tmpPath.c_str());
+      return false;
+    }
+    if (!LittleFS.rename(path, backupPath)) {
+      LittleFS.remove(tmpPath.c_str());
+      return false;
+    }
+    movedOldToBackup = true;
   }
-  if (!LittleFS.rename(tmpPath, path)) {
+  if (!LittleFS.rename(tmpPath.c_str(), path)) {
     // Attempt rollback from backup if rename failed
-    if (backupPath && LittleFS.exists(backupPath)) {
+    if (movedOldToBackup && backupPath && LittleFS.exists(backupPath)) {
       LittleFS.rename(backupPath, path);
     }
+    LittleFS.remove(tmpPath.c_str());
     return false;
   }
   return true;
@@ -619,7 +644,9 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
   const uint32_t timeoutMs = static_cast<uint32_t>(timeoutSec) * 1000UL;
 
   if (useHttps) {
-    BearSSL::WiFiClientSecure client;
+    // Heap-allocate client and HTTPClient (declared in LIFO order) to spare ESP8266 4KB cont-stack.
+    std::unique_ptr<BearSSL::WiFiClientSecure> clientPtr(new BearSSL::WiFiClientSecure());
+    BearSSL::WiFiClientSecure& client = *clientPtr;
     setCrashBreadcrumb("GET:TRUST");
     if (!prepareBearSslTrust(client, res.error)) {
       res.statusCode = -100;
@@ -634,7 +661,8 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
       client.setBufferSizes(defaults::kBearSslRxBuf, defaults::kBearSslTxBuf);
     }
     client.setSSLVersion(BR_TLS12, BR_TLS12);
-    HTTPClient http;
+    std::unique_ptr<HTTPClient> httpPtr(new HTTPClient());
+    HTTPClient& http = *httpPtr;
     http.setTimeout(timeoutMs);
     http.setReuse(false);
     setCrashBreadcrumb("GET:BEGIN");
@@ -671,10 +699,10 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
         }
       }
     } else {
-      char sslErr[96];
-      int errCode = client.getLastSSLError(sslErr, sizeof(sslErr));
+      std::unique_ptr<char[]> sslErr(new char[96]);
+      int errCode = client.getLastSSLError(sslErr.get(), 96);
       res.error = (errCode != 0)
-                      ? std::string("TLS fout ") + std::to_string(errCode) + ": " + sslErr
+                      ? std::string("TLS fout ") + std::to_string(errCode) + ": " + sslErr.get()
                       : std::string(http.errorToString(res.statusCode).c_str());
     }
     http.end();
@@ -746,7 +774,7 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
     outError = "Pull-OTA vereist HTTPS URL";
     return false;
   }
-  if (expectedSha256Hex.size() != 64) {
+  if (!ota::isValidSha256Hex(expectedSha256Hex)) {
     outError = "Pull-OTA vereist een geldige SHA-256 checksum (64 hex tekens)";
     return false;
   }
@@ -774,6 +802,7 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
   std::unique_ptr<HTTPClient> httpPtr(new HTTPClient());
   HTTPClient& http = *httpPtr;
   http.setTimeout(timeoutMs);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   if (!http.begin(client, url.c_str())) {
     outError = "OTA HTTP begin() mislukt";
     return false;
@@ -790,15 +819,17 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
     return false;
   }
 
-  int contentLen = http.getSize();
-  if (contentLen <= 0) {
-    outError = "OTA server stuurde geen geldige Content-Length";
+  const uint32_t freeSketch = ESP.getFreeSketchSpace();
+  if (freeSketch <= 0x1000UL) {
+    outError = "Onvoldoende OTA-flashruimte beschikbaar";
     http.end();
     return false;
   }
-
-  if (!Update.begin(static_cast<size_t>(contentLen), U_FLASH)) {
-    outError = std::string("Update.begin mislukt: ") + Update.getErrorString().c_str();
+  const uint32_t maxSketchSpace = (freeSketch - 0x1000UL) & 0xFFFFF000UL;
+  int contentLen = http.getSize();
+  if (contentLen < static_cast<int>(defaults::kMinFirmwareSizeBytes) ||
+      static_cast<uint32_t>(contentLen) > maxSketchSpace) {
+    outError = "OTA firmwaregrootte ongeldig of te groot voor beschikbare flashruimte";
     http.end();
     return false;
   }
@@ -809,6 +840,9 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
   std::unique_ptr<uint8_t[]> buf(new uint8_t[kBufSize]);
   size_t remaining = static_cast<size_t>(contentLen);
   uint32_t lastProgress = millis();
+  uint8_t hdrBuf[ota::kFwHeaderCheckBytes] = {};
+  size_t hdrLen = 0;
+  bool updateStarted = false;
   // Hold back the final byte until SHA-256 succeeds so Update.isFinished() remains
   // strictly false on mismatch (otherwise ESP8266 Updater::end(false) still commits eboot).
   bool hasHeldByte = false;
@@ -819,7 +853,7 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
     size_t avail = stream->available();
     if (avail == 0) {
       if (millis() - lastProgress > timeoutMs) {
-        Update.end(false);
+        if (updateStarted) Update.end(false);
         http.end();
         outError = "OTA download time-out";
         return false;
@@ -833,10 +867,11 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
     if (readBytes <= 0) continue;
 
     lastProgress = millis();
-    size_t n = static_cast<size_t>(readBytes);
+    const size_t n = static_cast<size_t>(readBytes);
     hasher->update(buf.get(), n);
     remaining -= n;
 
+    size_t writeStart = 0;
     size_t writeLen = n;
     if (remaining == 0 && writeLen > 0) {
       heldByte = buf[writeLen - 1];
@@ -844,18 +879,50 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
       --writeLen;
     }
 
-    if (writeLen > 0 && Update.write(buf.get(), writeLen) != writeLen) {
-      Update.end(false);
-      http.end();
-      outError = std::string("Update.write mislukt: ") + Update.getErrorString().c_str();
-      return false;
+    if (!updateStarted) {
+      const size_t need = ota::kFwHeaderCheckBytes - hdrLen;
+      const size_t take = writeLen < need ? writeLen : need;
+      if (take > 0) {
+        std::memcpy(hdrBuf + hdrLen, buf.get(), take);
+        hdrLen += take;
+        writeStart = take;
+      }
+      if (hdrLen < ota::kFwHeaderCheckBytes) {
+        continue;
+      }
+      if (!ota::validateFirmwareImageHeader(hdrBuf, hdrLen, getHardwareType(), outError)) {
+        http.end();
+        return false;
+      }
+      if (!Update.begin(static_cast<size_t>(contentLen), U_FLASH)) {
+        outError = std::string("Update.begin mislukt: ") + Update.getErrorString().c_str();
+        http.end();
+        return false;
+      }
+      updateStarted = true;
+      if (Update.write(hdrBuf, hdrLen) != hdrLen) {
+        Update.end(false);
+        http.end();
+        outError = std::string("Update.write mislukt: ") + Update.getErrorString().c_str();
+        return false;
+      }
+    }
+
+    if (writeStart < writeLen) {
+      const size_t chunkLen = writeLen - writeStart;
+      if (Update.write(buf.get() + writeStart, chunkLen) != chunkLen) {
+        Update.end(false);
+        http.end();
+        outError = std::string("Update.write mislukt: ") + Update.getErrorString().c_str();
+        return false;
+      }
     }
   }
 
   http.end();
 
-  if (remaining != 0 || !hasHeldByte) {
-    Update.end(false);
+  if (!updateStarted || remaining != 0 || !hasHeldByte) {
+    if (updateStarted) Update.end(false);
     outError = "OTA download onvolledig";
     return false;
   }

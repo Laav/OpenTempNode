@@ -18,14 +18,20 @@ const char* sensorTypeToString(SensorType type) {
   }
 }
 
-TempSensorStatus validateDs18b20MilliC(long tempMilliC, bool hasPreviousValidReading) {
+TempSensorStatus validateDs18b20MilliC(long tempMilliC, bool hasPreviousValidReading,
+                                       float previousValidC, bool confirmedAfterRetry) {
   if (tempMilliC <= -126900L) return TempSensorStatus::InvalidValue;
   if (tempMilliC < static_cast<long>(kDs18b20MinC * 1000.0f) ||
       tempMilliC > static_cast<long>(kDs18b20MaxC * 1000.0f)) {
     return TempSensorStatus::InvalidValue;
   }
-  if (!hasPreviousValidReading && tempMilliC == 85000L) {
-    return TempSensorStatus::PowerOnResetValue;
+  if (tempMilliC == 85000L) {
+    if (!hasPreviousValidReading) {
+      return confirmedAfterRetry ? TempSensorStatus::Ok : TempSensorStatus::PowerOnResetValue;
+    }
+    if (!confirmedAfterRetry && std::fabs(previousValidC - 85.0f) > 15.0f) {
+      return TempSensorStatus::PowerOnResetValue;
+    }
   }
   return TempSensorStatus::Ok;
 }
@@ -50,6 +56,48 @@ TempSensorStatus validateBmp280(float tempC, float pressurePa) {
   return TempSensorStatus::Ok;
 }
 
+static float clampHumidity(float h) {
+  if (h < 0.0f) return 0.0f;
+  if (h > 100.0f) return 100.0f;
+  return h;
+}
+
+static float clampPressurePa(float p) {
+  if (p < kBmp280MinPa) return kBmp280MinPa;
+  if (p > kBmp280MaxPa) return kBmp280MaxPa;
+  return p;
+}
+
+void recalculateCalibratedStats(TempStats& stats, float tempOffsetC,
+                                float humOffsetPct, float presOffsetHpa) {
+  if (stats.hasValidReading) {
+    stats.currentC = stats.rawCurrentC + tempOffsetC;
+    stats.minC = stats.rawMinC + tempOffsetC;
+    stats.maxC = stats.rawMaxC + tempOffsetC;
+  }
+  if (stats.hasHumidity) {
+    stats.humidityPct = clampHumidity(stats.rawHumidityPct + humOffsetPct);
+    stats.humidityMinPct = clampHumidity(stats.rawHumidityMinPct + humOffsetPct);
+    stats.humidityMaxPct = clampHumidity(stats.rawHumidityMaxPct + humOffsetPct);
+  }
+  if (stats.hasPressure) {
+    const float deltaPa = presOffsetHpa * 100.0f;
+    stats.pressurePa = clampPressurePa(stats.rawPressurePa + deltaPa);
+    stats.pressureMinPa = clampPressurePa(stats.rawPressureMinPa + deltaPa);
+    stats.pressureMaxPa = clampPressurePa(stats.rawPressureMaxPa + deltaPa);
+  }
+}
+
+bool isReadingStale(const TempStats& stats, uint32_t nowUptimeSec, uint32_t intervalSec) {
+  if (!stats.hasValidReading) return false;
+  if (stats.status != TempSensorStatus::Ok) return true;
+  const uint32_t maxAgeSec = (intervalSec * 2UL > 1800UL) ? (intervalSec * 2UL) : 1800UL;
+  const uint32_t ageSec = (nowUptimeSec >= stats.lastValidUptimeSec)
+                              ? (nowUptimeSec - stats.lastValidUptimeSec)
+                              : 0UL;
+  return ageSec > maxAgeSec;
+}
+
 static void recordCommonTemp(TempStats& stats, float rawC, float offsetC,
                              uint32_t uptimeSec, uint32_t epochSec) {
   const float corrC = rawC + offsetC;
@@ -57,9 +105,13 @@ static void recordCommonTemp(TempStats& stats, float rawC, float offsetC,
   stats.currentC = corrC;
   if (!stats.hasValidReading) {
     stats.hasValidReading = true;
+    stats.rawMinC = rawC;
+    stats.rawMaxC = rawC;
     stats.minC = corrC;
     stats.maxC = corrC;
   } else {
+    if (rawC < stats.rawMinC) stats.rawMinC = rawC;
+    if (rawC > stats.rawMaxC) stats.rawMaxC = rawC;
     if (corrC < stats.minC) stats.minC = corrC;
     if (corrC > stats.maxC) stats.maxC = corrC;
   }
@@ -87,16 +139,18 @@ void recordDht22Result(TempStats& stats, TempSensorStatus status, float tempC, f
     return;
   }
   recordCommonTemp(stats, tempC, tempOffsetC, uptimeSec, epochSec);
-  float corrHum = humidityPct + humOffsetPct;
-  if (corrHum < 0.0f) corrHum = 0.0f;
-  if (corrHum > 100.0f) corrHum = 100.0f;
+  const float corrHum = clampHumidity(humidityPct + humOffsetPct);
   stats.rawHumidityPct = humidityPct;
   stats.humidityPct = corrHum;
   if (!stats.hasHumidity) {
     stats.hasHumidity = true;
+    stats.rawHumidityMinPct = humidityPct;
+    stats.rawHumidityMaxPct = humidityPct;
     stats.humidityMinPct = corrHum;
     stats.humidityMaxPct = corrHum;
   } else {
+    if (humidityPct < stats.rawHumidityMinPct) stats.rawHumidityMinPct = humidityPct;
+    if (humidityPct > stats.rawHumidityMaxPct) stats.rawHumidityMaxPct = humidityPct;
     if (corrHum < stats.humidityMinPct) stats.humidityMinPct = corrHum;
     if (corrHum > stats.humidityMaxPct) stats.humidityMaxPct = corrHum;
   }
@@ -111,16 +165,18 @@ void recordBmp280Result(TempStats& stats, TempSensorStatus status, float tempC, 
     return;
   }
   recordCommonTemp(stats, tempC, tempOffsetC, uptimeSec, epochSec);
-  float corrPa = pressurePa + (presOffsetHpa * 100.0f);
-  if (corrPa < kBmp280MinPa) corrPa = kBmp280MinPa;
-  if (corrPa > kBmp280MaxPa) corrPa = kBmp280MaxPa;
+  const float corrPa = clampPressurePa(pressurePa + (presOffsetHpa * 100.0f));
   stats.rawPressurePa = pressurePa;
   stats.pressurePa = corrPa;
   if (!stats.hasPressure) {
     stats.hasPressure = true;
+    stats.rawPressureMinPa = pressurePa;
+    stats.rawPressureMaxPa = pressurePa;
     stats.pressureMinPa = corrPa;
     stats.pressureMaxPa = corrPa;
   } else {
+    if (pressurePa < stats.rawPressureMinPa) stats.rawPressureMinPa = pressurePa;
+    if (pressurePa > stats.rawPressureMaxPa) stats.rawPressureMaxPa = pressurePa;
     if (corrPa < stats.pressureMinPa) stats.pressureMinPa = corrPa;
     if (corrPa > stats.pressureMaxPa) stats.pressureMaxPa = corrPa;
   }

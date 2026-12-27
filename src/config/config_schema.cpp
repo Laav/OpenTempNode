@@ -388,17 +388,19 @@ bool deserializeConfigImportJson(const std::string& json, DeviceConfig& cfg,
   doc.remove("clear_hmac_secret");
   doc.remove("clear_admin_password");
 
-  // Preserve current WiFi password when SSID is unchanged in import.
+  // Validate against a working copy so failed imports never partially mutate cfg.
+  DeviceConfig next = cfg;
   const std::string savedWifiPwd = cfg.wifiPassword;
   const std::string savedSsid = cfg.wifiSsid;
   std::string stripped;
   serializeJson(doc, stripped);
-  if (!deserializeConfigJson(stripped, cfg, true, outError, true, outWarning)) {
+  if (!deserializeConfigJson(stripped, next, true, outError, true, outWarning)) {
     return false;
   }
-  if (cfg.wifiSsid == savedSsid) {
-    cfg.wifiPassword = savedWifiPwd;
+  if (next.wifiSsid == savedSsid) {
+    next.wifiPassword = savedWifiPwd;
   }
+  cfg = next;
   return true;
 }
 
@@ -411,6 +413,13 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
     outError = std::string("Ongeldige JSON: ") + err.c_str();
     return false;
   }
+  if (!doc.is<JsonObject>()) {
+    outError = "Configuratie moet een JSON-object zijn";
+    return false;
+  }
+
+  // Work on a copy so a validation error never leaves cfg partially updated.
+  DeviceConfig next = cfg;
 
   auto appendWarn = [&](const char* msg) {
     if (!outWarning) return;
@@ -428,7 +437,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
       appendWarn("ongeldig api_host gewist");
       candidateHost.clear();
     }
-    cfg.apiHost = candidateHost;
+    next.apiHost = candidateHost;
   }
 
   if (doc["ota_manifest_url"].is<const char*>()) {
@@ -441,13 +450,13 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
       appendWarn("ongeldige ota_manifest_url gewist");
       url.clear();
     }
-    cfg.otaManifestUrl = url;
+    next.otaManifestUrl = url;
   }
 
-  if (doc["schema_version"].is<uint16_t>()) cfg.schemaVersion = doc["schema_version"].as<uint16_t>();
-  if (doc["device_name"].is<const char*>()) cfg.deviceName = doc["device_name"].as<const char*>();
-  if (doc["device_id"].is<const char*>()) cfg.deviceId = doc["device_id"].as<const char*>();
-  if (doc["sensor_type"].is<const char*>()) cfg.sensorType = doc["sensor_type"].as<const char*>();
+  if (doc["schema_version"].is<uint16_t>()) next.schemaVersion = doc["schema_version"].as<uint16_t>();
+  if (doc["device_name"].is<const char*>()) next.deviceName = doc["device_name"].as<const char*>();
+  if (doc["device_id"].is<const char*>()) next.deviceId = doc["device_id"].as<const char*>();
+  if (doc["sensor_type"].is<const char*>()) next.sensorType = doc["sensor_type"].as<const char*>();
   if (doc["onewire_pin"].is<int>()) {
     const int p = doc["onewire_pin"].as<int>();
     if (p < 0 || p > 255 || !isValidGpioPin(static_cast<uint8_t>(p), currentPinProfile(), false)) {
@@ -456,9 +465,9 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
         return false;
       }
       appendWarn("ongeldige onewire_pin teruggezet naar standaard");
-      cfg.oneWirePin = defaults::kDefaultOneWirePin;
+      next.oneWirePin = defaults::kDefaultOneWirePin;
     } else {
-      cfg.oneWirePin = static_cast<uint8_t>(p);
+      next.oneWirePin = static_cast<uint8_t>(p);
     }
   }
   if (doc["i2c_sda_pin"].is<int>()) {
@@ -469,9 +478,9 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
         return false;
       }
       appendWarn("ongeldige i2c_sda_pin teruggezet naar standaard");
-      cfg.i2cSdaPin = defaults::kDefaultSdaPin;
+      next.i2cSdaPin = defaults::kDefaultSdaPin;
     } else {
-      cfg.i2cSdaPin = static_cast<uint8_t>(p);
+      next.i2cSdaPin = static_cast<uint8_t>(p);
     }
   }
   if (doc["i2c_scl_pin"].is<int>()) {
@@ -482,42 +491,42 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
         return false;
       }
       appendWarn("ongeldige i2c_scl_pin teruggezet naar standaard");
-      cfg.i2cSclPin = defaults::kDefaultSclPin;
+      next.i2cSclPin = defaults::kDefaultSclPin;
     } else {
-      cfg.i2cSclPin = static_cast<uint8_t>(p);
+      next.i2cSclPin = static_cast<uint8_t>(p);
     }
   }
   if ((doc["i2c_sda_pin"].is<int>() || doc["i2c_scl_pin"].is<int>()) &&
-      cfg.i2cSdaPin == cfg.i2cSclPin) {
+      next.i2cSdaPin == next.i2cSclPin) {
     if (strictValidation) {
       outError = "I2C SDA- en SCL-pin mogen niet gelijk zijn";
       return false;
     }
     appendWarn("gelijke I2C SDA/SCL teruggezet naar standaard");
-    cfg.i2cSdaPin = defaults::kDefaultSdaPin;
-    cfg.i2cSclPin = defaults::kDefaultSclPin;
+    next.i2cSdaPin = defaults::kDefaultSdaPin;
+    next.i2cSclPin = defaults::kDefaultSclPin;
   }
 
-  const std::string prevWifiSsid = cfg.wifiSsid;
+  const std::string prevWifiSsid = next.wifiSsid;
   bool ssidChanged = false;
   if (doc["wifi_ssid"].is<const char*>()) {
-    cfg.wifiSsid = doc["wifi_ssid"].as<const char*>();
-    ssidChanged = (cfg.wifiSsid != prevWifiSsid);
+    next.wifiSsid = doc["wifi_ssid"].as<const char*>();
+    ssidChanged = (next.wifiSsid != prevWifiSsid);
   }
   bool newWifiPwdProvided = false;
   if (doc["wifi_password"].is<const char*>()) {
     const std::string val = doc["wifi_password"].as<const char*>();
     if (!preserveExistingSecrets || !val.empty()) {
-      cfg.wifiPassword = val;
+      next.wifiPassword = val;
       newWifiPwdProvided = !val.empty();
     }
   }
   // Clear old WiFi password when switching SSID without entering a new password (supports open networks).
   if (ssidChanged && !newWifiPwdProvided) {
-    cfg.wifiPassword.clear();
+    next.wifiPassword.clear();
   }
   if (doc["clear_wifi_password"].is<bool>() && doc["clear_wifi_password"].as<bool>()) {
-    cfg.wifiPassword.clear();
+    next.wifiPassword.clear();
   }
   if (!doc["wifi_tx_power"].isNull()) {
     if (!doc["wifi_tx_power"].is<int>()) {
@@ -526,7 +535,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
         return false;
       }
       appendWarn("ongeldig wifi_tx_power teruggezet naar standaard");
-      cfg.wifiTxPower = defaults::kDefaultWifiTxPowerDbm;
+      next.wifiTxPower = defaults::kDefaultWifiTxPowerDbm;
     } else {
       const int pwr = doc["wifi_tx_power"].as<int>();
       if (pwr < 0 || pwr > 255 || !isValidWifiTxPower(static_cast<uint8_t>(pwr))) {
@@ -535,39 +544,108 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
           return false;
         }
         appendWarn("ongeldig wifi_tx_power teruggezet naar standaard");
-        cfg.wifiTxPower = defaults::kDefaultWifiTxPowerDbm;
+        next.wifiTxPower = defaults::kDefaultWifiTxPowerDbm;
       } else {
-        cfg.wifiTxPower = static_cast<uint8_t>(pwr);
+        next.wifiTxPower = static_cast<uint8_t>(pwr);
       }
     }
   }
   // AP password is flash-only: ignore it on Web UI updates (strictValidation == true).
   if (!strictValidation && doc["ap_password"].is<const char*>()) {
-    cfg.apPassword = doc["ap_password"].as<const char*>();
+    next.apPassword = doc["ap_password"].as<const char*>();
   }
 
-  if (doc["api_enabled"].is<bool>()) cfg.apiEnabled = doc["api_enabled"].as<bool>();
-  if (doc["api_https"].is<bool>()) cfg.apiUseHttps = doc["api_https"].as<bool>();
-  if (doc["api_path"].is<const char*>()) cfg.apiPath = doc["api_path"].as<const char*>();
-  if (doc["api_port"].is<uint16_t>()) cfg.apiPort = doc["api_port"].as<uint16_t>();
+  if (doc["api_enabled"].is<bool>()) next.apiEnabled = doc["api_enabled"].as<bool>();
+  if (doc["api_https"].is<bool>()) next.apiUseHttps = doc["api_https"].as<bool>();
+  if (doc["api_path"].is<const char*>()) next.apiPath = doc["api_path"].as<const char*>();
+  if (!doc["api_port"].isNull()) {
+    if (!doc["api_port"].is<int>()) {
+      if (strictValidation) {
+        outError = "Ongeldige API-poort (1-65535)";
+        return false;
+      }
+      appendWarn("ongeldige api_port teruggezet naar standaard");
+      next.apiPort = next.apiUseHttps ? defaults::kDefaultHttpsPort : defaults::kDefaultHttpPort;
+    } else {
+      const long port = doc["api_port"].as<long>();
+      if (port < 1 || port > 65535) {
+        if (strictValidation) {
+          outError = "API-poort moet tussen 1 en 65535 liggen";
+          return false;
+        }
+        appendWarn("api_port buiten bereik teruggezet naar standaard");
+        next.apiPort = next.apiUseHttps ? defaults::kDefaultHttpsPort : defaults::kDefaultHttpPort;
+      } else {
+        next.apiPort = static_cast<uint16_t>(port);
+      }
+    }
+  }
   if (doc["api_key"].is<const char*>()) {
     const std::string val = doc["api_key"].as<const char*>();
-    if (!preserveExistingSecrets || !val.empty()) cfg.apiKey = val;
+    if (!preserveExistingSecrets || !val.empty()) next.apiKey = val;
   }
   if (doc["clear_api_key"].is<bool>() && doc["clear_api_key"].as<bool>()) {
-    cfg.apiKey.clear();
+    next.apiKey.clear();
   }
   if (doc["hmac_secret"].is<const char*>()) {
     const std::string val = doc["hmac_secret"].as<const char*>();
-    if (!preserveExistingSecrets || !val.empty()) cfg.hmacSecret = val;
+    if (!preserveExistingSecrets || !val.empty()) next.hmacSecret = val;
   }
   if (doc["clear_hmac_secret"].is<bool>() && doc["clear_hmac_secret"].as<bool>()) {
-    cfg.hmacSecret.clear();
+    next.hmacSecret.clear();
   }
-  if (doc["auth_mode"].is<const char*>()) cfg.authMode = doc["auth_mode"].as<const char*>();
-  if (doc["api_hmac"].is<bool>()) cfg.apiUseHmac = doc["api_hmac"].as<bool>();
-  if (doc["interval_sec"].is<uint32_t>()) cfg.intervalSec = doc["interval_sec"].as<uint32_t>();
-  if (doc["timeout_sec"].is<uint16_t>()) cfg.timeoutSec = doc["timeout_sec"].as<uint16_t>();
+  if (doc["auth_mode"].is<const char*>()) next.authMode = doc["auth_mode"].as<const char*>();
+  if (doc["api_hmac"].is<bool>()) next.apiUseHmac = doc["api_hmac"].as<bool>();
+  if (!doc["interval_sec"].isNull()) {
+    if (!doc["interval_sec"].is<int>() && !doc["interval_sec"].is<uint32_t>()) {
+      if (strictValidation) {
+        outError = "Ongeldig meetinterval (30-86400 sec)";
+        return false;
+      }
+      appendWarn("ongeldig interval_sec teruggezet naar standaard");
+      next.intervalSec = defaults::kDefaultIntervalSec;
+    } else {
+      const long iv = doc["interval_sec"].as<long>();
+      if (iv < static_cast<long>(defaults::kMinIntervalSec) ||
+          iv > static_cast<long>(defaults::kMaxIntervalSec)) {
+        if (strictValidation) {
+          outError = "Meetinterval moet tussen 30 en 86400 seconden liggen";
+          return false;
+        }
+        appendWarn("interval_sec begrensd op 30-86400");
+        next.intervalSec = (iv < static_cast<long>(defaults::kMinIntervalSec))
+                               ? defaults::kMinIntervalSec
+                               : defaults::kMaxIntervalSec;
+      } else {
+        next.intervalSec = static_cast<uint32_t>(iv);
+      }
+    }
+  }
+  if (!doc["timeout_sec"].isNull()) {
+    if (!doc["timeout_sec"].is<int>()) {
+      if (strictValidation) {
+        outError = "Ongeldige HTTP time-out (3-60 sec)";
+        return false;
+      }
+      appendWarn("ongeldige timeout_sec teruggezet naar standaard");
+      next.timeoutSec = defaults::kDefaultTimeoutSec;
+    } else {
+      const long to = doc["timeout_sec"].as<long>();
+      if (to < static_cast<long>(defaults::kMinTimeoutSec) ||
+          to > static_cast<long>(defaults::kMaxTimeoutSec)) {
+        if (strictValidation) {
+          outError = "HTTP time-out moet tussen 3 en 60 seconden liggen";
+          return false;
+        }
+        appendWarn("timeout_sec begrensd op 3-60");
+        next.timeoutSec = (to < static_cast<long>(defaults::kMinTimeoutSec))
+                              ? defaults::kMinTimeoutSec
+                              : defaults::kMaxTimeoutSec;
+      } else {
+        next.timeoutSec = static_cast<uint16_t>(to);
+      }
+    }
+  }
 
   auto handleOffset = [&](const char* key, float& target, float minV, float maxV, const char* label) -> bool {
     if (doc[key].isNull()) return true;
@@ -593,23 +671,23 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
     target = roundTenth(v);
     return true;
   };
-  if (!handleOffset("temp_offset_c", cfg.tempOffsetC, defaults::kMinTempOffsetC, defaults::kMaxTempOffsetC,
+  if (!handleOffset("temp_offset_c", next.tempOffsetC, defaults::kMinTempOffsetC, defaults::kMaxTempOffsetC,
                     "temperatuurcorrectie")) return false;
-  if (!handleOffset("hum_offset_pct", cfg.humOffsetPct, defaults::kMinHumOffsetPct, defaults::kMaxHumOffsetPct,
+  if (!handleOffset("hum_offset_pct", next.humOffsetPct, defaults::kMinHumOffsetPct, defaults::kMaxHumOffsetPct,
                     "luchtvochtigheidscorrectie")) return false;
-  if (!handleOffset("pres_offset_hpa", cfg.presOffsetHpa, defaults::kMinPresOffsetHpa, defaults::kMaxPresOffsetHpa,
+  if (!handleOffset("pres_offset_hpa", next.presOffsetHpa, defaults::kMinPresOffsetHpa, defaults::kMaxPresOffsetHpa,
                     "luchtdrukcorrectie")) return false;
 
-  if (doc["admin_user"].is<const char*>()) cfg.adminUser = doc["admin_user"].as<const char*>();
+  if (doc["admin_user"].is<const char*>()) next.adminUser = doc["admin_user"].as<const char*>();
   if (doc["admin_password"].is<const char*>()) {
     const std::string val = doc["admin_password"].as<const char*>();
-    if (!preserveExistingSecrets || !val.empty()) cfg.adminPassword = val;
+    if (!preserveExistingSecrets || !val.empty()) next.adminPassword = val;
   }
   if (doc["clear_admin_password"].is<bool>() && doc["clear_admin_password"].as<bool>()) {
-    cfg.adminPassword.clear();
+    next.adminPassword.clear();
   }
 
-  if (doc["ota_check_enabled"].is<bool>()) cfg.otaCheckEnabled = doc["ota_check_enabled"].as<bool>();
+  if (doc["ota_check_enabled"].is<bool>()) next.otaCheckEnabled = doc["ota_check_enabled"].as<bool>();
   if (doc["ota_check_days"].is<int>()) {
     const int d = doc["ota_check_days"].as<int>();
     if (d < static_cast<int>(defaults::kMinOtaCheckDays) ||
@@ -619,20 +697,21 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
         return false;
       }
       appendWarn("ota_check_days begrensd op 1-93");
-      cfg.otaCheckDays = (d < static_cast<int>(defaults::kMinOtaCheckDays))
-                             ? defaults::kMinOtaCheckDays
-                             : defaults::kMaxOtaCheckDays;
+      next.otaCheckDays = (d < static_cast<int>(defaults::kMinOtaCheckDays))
+                              ? defaults::kMinOtaCheckDays
+                              : defaults::kMaxOtaCheckDays;
     } else {
-      cfg.otaCheckDays = static_cast<uint8_t>(d);
+      next.otaCheckDays = static_cast<uint8_t>(d);
     }
   }
-  if (doc["ota_channel"].is<const char*>()) cfg.otaChannel = doc["ota_channel"].as<const char*>();
-  if (doc["ota_report_header"].is<bool>()) cfg.otaReportHeader = doc["ota_report_header"].as<bool>();
+  if (doc["ota_channel"].is<const char*>()) next.otaChannel = doc["ota_channel"].as<const char*>();
+  if (doc["ota_report_header"].is<bool>()) next.otaReportHeader = doc["ota_report_header"].as<bool>();
 
-  if (doc["ntp_server_1"].is<const char*>()) cfg.ntpServer1 = doc["ntp_server_1"].as<const char*>();
-  if (doc["ntp_server_2"].is<const char*>()) cfg.ntpServer2 = doc["ntp_server_2"].as<const char*>();
+  if (doc["ntp_server_1"].is<const char*>()) next.ntpServer1 = doc["ntp_server_1"].as<const char*>();
+  if (doc["ntp_server_2"].is<const char*>()) next.ntpServer2 = doc["ntp_server_2"].as<const char*>();
 
-  sanitizeConfig(cfg);
+  sanitizeConfig(next);
+  cfg = next;
   return true;
 }
 

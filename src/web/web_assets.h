@@ -236,7 +236,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
 
   <section id="tab-status">
     <div class="grid kpi-gap">
-      <div class="kpi kpi-hero"><label>Actuele temperatuur</label><strong id="sTemp">-</strong><span id="sTempCal" class="hint hide" style="margin-top:4px;font-size:.73rem"></span></div>
+      <div class="kpi kpi-hero"><label id="sTempLbl">Actuele temperatuur</label><strong id="sTemp">-</strong><span id="sTempCal" class="hint hide" style="margin-top:4px;font-size:.73rem"></span></div>
       <div class="kpi"><label>Min / Max</label><strong id="sMinMax">-</strong></div>
       <div class="kpi"><label>Geldige metingen</label><strong id="sCount">0</strong></div>
       <div class="kpi"><label>WiFi signaal (RSSI)</label><strong id="sRssi">-</strong></div>
@@ -799,6 +799,7 @@ async function loadStatus(){
   window._txPowSupported=!!d.wifi_tx_power_supported;
   if($('wifiTxPowerWrap'))$('wifiTxPowerWrap').classList.toggle('hide',!window._txPowSupported);
   $('sTemp').textContent=d.has_reading?d.temp_c.toFixed(2)+' °C':'-';
+  if($('sTempLbl'))$('sTempLbl').textContent=(d.has_reading&&d.reading_stale)?'Laatste meting (verouderd)':'Actuele temperatuur';
   const tOff=Number(d.temp_offset_c||0);
   if(d.has_reading&&Math.abs(tOff)>=0.05){
     $('sTempCal').textContent=`Gemeten ${Number(d.raw_temp_c??d.temp_c).toFixed(2)} °C (corr. ${tOff>0?'+':''}${tOff.toFixed(1)} °C)`;
@@ -810,7 +811,7 @@ async function loadStatus(){
   $('sMinMax').textContent=d.has_reading?`${d.temp_min.toFixed(1)} / ${d.temp_max.toFixed(1)} °C`:'-';
   $('sCount').textContent=`${d.valid_reads} (${d.temp_errors} fouten)`;
   $('sRssi').textContent=d.wifi_connected?d.rssi+' dBm':'-';
-  setPill($('sSensor'),d.sensor_status||'-',d.sensor_ok?'pill-ok':'pill-bad');
+  setPill($('sSensor'),d.sensor_status||'-',d.sensor_ok?(d.reading_stale?'pill-warn':'pill-ok'):'pill-bad');
   const st=(d.sensor_type||'ds18b20').toUpperCase();
   $('sOw').textContent=st==='BMP280'?`${st} • ${d.sensor_addr||'-'} (SDA ${d.i2c_sda_pin}/SCL ${d.i2c_scl_pin})`:`${st} • ${d.sensor_addr||'-'} (GPIO${d.onewire_pin})`;
   const showHum=(st==='DHT22'||!!d.has_humidity);

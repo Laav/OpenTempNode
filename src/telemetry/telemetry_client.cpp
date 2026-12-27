@@ -1,15 +1,94 @@
 #include "telemetry/telemetry_client.h"
 
+#if !defined(OTN_NATIVE_TEST)
 #include <Arduino.h>
 #include <algorithm>
 #include <memory>
 #include <time.h>
 
+#include "app/uptime_clock.h"
 #include "app_version.h"
 #include "default_config.h"
 #include "security/hmac_helper.h"
+#endif
 
 namespace otn {
+
+TelemetryAuthDecision evaluateTelemetryAuthPolicy(const DeviceConfig& cfg, bool hasValidTime) {
+  TelemetryAuthDecision d;
+  d.hmacOnly = (cfg.authMode == "hmac_only");
+
+  if (d.hmacOnly) {
+    // Never transmit secrets in plaintext headers when auth_mode == "hmac_only".
+    // Dedicated hmac_secret is strictly required so backend never needs plaintext api_key.
+    if (cfg.hmacSecret.empty()) {
+      d.errorCode = -202;
+      d.errorMessage = "HMAC-only modus vereist een apart HMAC-secret";
+      return d;
+    }
+    if (!hasValidTime) {
+      d.errorCode = -203;
+      d.errorMessage = "NTP tijd nog niet gesynchroniseerd (vereist voor HMAC-only)";
+      return d;
+    }
+    d.allowed = true;
+    d.sendBearer = false;
+    d.sendHmac = true;
+    d.hmacKey = cfg.hmacSecret;
+    return d;
+  }
+
+  // Bearer / X-API-Key mode.
+  if (cfg.apiUseHmac) {
+    // Fail-closed: when HMAC signing is explicitly enabled in bearer mode,
+    // never silently downgrade to an unsigned request.
+    const std::string& hmacKey = !cfg.hmacSecret.empty() ? cfg.hmacSecret : cfg.apiKey;
+    if (hmacKey.empty()) {
+      d.errorCode = -204;
+      d.errorMessage = "HMAC ingeschakeld maar geen API-key of HMAC-secret ingesteld";
+      return d;
+    }
+    if (!hasValidTime) {
+      d.errorCode = -203;
+      d.errorMessage = "NTP tijd nog niet gesynchroniseerd (vereist voor HMAC)";
+      return d;
+    }
+    d.allowed = true;
+    d.sendBearer = true;
+    d.sendHmac = true;
+    d.hmacKey = hmacKey;
+    return d;
+  }
+
+  d.allowed = true;
+  d.sendBearer = true;
+  d.sendHmac = false;
+  return d;
+}
+
+#if !defined(OTN_NATIVE_TEST)
+
+void TelemetryClient::recordLocalFailure(int statusCode, const std::string& message, bool isTestSend) {
+  const ApiClassification cls = classifyApiResponse(statusCode, false, message);
+  status_.lastAttemptOk = false;
+  status_.lastHttpStatus = statusCode;
+  status_.lastTlsUsed = false;
+  status_.lastMflnNegotiated = false;
+  status_.lastErrorKind = cls.kind;
+  status_.lastErrorPermanent = cls.permanent;
+  if (!isTestSend) {
+    ++status_.failureCount;
+    if (status_.consecutiveFailures < 255) {
+      ++status_.consecutiveFailures;
+    }
+  }
+  status_.lastFailureUptimeSec = uptime::nowSeconds32();
+  const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
+  if (nowEpoch >= defaults::kMinValidEpoch) {
+    status_.lastFailureEpoch = nowEpoch;
+  }
+  status_.lastError = message.empty() ? std::string(cls.message) : message;
+}
 
 HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const CompatMeasurement& m,
                                               bool allowWhenDisabled,
@@ -19,6 +98,17 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
   if ((!cfg.apiEnabled && !allowWhenDisabled) || cfg.apiHost.empty()) {
     res.statusCode = -200;
     res.error = "API uitgeschakeld of serveradres niet ingesteld";
+    recordLocalFailure(res.statusCode, res.error, isTestSend);
+    return res;
+  }
+
+  const uint32_t nowEpochCheck = static_cast<uint32_t>(time(nullptr));
+  const bool hasValidTime = (nowEpochCheck >= defaults::kMinValidEpoch);
+  const TelemetryAuthDecision auth = evaluateTelemetryAuthPolicy(cfg, hasValidTime);
+  if (!auth.allowed) {
+    res.statusCode = auth.errorCode;
+    res.error = auth.errorMessage;
+    recordLocalFailure(res.statusCode, res.error, isTestSend);
     return res;
   }
 
@@ -28,6 +118,7 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
   if (!buildCompatV1Payload(m, req.payload)) {
     res.statusCode = -201;
     res.error = "JSON payload genereren mislukt";
+    recordLocalFailure(res.statusCode, res.error, isTestSend);
     return res;
   }
 
@@ -53,39 +144,15 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
     req.updateAvailableHeader = updateAvailableVersion;
   }
 
-  const bool hmacOnly = (cfg.authMode == "hmac_only");
-
-  if (hmacOnly) {
-    // Never transmit secrets in plaintext headers when auth_mode == "hmac_only".
-    // Dedicated hmac_secret is strictly required so backend never needs plaintext api_key.
-    if (cfg.hmacSecret.empty()) {
-      res.statusCode = -202;
-      res.error = "HMAC-only modus vereist een apart HMAC-secret";
-      return res;
-    }
-    const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
-    if (nowEpoch < defaults::kMinValidEpoch) {
-      res.statusCode = -203;
-      res.error = "NTP tijd nog niet gesynchroniseerd (vereist voor HMAC-only)";
-      return res;
-    }
-    req.timestampHeader = std::to_string(nowEpoch);
-    const std::string signingInput =
-        security::buildHmacSigningInputForMode("hmac_only", req.timestampHeader, normalizedChipId, req.payload);
-    req.signatureHeader = security::hmacSha256Hex(cfg.hmacSecret, signingInput);
-  } else {
+  if (auth.sendBearer) {
     req.bearerToken = cfg.apiKey;
     req.apiKeyHeader = cfg.apiKey;
-    const std::string& hmacKey = !cfg.hmacSecret.empty() ? cfg.hmacSecret : cfg.apiKey;
-    if (cfg.apiUseHmac && !hmacKey.empty()) {
-      const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
-      if (nowEpoch >= defaults::kMinValidEpoch) {
-        req.timestampHeader = std::to_string(nowEpoch);
-        const std::string signingInput =
-            security::buildHmacSigningInputForMode("bearer", req.timestampHeader, m.deviceId, req.payload);
-        req.signatureHeader = security::hmacSha256Hex(hmacKey, signingInput);
-      }
-    }
+  }
+  if (auth.sendHmac) {
+    req.timestampHeader = std::to_string(nowEpochCheck);
+    const std::string signingInput = security::buildHmacSigningInputForMode(
+        auth.hmacOnly ? "hmac_only" : "bearer", req.timestampHeader, normalizedChipId, req.payload);
+    req.signatureHeader = security::hmacSha256Hex(auth.hmacKey, signingInput);
   }
 
   res = hal::httpPost(req);
@@ -102,7 +169,7 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
   }
 
   if (res.tlsUsed && res.statusCode != -200 && res.statusCode != -201 &&
-      res.statusCode != -202 && res.statusCode != -203) {
+      res.statusCode != -202 && res.statusCode != -203 && res.statusCode != -204) {
     status_.tlsEverChecked = true;
     if (cls.kind == ApiErrorKind::Tls) {
       status_.lastTlsOk = false;
@@ -113,7 +180,7 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
     }
   }
 
-  const uint32_t nowUptime = millis() / 1000UL;
+  const uint32_t nowUptime = uptime::nowSeconds32();
   const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
 
   if (cls.ok) {
@@ -135,9 +202,11 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
     if (nowEpoch >= defaults::kMinValidEpoch) {
       status_.lastFailureEpoch = nowEpoch;
     }
-    status_.lastError = res.error.empty()
-                            ? std::string(cls.message)
-                            : (std::string(cls.message) + " (" + res.error + ")");
+    if (res.error.empty() || res.error == cls.message) {
+      status_.lastError = std::string(cls.message);
+    } else {
+      status_.lastError = std::string(cls.message) + " (" + res.error + ")";
+    }
     res.error = status_.lastError;
   }
 
@@ -149,5 +218,7 @@ uint32_t TelemetryClient::nextRetryDelayMs(uint32_t intervalSec, uint32_t jitter
   return computeRetryDelayMs(status_.lastErrorKind, status_.consecutiveFailures,
                              intervalSec, jitterSeed);
 }
+
+#endif  // !OTN_NATIVE_TEST
 
 }  // namespace otn

@@ -73,7 +73,7 @@ CrashBreadcrumb getPreviousCrashBreadcrumb();
 // Filesystem (LittleFS)
 bool storageBegin();
 bool storageExists(const char* path);
-bool storageReadFile(const char* path, std::string& out);
+bool storageReadFile(const char* path, std::string& out, size_t maxBytes = 8192);
 bool storageWriteFileAtomic(const char* path, const char* backupPath, const std::string& content);
 bool storageRemove(const char* path);
 

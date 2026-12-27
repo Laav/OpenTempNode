@@ -57,6 +57,8 @@ function otn_verify_device_auth(
     // Helper to verify HMAC signature.
     // $preferBound = true  -> hmac_only mode expects "<timestamp>.<device_id>.<body>".
     // $preferBound = false -> bearer mode expects legacy "<timestamp>.<body>" (accepts bound format from 1.2.0).
+    // Note: replay within the +-300s window should be prevented by the receiving API
+    // (e.g. storing recent (device_id, timestamp, signature) tuples or enforcing monotonic timestamps).
     $verifyHmac = static function (string $secret, string $timestamp, string $deviceId, string $rawBody, string $signature, bool $preferBound): bool {
         if ($secret === '' || !ctype_digit($timestamp) || abs(time() - (int)$timestamp) > 300) {
             return false;

@@ -11,6 +11,7 @@
 #include <WiFi.h>
 #endif
 
+#include "app/uptime_clock.h"
 #include "default_config.h"
 #include "hal/hal_interfaces.h"
 #include "security/hmac_helper.h"
@@ -157,7 +158,9 @@ void NetworkManager::loop() {
       wasConnected_ = true;
       staStarted_ = false;
       connectedSinceMs_ = millis();
-      lastConnectUptimeSec_ = millis() / 1000UL;
+      hasConnectedSince_ = true;
+      ntpFailedLatched_ = false;
+      lastConnectUptimeSec_ = uptime::nowSeconds32();
       const uint32_t nowEp = static_cast<uint32_t>(time(nullptr));
       if (nowEp >= defaults::kMinValidEpoch) lastConnectEpoch_ = nowEp;
       currentRetryDelayMs_ = defaults::kWifiRetryBaseMs;
@@ -166,8 +169,16 @@ void NetworkManager::loop() {
       if (apActive_ && !ssid_.empty()) {
         stopApPortal();
       }
-    } else if (lastConnectEpoch_ == 0 && isTimeSynced()) {
-      lastConnectEpoch_ = static_cast<uint32_t>(time(nullptr));
+    } else {
+      if (isTimeSynced()) {
+        ntpFailedLatched_ = false;
+        if (lastConnectEpoch_ == 0) {
+          lastConnectEpoch_ = static_cast<uint32_t>(time(nullptr));
+        }
+      } else if (hasConnectedSince_ &&
+                 static_cast<uint32_t>(millis() - connectedSinceMs_) >= 120000UL) {
+        ntpFailedLatched_ = true;
+      }
     }
     return;
   }
@@ -175,12 +186,16 @@ void NetworkManager::loop() {
   if (wasConnected_) {
     wasConnected_ = false;
     staStarted_ = false;
+    hasConnectedSince_ = false;
+    ntpFailedLatched_ = false;
     ++disconnectCount_;
-    lastDisconnectUptimeSec_ = millis() / 1000UL;
+    lastDisconnectUptimeSec_ = uptime::nowSeconds32();
     const uint32_t nowEp = static_cast<uint32_t>(time(nullptr));
     if (nowEp >= defaults::kMinValidEpoch) lastDisconnectEpoch_ = nowEp;
     connectAttemptStartMs_ = millis();
-    nextRetryMs_ = millis() + defaults::kWifiRetryBaseMs;
+    const uint32_t maxJitter = std::min<uint32_t>(defaults::kWifiRetryBaseMs / 4UL, 15000UL);
+    const uint32_t jitter = (millis() ^ hal::getFreeHeap()) % (maxJitter + 1UL);
+    nextRetryMs_ = millis() + defaults::kWifiRetryBaseMs + jitter;
   }
 
   if (ssid_.empty()) {
@@ -194,7 +209,9 @@ void NetworkManager::loop() {
     if (!apActive_) {
       startApPortal();
     }
-    nextRetryMs_ = now + currentRetryDelayMs_;
+    const uint32_t maxJitter = std::min<uint32_t>(currentRetryDelayMs_ / 4UL, 15000UL);
+    const uint32_t jitter = (now ^ (hal::getFreeHeap() * 2654435761UL)) % (maxJitter + 1UL);
+    nextRetryMs_ = now + currentRetryDelayMs_ + jitter;
     currentRetryDelayMs_ = std::min<uint32_t>(currentRetryDelayMs_ * 2, defaults::kWifiRetryMaxMs);
   }
 
@@ -217,8 +234,9 @@ bool NetworkManager::isTimeSynced() const {
 
 NtpStatus NetworkManager::ntpStatus() const {
   if (isTimeSynced()) return NtpStatus::Synced;
-  if (isConnected() && connectedSinceMs_ > 0 &&
-      (millis() - connectedSinceMs_) >= 120000UL) {
+  if (ntpFailedLatched_) return NtpStatus::Failed;
+  if (isConnected() && hasConnectedSince_ &&
+      static_cast<uint32_t>(millis() - connectedSinceMs_) >= 120000UL) {
     return NtpStatus::Failed;
   }
   return NtpStatus::NotSynced;

@@ -23,6 +23,8 @@ enum class TempSensorStatus : uint8_t {
 struct TempStats {
   bool hasValidReading = false;
   float rawCurrentC = 0.0f;
+  float rawMinC = 0.0f;
+  float rawMaxC = 0.0f;
   float currentC = 0.0f;
   float minC = 0.0f;
   float maxC = 0.0f;
@@ -30,6 +32,8 @@ struct TempStats {
   // Humidity metrics (DHT22)
   bool hasHumidity = false;
   float rawHumidityPct = 0.0f;
+  float rawHumidityMinPct = 0.0f;
+  float rawHumidityMaxPct = 0.0f;
   float humidityPct = 0.0f;
   float humidityMinPct = 0.0f;
   float humidityMaxPct = 0.0f;
@@ -37,6 +41,8 @@ struct TempStats {
   // Pressure metrics in Pa (BMP280 / BME280)
   bool hasPressure = false;
   float rawPressurePa = 0.0f;
+  float rawPressureMinPa = 0.0f;
+  float rawPressureMaxPa = 0.0f;
   float pressurePa = 0.0f;
   float pressureMinPa = 0.0f;
   float pressureMaxPa = 0.0f;
@@ -60,9 +66,22 @@ constexpr float kBmp280MaxPa = 115000.0f;  // 1150 hPa
 SensorType parseSensorType(const std::string& name);
 const char* sensorTypeToString(SensorType type);
 
-TempSensorStatus validateDs18b20MilliC(long tempMilliC, bool hasPreviousValidReading);
+// Context-aware DS18B20 validation:
+// Rejects 85.000 C (power-on-reset default) before the first valid read, AND after
+// a previous valid read when it arrives unconfirmed with a >15 C jump (e.g. brownout reset).
+// A confirmed retry reading 85 C (or gradual rise within 15 C) is accepted as valid.
+TempSensorStatus validateDs18b20MilliC(long tempMilliC, bool hasPreviousValidReading,
+                                       float previousValidC = 0.0f,
+                                       bool confirmedAfterRetry = false);
 TempSensorStatus validateDht22(float tempC, float humidityPct);
 TempSensorStatus validateBmp280(float tempC, float pressurePa);
+
+// Recomputes calibrated current/min/max values from stored raw readings after a calibration change.
+void recalculateCalibratedStats(TempStats& stats, float tempOffsetC,
+                                float humOffsetPct, float presOffsetHpa);
+
+// Returns true when the last valid reading should be flagged as stale in status/UI.
+bool isReadingStale(const TempStats& stats, uint32_t nowUptimeSec, uint32_t intervalSec);
 
 void recordTempResult(TempStats& stats, TempSensorStatus status, long tempMilliC,
                       uint32_t uptimeSec, uint32_t epochSec, float tempOffsetC = 0.0f);

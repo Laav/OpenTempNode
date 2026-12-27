@@ -18,5 +18,9 @@ bool validateFirmwareImageHeader(const uint8_t* data, size_t len,
                                  const std::string& targetHwName,
                                  std::string& outError);
 
+// Validates that a SHA-256 hex digest string has exact length 64 and contains
+// only ASCII hexadecimal characters ([0-9a-fA-F]).
+bool isValidSha256Hex(const std::string& hex);
+
 }  // namespace ota
 }  // namespace otn

@@ -1,25 +1,98 @@
 #include "config/config_store.h"
 
 #include "default_config.h"
+
+#if !defined(OTN_NATIVE_TEST)
 #include "hal/hal_interfaces.h"
+#endif
 
 namespace otn {
+
+namespace {
+
+void appendWarning(std::string& target, const std::string& msg) {
+  if (msg.empty()) return;
+  if (!target.empty()) target += "; ";
+  target += msg;
+}
+
+bool readConfigFile(const ConfigStorageOps& ops, const char* path, std::string& out) {
+  if (ops.readFile) return ops.readFile(path, out);
+#if !defined(OTN_NATIVE_TEST)
+  return hal::storageReadFile(path, out, defaults::kMaxConfigFileBytes);
+#else
+  (void)path;
+  out.clear();
+  return false;
+#endif
+}
+
+bool storageBeginOp(const ConfigStorageOps& ops) {
+  if (ops.begin) return ops.begin();
+#if !defined(OTN_NATIVE_TEST)
+  return hal::storageBegin();
+#else
+  return false;
+#endif
+}
+
+bool storageExistsOp(const ConfigStorageOps& ops, const char* path) {
+  if (ops.exists) return ops.exists(path);
+#if !defined(OTN_NATIVE_TEST)
+  return hal::storageExists(path);
+#else
+  (void)path;
+  return false;
+#endif
+}
+
+bool storageWriteAtomicOp(const ConfigStorageOps& ops, const char* path,
+                          const char* backupPath, const std::string& content) {
+  if (ops.writeFileAtomic) return ops.writeFileAtomic(path, backupPath, content);
+#if !defined(OTN_NATIVE_TEST)
+  return hal::storageWriteFileAtomic(path, backupPath, content);
+#else
+  (void)path;
+  (void)backupPath;
+  (void)content;
+  return false;
+#endif
+}
+
+bool storageRemoveOp(const ConfigStorageOps& ops, const char* path) {
+  if (ops.remove) return ops.remove(path);
+#if !defined(OTN_NATIVE_TEST)
+  return hal::storageRemove(path);
+#else
+  (void)path;
+  return false;
+#endif
+}
+
+}  // namespace
+
+ConfigStore::ConfigStore(const ConfigStorageOps& ops) : ops_(ops) {}
 
 bool ConfigStore::begin(const std::string& chipId) {
   initDefaultConfig(cfg_, chipId);
   loadedFromFlash_ = false;
+  restoredFromBackup_ = false;
   lastLoadWarning_.clear();
 
-  if (!hal::storageBegin()) {
+  if (!storageBeginOp(ops_)) {
+    lastLoadWarning_ = "LittleFS mount mislukt";
     return false;
   }
+
+  const bool mainExists = storageExistsOp(ops_, defaults::kConfigFilePath);
+  const bool backupExists = storageExistsOp(ops_, defaults::kConfigBackupPath);
 
   std::string raw;
   std::string err;
   std::string warn;
   // Use strictValidation = false when loading from flash so legacy configs with deprecated pins
   // keep WiFi/API/device_id intact and only sanitize the invalid field with a warning.
-  if (hal::storageReadFile(defaults::kConfigFilePath, raw) &&
+  if (mainExists && readConfigFile(ops_, defaults::kConfigFilePath, raw) &&
       deserializeConfigJson(raw, cfg_, false, err, false, &warn)) {
     if (cfg_.otaManifestUrl.empty()) {
       cfg_.otaManifestUrl = defaults::kDefaultOtaManifestUrl;
@@ -29,21 +102,47 @@ bool ConfigStore::begin(const std::string& chipId) {
     return true;
   }
 
+  const std::string mainErr = err;
+
   // Try backup file if main config is corrupt/missing.
+  raw.clear();
+  err.clear();
   warn.clear();
-  if (hal::storageReadFile(defaults::kConfigBackupPath, raw) &&
+  if (backupExists && readConfigFile(ops_, defaults::kConfigBackupPath, raw) &&
       deserializeConfigJson(raw, cfg_, false, err, false, &warn)) {
     if (cfg_.otaManifestUrl.empty()) {
       cfg_.otaManifestUrl = defaults::kDefaultOtaManifestUrl;
     }
     loadedFromFlash_ = true;
-    lastLoadWarning_ = warn;
-    save(err);  // Restore main file
+    restoredFromBackup_ = true;
+    appendWarning(lastLoadWarning_,
+                  mainExists ? "hoofdconfiguratie beschadigd, hersteld vanuit back-up"
+                             : "hoofdconfiguratie ontbrak, hersteld vanuit back-up");
+    appendWarning(lastLoadWarning_, warn);
+
+    std::string restoreErr;
+    if (!save(restoreErr)) {
+      appendWarning(lastLoadWarning_,
+                    "terugschrijven naar /config.json mislukt: " + restoreErr);
+    }
     return true;
   }
 
   // Fresh install defaults (do not force unnecessary write on first boot).
   initDefaultConfig(cfg_, chipId);
+  if (mainExists || backupExists) {
+    if (mainExists) {
+      appendWarning(lastLoadWarning_,
+                    mainErr.empty() ? "hoofdconfiguratie onleesbaar"
+                                    : ("hoofdconfiguratie ongeldig: " + mainErr));
+    }
+    if (backupExists) {
+      appendWarning(lastLoadWarning_,
+                    err.empty() ? "back-upconfiguratie onleesbaar"
+                                : ("back-upconfiguratie ongeldig: " + err));
+    }
+    appendWarning(lastLoadWarning_, "standaardinstellingen actief");
+  }
   return true;
 }
 
@@ -54,20 +153,50 @@ bool ConfigStore::save(std::string& outError) {
     outError = "Configuratie serialiseren mislukt";
     return false;
   }
-  if (!hal::storageWriteFileAtomic(defaults::kConfigFilePath, defaults::kConfigBackupPath, json)) {
+  if (json.size() > defaults::kMaxConfigFileBytes) {
+    outError = "Configuratie te groot om veilig op te slaan";
+    return false;
+  }
+  if (!storageWriteAtomicOp(ops_, defaults::kConfigFilePath, defaults::kConfigBackupPath, json)) {
     outError = "Schrijven naar LittleFS mislukt";
     return false;
   }
   loadedFromFlash_ = true;
+  outError.clear();
   return true;
 }
 
 bool ConfigStore::factoryReset(const std::string& chipId, std::string& outError) {
-  hal::storageRemove(defaults::kConfigFilePath);
-  hal::storageRemove(defaults::kConfigBackupPath);
+  outError.clear();
+  if (!storageBeginOp(ops_)) {
+    outError = "Bestandssysteem niet beschikbaar; fabrieksreset niet uitgevoerd";
+    return false;
+  }
+
+  bool ok = true;
+  auto removeChecked = [&](const char* path) {
+    if (!storageExistsOp(ops_, path)) return;
+    if (!storageRemoveOp(ops_, path) || storageExistsOp(ops_, path)) {
+      if (!outError.empty()) outError += "; ";
+      outError += std::string("verwijderen van ") + path + " mislukt";
+      ok = false;
+    }
+  };
+
+  removeChecked(defaults::kConfigFilePath);
+  removeChecked(defaults::kConfigBackupPath);
+  removeChecked(defaults::kConfigTmpPath);
+  // Also clean up any legacy temporary file left by OTN-1.4.0 or earlier.
+  removeChecked("/config.tmp");
+
+  if (!ok) {
+    return false;
+  }
+
   initDefaultConfig(cfg_, chipId);
   loadedFromFlash_ = false;
-  outError.clear();
+  restoredFromBackup_ = false;
+  lastLoadWarning_.clear();
   return true;
 }
 

@@ -14,7 +14,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install PlatformIO
-        run: pip install --upgrade platformio
+        run: pip install platformio==6.2.0
+      - name: Verify web asset generation (lossless gzip & markers)
+        run: python tools/test_web_assets.py
       - name: Run native unit tests
         run: pio test -e native
 
@@ -33,9 +35,13 @@ jobs:
       - name: Refresh Let's Encrypt root trust anchors (ISRG X1/X2/YR/YE)
         run: python certs/update_certs.py
       - name: Install PlatformIO
-        run: pip install --upgrade platformio
+        run: pip install platformio==6.2.0
       - name: Build ${{ matrix.env }}
-        run: pio run -e ${{ matrix.env }}
+        run: |
+          set -euo pipefail
+          pio run -e ${{ matrix.env }} | tee /tmp/pio-${{ matrix.env }}.log
+      - name: Check firmware and static RAM budget (${{ matrix.env }})
+        run: python tools/check_fw_budget.py ${{ matrix.env }} --build-log /tmp/pio-${{ matrix.env }}.log
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:

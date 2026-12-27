@@ -98,6 +98,12 @@ ApiClassification classifyApiResponse(int statusCode, bool tlsUsed, const std::s
       c.reachability = ApiReachability::Reachable;
       c.message = "HTTP 503: server tijdelijk niet beschikbaar";
       return c;
+    case 504:
+      c.permanent = false;
+      c.kind = ApiErrorKind::Timeout;
+      c.reachability = ApiReachability::Reachable;
+      c.message = "HTTP 504: gateway time-out";
+      return c;
     default:
       break;
   }
@@ -118,11 +124,25 @@ ApiClassification classifyApiResponse(int statusCode, bool tlsUsed, const std::s
   }
 
   // Local pre-flight errors (no network attempt performed).
-  if (statusCode == -200 || statusCode == -202 || statusCode == -203) {
+  if (statusCode == -203) {
+    // Missing NTP time is temporary: retry with controlled backoff and resume automatically once synced.
+    c.permanent = false;
+    c.kind = ApiErrorKind::TimeNotSynced;
+    c.reachability = ApiReachability::Unknown;
+    c.message = "NTP tijd nog niet gesynchroniseerd (vereist voor HMAC)";
+    return c;
+  }
+  if (statusCode == -200 || statusCode == -202 || statusCode == -204) {
     c.permanent = true;
     c.kind = ApiErrorKind::Config;
     c.reachability = ApiReachability::Unknown;
-    c.message = "API-configuratie of NTP niet gereed";
+    if (statusCode == -202) {
+      c.message = "HMAC-only modus vereist een apart HMAC-secret";
+    } else if (statusCode == -204) {
+      c.message = "HMAC ingeschakeld maar geen sleutel ingesteld";
+    } else {
+      c.message = "API-configuratie niet gereed";
+    }
     return c;
   }
   if (statusCode == -201) {
@@ -177,9 +197,15 @@ uint32_t computeRetryDelayMs(ApiErrorKind kind, uint8_t consecutiveFailures,
 
   static const uint32_t kTempScheduleMs[] = {5000UL, 15000UL, 30000UL, 60000UL, 300000UL};
   static const uint32_t kRateScheduleMs[] = {60000UL, 120000UL, 300000UL};
+  static const uint32_t kNtpWaitScheduleMs[] = {30000UL, 60000UL, 120000UL, 300000UL};
 
   uint32_t baseMs = 5000UL;
-  if (kind == ApiErrorKind::RateLimit) {
+  if (kind == ApiErrorKind::TimeNotSynced) {
+    const size_t idx = (consecutiveFailures == 0)
+                           ? 0
+                           : std::min<size_t>(consecutiveFailures - 1, 3);
+    baseMs = kNtpWaitScheduleMs[idx];
+  } else if (kind == ApiErrorKind::RateLimit) {
     const size_t idx = (consecutiveFailures == 0)
                            ? 0
                            : std::min<size_t>(consecutiveFailures - 1, 2);
@@ -223,6 +249,7 @@ const char* apiErrorKindToString(ApiErrorKind kind) {
     case ApiErrorKind::Server: return "server";
     case ApiErrorKind::Config: return "config";
     case ApiErrorKind::Payload: return "payload";
+    case ApiErrorKind::TimeNotSynced: return "time_not_synced";
   }
   return "unknown";
 }

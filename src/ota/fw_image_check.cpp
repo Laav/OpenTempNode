@@ -1,5 +1,7 @@
 #include "ota/fw_image_check.h"
 
+#include <cctype>
+
 namespace otn {
 namespace ota {
 
@@ -16,7 +18,30 @@ uint32_t readLe32(const uint8_t* p) {
          (static_cast<uint32_t>(p[3]) << 24);
 }
 
+const char* esp8266FlashSizeLabel(uint8_t nibble) {
+  switch (nibble) {
+    case 0: return "512 KB";
+    case 1: return "256 KB";
+    case 2: return "1 MB";
+    case 3: return "2 MB";
+    case 4: return "4 MB";
+    case 5: return "2 MB-c1";
+    case 6: return "4 MB-c1";
+    case 8: return "8 MB";
+    case 9: return "16 MB";
+    default: return "onbekend";
+  }
+}
+
 }  // namespace
+
+bool isValidSha256Hex(const std::string& hex) {
+  if (hex.size() != 64) return false;
+  for (char c : hex) {
+    if (!std::isxdigit(static_cast<unsigned char>(c))) return false;
+  }
+  return true;
+}
 
 bool validateFirmwareImageHeader(const uint8_t* data, size_t len,
                                  const std::string& targetHwName,
@@ -42,6 +67,8 @@ bool validateFirmwareImageHeader(const uint8_t* data, size_t len,
     return false;
   }
 
+  const uint8_t segmentCount = data[1];
+  const uint8_t flashSizeNibble = static_cast<uint8_t>((data[3] >> 4) & 0x0F);
   const uint32_t entryAddr = readLe32(data + 4);
   const uint16_t chipId = readLe16(data + 12);
   const bool hasAppDescMagic =
@@ -53,9 +80,17 @@ bool validateFirmwareImageHeader(const uint8_t* data, size_t len,
   const bool targetIsEsp32S3 = (targetHwName == "esp32-s3");
 
   if (hasAppDescMagic) {
+    if (segmentCount == 0 || segmentCount > 16) {
+      outError = "Ongeldig firmwarebestand: ongeldig aantal ESP32-segmenten";
+      return false;
+    }
     if (chipId == 0x0000) {
       if (!targetIsEsp32) {
         outError = "Verkeerd firmwarebestand: dit bestand is voor ESP32 (esp32dev), maar dit bord is " + targetHwName;
+        return false;
+      }
+      if (flashSizeNibble < 2) {
+        outError = "Verkeerd firmwarebestand: ESP32-image is geconfigureerd voor minder dan 4 MB flash";
         return false;
       }
       return true;
@@ -63,6 +98,10 @@ bool validateFirmwareImageHeader(const uint8_t* data, size_t len,
     if (chipId == 0x0009) {
       if (!targetIsEsp32S3) {
         outError = "Verkeerd firmwarebestand: dit bestand is voor ESP32-S3 (esp32s3), maar dit bord is " + targetHwName;
+        return false;
+      }
+      if (flashSizeNibble < 2) {
+        outError = "Verkeerd firmwarebestand: ESP32-S3-image is geconfigureerd voor minder dan 4 MB flash";
         return false;
       }
       return true;
@@ -80,6 +119,24 @@ bool validateFirmwareImageHeader(const uint8_t* data, size_t len,
     if (!targetIsEsp8266) {
       outError = "Verkeerd firmwarebestand: dit bestand is voor ESP8266, maar dit bord is " + targetHwName;
       return false;
+    }
+    if (targetHwName == "esp8266-nodemcu") {
+      // NodeMCU / D1 mini target requires 4 MB or larger flash layout (4/6/8/9).
+      // Reject 1 MB (esp8266-1m), 512 KB, 256 KB, and 2 MB images.
+      if (flashSizeNibble != 4 && flashSizeNibble != 6 &&
+          flashSizeNibble != 8 && flashSizeNibble != 9) {
+        outError = std::string("Verkeerde ESP8266-flashvariant: image is voor ") +
+                   esp8266FlashSizeLabel(flashSizeNibble) +
+                   " flash (bijv. esp8266-1m), maar dit bord verwacht esp8266-nodemcu (4 MB+)";
+        return false;
+      }
+    } else if (targetHwName == "esp8266-1m") {
+      if (flashSizeNibble != 2) {
+        outError = std::string("Verkeerde ESP8266-flashvariant: image is voor ") +
+                   esp8266FlashSizeLabel(flashSizeNibble) +
+                   " flash, maar dit bord verwacht esp8266-1m (1 MB)";
+        return false;
+      }
     }
     return true;
   }
