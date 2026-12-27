@@ -5,6 +5,9 @@
 namespace otn {
 namespace web {
 
+// Readable source of truth for the embedded web UI.
+// At firmware build time, tools/gen_web_assets.py minifies and gzip-compresses
+// kIndexHtml into include/generated/web_assets_gz.h (PROGMEM).
 static const char kIndexHtml[] PROGMEM = R"HTML(<!DOCTYPE html>
 <html lang="nl">
 <head>
@@ -135,8 +138,9 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
   .hdr-in{gap:8px}
   .hdr-right{width:100%;justify-content:space-between}
   .grid{grid-template-columns:1fr}
-  .kpi{min-height:auto;flex-direction:row;align-items:center;justify-content:space-between}
+  .kpi{min-height:auto;flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 10px}
   .kpi label{margin-bottom:0}
+  .kpi-hero{flex-direction:column;align-items:flex-start}
   .kpi-hero strong{font-size:1.55rem}
   td:first-child,td:last-child{display:block;width:100%;text-align:left;padding:2px 0}
   tr{display:block;padding:7px 0;border-bottom:1px solid var(--bdr-s)}
@@ -738,8 +742,10 @@ async function loadStatus(){
   $('hdrName').textContent=d.device_name||'OpenTempNode';
   $('hdrMeta').textContent=`${d.hardware_type} • ${d.firmware_version}${d.debug_mode?' • DEBUG':''} • ${d.ip}`;
   const b=$('hdrBadge');
-  b.textContent=d.sensor_ok?(d.wifi_connected?'OK':'Geen WiFi'):'Sensorfout';
-  b.className='badge '+(d.sensor_ok&&d.wifi_connected?'b-ok':(d.sensor_ok?'b-warn':'b-bad'));
+  const apiErr=d.sensor_ok&&d.wifi_connected&&!!d.last_tx_error;
+  b.textContent=!d.sensor_ok?'Sensorfout':(!d.wifi_connected?'Geen WiFi':(apiErr?'API-fout':'OK'));
+  b.className='badge '+(!d.sensor_ok?'b-bad':((!d.wifi_connected||apiErr)?'b-warn':'b-ok'));
+  b.title=apiErr?d.last_tx_error:'';
   $('sTemp').textContent=d.has_reading?d.temp_c.toFixed(2)+' °C':'-';
   const tOff=Number(d.temp_offset_c||0);
   if(d.has_reading&&Math.abs(tOff)>=0.05){

@@ -12,8 +12,9 @@
 #endif
 
 #include "app_version.h"
+#include "generated/web_assets_gz.h"
 #include "hal/hal_interfaces.h"
-#include "web/web_assets.h"
+#include "ota/fw_image_check.h"
 
 namespace otn {
 
@@ -136,7 +137,11 @@ void WebServerApp::handleIndex() {
   if (!checkAuth()) return;
   server_.sendHeader("Cache-Control", "no-store");
   server_.sendHeader("X-Content-Type-Options", "nosniff");
-  server_.send_P(200, "text/html; charset=utf-8", web::kIndexHtml);
+  server_.sendHeader("X-Frame-Options", "DENY");
+  server_.sendHeader("Content-Encoding", "gzip");
+  server_.sendHeader("Vary", "Accept-Encoding");
+  server_.send_P(200, "text/html; charset=utf-8",
+                 reinterpret_cast<const char*>(web::kIndexHtmlGz), web::kIndexHtmlGzLen);
 }
 
 void WebServerApp::handleGetSetupStatus() {
@@ -632,6 +637,8 @@ void WebServerApp::handleOtaUploadChunk() {
   if (upload.status == UPLOAD_FILE_START) {
     otaOk_ = false;
     otaStarted_ = false;
+    otaHeaderChecked_ = false;
+    otaHeaderLen_ = 0;
     otaError_.clear();
     // Never send a 401 response inside the chunk callback; record error for handleOtaUploadResult().
     if (!isAuthenticatedSilent()) {
@@ -652,30 +659,77 @@ void WebServerApp::handleOtaUploadChunk() {
       return;
     }
     diag_.add(LogLevel::Info, std::string("OTA upload gestart: ") + upload.filename.c_str());
-#if defined(OTN_TARGET_ESP8266)
-    uint32_t maxSketchSpace = (ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000;
-    if (!Update.begin(maxSketchSpace, U_FLASH)) {
-      otaError_ = Update.getErrorString().c_str();
-    } else {
-      otaStarted_ = true;
-    }
-#else
-    if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
-      otaError_ = Update.errorString();
-    } else {
-      otaStarted_ = true;
-    }
-#endif
-  } else if (upload.status == UPLOAD_FILE_WRITE && otaStarted_ && otaError_.empty()) {
+  } else if (upload.status == UPLOAD_FILE_WRITE && otaError_.empty()) {
     hal::feedWatchdog();
-    if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
+    const uint8_t* ptr = upload.buf;
+    size_t remaining = upload.currentSize;
+
+    // Validate the firmware image header before calling Update.begin() so wrong-board
+    // or -merged.bin uploads never erase or touch flash.
+    if (!otaHeaderChecked_) {
+      const size_t need = ota::kFwHeaderCheckBytes - otaHeaderLen_;
+      const size_t take = (remaining < need) ? remaining : need;
+      if (take > 0) {
+        std::memcpy(otaHeaderBuf_ + otaHeaderLen_, ptr, take);
+        otaHeaderLen_ += take;
+        ptr += take;
+        remaining -= take;
+      }
+      if (otaHeaderLen_ < ota::kFwHeaderCheckBytes) {
+        return;
+      }
+      otaHeaderChecked_ = true;
+      std::string hdrErr;
+      if (!ota::validateFirmwareImageHeader(otaHeaderBuf_, otaHeaderLen_,
+                                            hal::getHardwareType(), hdrErr)) {
+        otaError_ = hdrErr;
+        return;
+      }
 #if defined(OTN_TARGET_ESP8266)
-      otaError_ = Update.getErrorString().c_str();
+      uint32_t maxSketchSpace = (ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000;
+      if (!Update.begin(maxSketchSpace, U_FLASH)) {
+        otaError_ = Update.getErrorString().c_str();
+        return;
+      }
 #else
-      otaError_ = Update.errorString();
+      if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
+        otaError_ = Update.errorString();
+        return;
+      }
 #endif
+      otaStarted_ = true;
+      if (Update.write(otaHeaderBuf_, otaHeaderLen_) != otaHeaderLen_) {
+#if defined(OTN_TARGET_ESP8266)
+        otaError_ = Update.getErrorString().c_str();
+#else
+        otaError_ = Update.errorString();
+#endif
+        return;
+      }
     }
-  } else if (upload.status == UPLOAD_FILE_END && otaStarted_ && otaError_.empty()) {
+
+    if (otaStarted_ && remaining > 0) {
+      if (Update.write(const_cast<uint8_t*>(ptr), remaining) != remaining) {
+#if defined(OTN_TARGET_ESP8266)
+        otaError_ = Update.getErrorString().c_str();
+#else
+        otaError_ = Update.errorString();
+#endif
+      }
+    }
+  } else if (upload.status == UPLOAD_FILE_END && otaError_.empty()) {
+    if (!otaHeaderChecked_) {
+      std::string hdrErr;
+      if (!ota::validateFirmwareImageHeader(otaHeaderBuf_, otaHeaderLen_,
+                                            hal::getHardwareType(), hdrErr)) {
+        otaError_ = hdrErr;
+        return;
+      }
+    }
+    if (!otaStarted_) {
+      otaError_ = "Geen geldige firmwaredata ontvangen";
+      return;
+    }
     if (Update.end(true)) {
       otaOk_ = true;
       otaStarted_ = false;

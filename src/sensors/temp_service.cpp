@@ -149,8 +149,17 @@ bool TempService::readDs18b20() {
   uint8_t firstFam = 0;
   int devCount = 0;
   const bool preferInt = usingInternalPullUp_;
+  bool retriedNoDevs = false;
 
   scanBus(preferInt, resetEc, foundAny, foundDallas, targetId, firstFam, devCount);
+  if (!foundDallas && resetEc == OneWireNg::EC_NO_DEVS) {
+    // Brief settling retry on transient NO_DEVS (e.g. minor power ripple or contact bounce).
+    retriedNoDevs = true;
+    hal::feedWatchdog();
+    delay(25);
+    hal::feedWatchdog();
+    scanBus(preferInt, resetEc, foundAny, foundDallas, targetId, firstFam, devCount);
+  }
   if (!foundDallas && !preferInt) {
     // Automatically retry once with internal pull-up in case the external 4.7k resistor is missing/weak.
     OneWireNg::ErrorCode intResetEc = OneWireNg::EC_NO_DEVS;
@@ -181,14 +190,15 @@ bool TempService::readDs18b20() {
     sensorAddrHex_.clear();
     if (foundAny) {
       snprintf(diagBuf, sizeof(diagBuf),
-               "pin=%u ext=%s int=%s rst=%s devs=%d fam=0x%02X (geen Dallas)",
+               "pin=%u ext=%s int=%s rst=%s devs=%d fam=0x%02X%s (geen Dallas)",
                pin_, rawExt ? "H" : "L", rawInt ? "H" : "L",
-               owErrStr(resetEc), devCount, firstFam);
+               owErrStr(resetEc), devCount, firstFam, retriedNoDevs ? " retry=1" : "");
     } else {
       snprintf(diagBuf, sizeof(diagBuf),
-               "pin=%u ext=%s int=%s rst=%s pull=%s",
+               "pin=%u ext=%s int=%s rst=%s pull=%s%s",
                pin_, rawExt ? "H" : "L", rawInt ? "H" : "L",
-               owErrStr(resetEc), usingInternalPullUp_ ? "int" : "ext+int");
+               owErrStr(resetEc), usingInternalPullUp_ ? "int" : "ext+int",
+               retriedNoDevs ? " retry=1" : "");
     }
     lastDiag_ = diagBuf;
     recordTempResult(stats_, TempSensorStatus::NotFound, 0, uptimeSec, epochSec);

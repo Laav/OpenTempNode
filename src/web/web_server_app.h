@@ -14,6 +14,7 @@ using PlatformWebServer = WebServer;
 #include "config/config_store.h"
 #include "diagnostics/diag_log.h"
 #include "network/network_manager.h"
+#include "ota/fw_image_check.h"
 #include "sensors/temp_service.h"
 #include "telemetry/telemetry_client.h"
 
@@ -112,6 +113,9 @@ class WebServerApp {
   uint32_t applyConfigAtMs_ = 0;
   bool otaOk_ = false;
   bool otaStarted_ = false;
+  bool otaHeaderChecked_ = false;
+  size_t otaHeaderLen_ = 0;
+  uint8_t otaHeaderBuf_[ota::kFwHeaderCheckBytes] = {};
   std::string otaError_;
 };
 
