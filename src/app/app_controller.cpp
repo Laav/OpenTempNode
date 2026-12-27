@@ -347,7 +347,7 @@ SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) 
 #endif
 
   if (!cfg.apiEnabled && !forceSend) {
-    nextSendMs_ = millis() + (cfg.intervalSec * 1000UL);
+    nextSendMs_ = advanceScheduleTargetMs(nextSendMs_, millis(), cfg.intervalSec * 1000UL);
     resetLoopStats();
     out.ok = true;
     out.message = "API uitgeschakeld";
@@ -416,7 +416,7 @@ SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) 
     out.message = "Verzending geslaagd (HTTP " + std::to_string(res.statusCode) + ")";
     diag_.add(LogLevel::Info, forceSend ? ("Test " + out.message) : ("API OK (HTTP " + std::to_string(res.statusCode) + ")"));
     if (!forceSend) {
-      nextSendMs_ = millis() + (cfg.intervalSec * 1000UL);
+      nextSendMs_ = advanceScheduleTargetMs(nextSendMs_, millis(), cfg.intervalSec * 1000UL);
       resetLoopStats();
     }
   } else {

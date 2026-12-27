@@ -2,6 +2,18 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-1.3.2` (stable)
+
+Gerichte verbeteringen voor mobiele weergave, foutzichtbaarheid, flashruimte op ESP8266 (1 MB / 4 MB), timingnauwkeurigheid, veiligere handmatige firmware-uploads en 1-Wire-robuustheid.
+
+### Wijzigingen
+- **Mobiele hero-KPI gefixt:** op smalle schermen (`≤ 480 px`) stapelt de kaart *Actuele temperatuur* voortaan verticaal, zodat de kalibratieregel netjes onder de temperatuurwaarde staat.
+- **Header-statusbadge toont API-fouten:** naast *OK*, *Geen WiFi* en *Sensorfout* toont de badge nu ook oranje **API-fout** (met foutomschrijving als tooltip) zodra een verzending is mislukt.
+- **Webinterface minified & gzipped in `PROGMEM`:** nieuw pre-buildscript `tools/gen_web_assets.py` comprimeert `src/web/web_assets.h` tijdens de build naar `include/generated/web_assets_gz.h` (reproduceerbaar gzip niveau 9, geserveerd met `Content-Encoding: gzip`). Bespaart tienduizenden bytes flash op met name `esp8266_1m` en versnelt het laden van de webinterface.
+- **Drift-gecompenseerd meetinterval:** `advanceScheduleTargetMs()` ankert de volgende meting op het vorige tijdstip (`+ intervalMs`) in plaats van na afloop van de TLS-verzending, met inhaalbeveiliging en `millis()`-wraparoundbescherming.
+- **Server-side chip-controle bij `.bin`-upload:** `ota::validateFirmwareImageHeader()` controleert de eerste 36 bytes (`0xE9`, `entry_addr`, `chip_id`, `esp_app_desc_t`-magic `0xABCD5432`) vóórdat flash wordt aangeraakt. Verkeerde bordbestanden, `.gz`-bestanden en `-merged.bin`/bootloaders worden geweigerd met een duidelijke Nederlandse melding.
+- **Korte 1-Wire retry bij `NO_DEVS`:** `TempService::readDs18b20()` wacht bij `EC_NO_DEVS` eenmalig 25 ms en scant opnieuw voordat de internal pull-up fallback of een sensorfout wordt gelogd (`retry=1` in de diagnoselog).
+
 ## `OTN-1.3.1` (stable)
 
 Patch-release voor volledige, generieke aansluiting op het **Sensor Portal** (ESP8266, ESP32 en ESP32-S3) met extra runtime-telemetrie bij elke API-upload.

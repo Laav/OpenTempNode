@@ -11,3 +11,4 @@ secrets.h
 local_config.json
 flasher/*.bin
 flasher/*.sha256
+include/generated/

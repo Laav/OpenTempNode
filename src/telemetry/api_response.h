@@ -45,6 +45,12 @@ ApiClassification classifyApiResponse(int statusCode, bool tlsUsed, const std::s
 uint32_t computeRetryDelayMs(ApiErrorKind kind, uint8_t consecutiveFailures,
                              uint32_t intervalSec, uint32_t jitterSeed);
 
+// Drift-compensated, rollover-safe interval scheduler.
+// Advances from prevTargetMs by intervalMs so slow TLS requests do not push
+// every subsequent measurement later. If already behind by >= 1 full interval,
+// resets relative to nowMs to avoid firing a burst of catch-up sends.
+uint32_t advanceScheduleTargetMs(uint32_t prevTargetMs, uint32_t nowMs, uint32_t intervalMs);
+
 const char* apiErrorKindToString(ApiErrorKind kind);
 const char* apiReachabilityToString(ApiReachability reach);
 
