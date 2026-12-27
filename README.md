@@ -45,7 +45,26 @@ Voor **nieuwe sensoren** raden we de **ESP32-S3**-reeks aan (ESP8266 is door Esp
 
 ## Snel overzicht van de webinterface
 
-![Status dashboard](docs/screenshots/01-status.png)
+| Status (licht) | Status (donker) |
+| :---: | :---: |
+| ![Status dashboard (licht)](docs/screenshots/01-status.png) | ![Status dashboard (donker)](docs/screenshots/09-status-donker.png) |
+
+| Netwerk | API & Auth (calibratie) |
+| :---: | :---: |
+| ![Netwerk](docs/screenshots/02-netwerk.png) | ![API & Auth](docs/screenshots/03-api-auth.png) |
+
+| Onderhoud (updates & back-up) | Hulp (bordkeuze & SVG-schema's) |
+| :---: | :---: |
+| ![Onderhoud](docs/screenshots/05-onderhoud.png) | ![Hulp](docs/screenshots/07-hulp.png) |
+
+<details>
+<summary>Meer screenshots bekijken (Systeem, Eerste installatie & Smartphone)</summary>
+
+![Systeem](docs/screenshots/04-systeem.png)
+![Eerste keer instellen](docs/screenshots/08-eerste-setup.png)
+![Smartphone 390×844](docs/screenshots/10-mobiel.png)
+
+</details>
 
 ## Documentatie
 
