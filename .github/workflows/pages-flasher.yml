@@ -16,7 +16,7 @@ jobs:
   build-pages:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Preserve live binaries/manifests and replace only index.html
         run: |
           set -euo pipefail
@@ -67,7 +67,7 @@ jobs:
             done
           fi
       - name: Upload GitHub Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: pages
 
@@ -80,4 +80,4 @@ jobs:
     steps:
       - name: Deploy updated flasher page to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
