@@ -80,6 +80,7 @@ void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg.dnsExternal = false;
   cfg.dnsServer1 = defaults::kDefaultDns1;
   cfg.dnsServer2 = defaults::kDefaultDns2;
+  cfg.mdnsEnabled = defaults::kDefaultMdnsEnabled;
 }
 
 PinProfile currentPinProfile() {
@@ -276,6 +277,7 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
   doc["dns_external"] = cfg.dnsExternal;
   doc["dns_server_1"] = cfg.dnsServer1;
   doc["dns_server_2"] = cfg.dnsServer2;
+  doc["mdns_enabled"] = cfg.mdnsEnabled;
 
   outJson.clear();
   return serializeJson(doc, outJson) > 0;
@@ -318,6 +320,7 @@ bool serializeConfigExportJson(const DeviceConfig& cfg, std::string& outJson) {
   doc["dns_external"] = cfg.dnsExternal;
   doc["dns_server_1"] = cfg.dnsServer1;
   doc["dns_server_2"] = cfg.dnsServer2;
+  doc["mdns_enabled"] = cfg.mdnsEnabled;
   outJson.clear();
   return serializeJsonPretty(doc, outJson) > 0;
 }
@@ -394,6 +397,7 @@ bool deserializeConfigImportJson(const std::string& json, DeviceConfig& cfg,
       !requireStr("auth_mode") || !requireStr("admin_user") || !requireStr("ota_manifest_url") ||
       !requireStr("ota_channel") || !requireStr("ntp_server_1") || !requireStr("ntp_server_2") ||
       !requireStr("dns_server_1") || !requireStr("dns_server_2") || !requireBool("dns_external") ||
+      !requireBool("mdns_enabled") ||
       !requireBool("api_enabled") || !requireBool("api_https") || !requireBool("api_hmac") ||
       !requireBool("buffer_enabled") ||
       !requireBool("ota_check_enabled") || !requireBool("ota_report_header") ||
@@ -759,6 +763,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
 
   if (doc["ntp_server_1"].is<const char*>()) next.ntpServer1 = doc["ntp_server_1"].as<const char*>();
   if (doc["ntp_server_2"].is<const char*>()) next.ntpServer2 = doc["ntp_server_2"].as<const char*>();
+  if (doc["mdns_enabled"].is<bool>()) next.mdnsEnabled = doc["mdns_enabled"].as<bool>();
   if (doc["dns_external"].is<bool>()) next.dnsExternal = doc["dns_external"].as<bool>();
   if (doc["dns_server_1"].is<const char*>()) next.dnsServer1 = trimCopy(doc["dns_server_1"].as<const char*>());
   if (doc["dns_server_2"].is<const char*>()) next.dnsServer2 = trimCopy(doc["dns_server_2"].as<const char*>());

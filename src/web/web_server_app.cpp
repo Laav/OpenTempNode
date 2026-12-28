@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <cmath>
 #include <cstring>
 #include <memory>
 
@@ -153,9 +154,11 @@ bool WebServerApp::isViaHotspot() {
 
 bool WebServerApp::authenticateRequest() {
   using security::HttpAuthResult;
-  // The status page polls by itself; only a request that a person caused keeps the hotspot free of
-  // connection attempts. The page adds active=1 while it is being used.
-  const bool byUser = server_.uri() != "/api/status" || server_.arg("active") == "1";
+  // The status page and home automation poll by themselves; only a request that a person caused
+  // keeps the hotspot free of connection attempts. The page adds active=1 while it is being used.
+  const String uri = server_.uri();
+  const bool polled = uri == "/api/status" || uri == "/api/reading" || uri == "/api/history";
+  const bool byUser = !polled || server_.arg("active") == "1";
   const auto& cfg = configStore_.config();
   if (!cfg.adminPassword.empty()) {
     authResult_ = HttpAuthResult::Missing;
@@ -345,6 +348,8 @@ void WebServerApp::registerRoutes() {
   server_.on("/api/setup/status", HTTP_GET, [this]() { handleGetSetupStatus(); });
   server_.on("/api/setup", HTTP_POST, [this]() { handlePostSetup(); });
   server_.on("/api/status", HTTP_GET, [this]() { handleGetStatus(); });
+  server_.on("/api/reading", HTTP_GET, [this]() { handleGetReading(); });
+  server_.on("/api/history", HTTP_GET, [this]() { handleGetHistory(); });
   server_.on("/api/config", HTTP_GET, [this]() { handleGetConfig(); });
   server_.on("/api/config", HTTP_POST, [this]() { handlePostConfig(); });
   server_.on("/api/config/export", HTTP_GET, [this]() { handleExportConfig(); });
@@ -542,6 +547,10 @@ void WebServerApp::addWifiDetails(JsonDocument& doc) {
   doc[F("ap_start_failures")] = wifi.apStartFailures();
   doc[F("ap_closing_sec")] = (wifi.msUntilApStop(now) + 999UL) / 1000UL;
   doc[F("dns_external")] = configStore_.config().dnsExternal;
+#if defined(OTN_TARGET_ESP32)
+  doc[F("mdns_supported")] = true;
+  doc[F("mdns_name")] = network_.mdnsName();
+#endif
   doc[F("reached_via")] = isViaHotspot() ? "hotspot" : "network";
   doc[F("wifi_test")] = wifiTestName(wifi.test());
   if (wifi.test() != WifiTest::None) {
@@ -562,23 +571,23 @@ void WebServerApp::handleGetStatus() {
 
   std::unique_ptr<JsonDocument> docPtr(new JsonDocument());
   JsonDocument& doc = *docPtr;
-  doc["device_name"] = cfg.deviceName;
-  doc["device_id"] = cfg.deviceId;
-  doc["chip_id"] = hal::getChipIdString();
-  doc["mac"] = hal::getMacString();
-  doc["hardware_type"] = hal::getHardwareType();
-  doc["firmware_version"] = kFirmwareVersion;
+  doc[F("device_name")] = cfg.deviceName;
+  doc[F("device_id")] = cfg.deviceId;
+  doc[F("chip_id")] = hal::getChipIdString();
+  doc[F("mac")] = hal::getMacString();
+  doc[F("hardware_type")] = hal::getHardwareType();
+  doc[F("firmware_version")] = kFirmwareVersion;
 #if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
-  doc["debug_mode"] = true;
+  doc[F("debug_mode")] = true;
 #else
-  doc["debug_mode"] = false;
+  doc[F("debug_mode")] = false;
 #endif
-  doc["partition"] = hal::getActivePartitionName();
-  doc["ota_supported"] = hal::supportsOta();
-  doc["hw_rollback"] = hal::supportsHardwareRollback();
+  doc[F("partition")] = hal::getActivePartitionName();
+  doc[F("ota_supported")] = hal::supportsOta();
+  doc[F("hw_rollback")] = hal::supportsHardwareRollback();
   const uint64_t upSec64 = uptime::nowSeconds64();
   const uint32_t upSec32 = static_cast<uint32_t>(upSec64);
-  doc["uptime_sec"] = upSec64;
+  doc[F("uptime_sec")] = upSec64;
   const uint32_t curFreeHeap = hal::getFreeHeap();
   const uint32_t curMaxAlloc = hal::getMaxAllocBlock();
   uint32_t minFreeHeap = curFreeHeap;
@@ -586,137 +595,137 @@ void WebServerApp::handleGetStatus() {
   if (heapWatermarkProvider_) {
     heapWatermarkProvider_(minFreeHeap, minMaxAlloc);
   }
-  doc["free_heap"] = curFreeHeap;
-  doc["max_alloc"] = curMaxAlloc;
-  doc["min_free_heap"] = minFreeHeap;
-  doc["min_max_alloc"] = minMaxAlloc;
-  doc["heap_frag"] = hal::getHeapFragmentation();
-  doc["warn_plaintext_api_creds"] =
+  doc[F("free_heap")] = curFreeHeap;
+  doc[F("max_alloc")] = curMaxAlloc;
+  doc[F("min_free_heap")] = minFreeHeap;
+  doc[F("min_max_alloc")] = minMaxAlloc;
+  doc[F("heap_frag")] = hal::getHeapFragmentation();
+  doc[F("warn_plaintext_api_creds")] =
       (cfg.apiEnabled && !cfg.apiUseHttps && (!cfg.apiKey.empty() || !cfg.hmacSecret.empty()));
-  doc["reset_reason"] = hal::getResetReason();
-  doc["config_warning"] = configStore_.lastLoadWarning();
+  doc[F("reset_reason")] = hal::getResetReason();
+  doc[F("config_warning")] = configStore_.lastLoadWarning();
 #if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
-  doc["reset_info"] = hal::getResetInfo();
+  doc[F("reset_info")] = hal::getResetInfo();
   const hal::CrashBreadcrumb prevBc = hal::getPreviousCrashBreadcrumb();
   if (prevBc.valid) {
-    doc["prev_stop"] = "#" + std::to_string(prevBc.bootCount) + " " + prevBc.stage +
+    doc[F("prev_stop")] = "#" + std::to_string(prevBc.bootCount) + " " + prevBc.stage +
                        " (heap=" + std::to_string(prevBc.freeHeap) +
                        " max=" + std::to_string(prevBc.maxBlock) + ")";
   } else {
-    doc["prev_stop"] = "-";
+    doc[F("prev_stop")] = "-";
   }
   std::string prevLog;
   if (hal::storageExists(defaults::kPrevDiagLogPath)) {
     hal::storageReadFile(defaults::kPrevDiagLogPath, prevLog);
     if (prevLog.size() > 1536) prevLog = prevLog.substr(prevLog.size() - 1536);
   }
-  doc["prev_log"] = prevLog;
+  doc[F("prev_log")] = prevLog;
 #endif
-  doc["ntp_synced"] = network_.isTimeSynced();
-  doc["ntp_status"] = network_.ntpStatusString();
+  doc[F("ntp_synced")] = network_.isTimeSynced();
+  doc[F("ntp_status")] = network_.ntpStatusString();
   const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
-  doc["server_epoch"] = (nowEpoch >= defaults::kMinValidEpoch) ? nowEpoch : 0;
+  doc[F("server_epoch")] = (nowEpoch >= defaults::kMinValidEpoch) ? nowEpoch : 0;
 #if defined(OTN_TARGET_ESP32)
-  doc["wifi_tx_power_supported"] = true;
+  doc[F("wifi_tx_power_supported")] = true;
 #else
-  doc["wifi_tx_power_supported"] = false;
+  doc[F("wifi_tx_power_supported")] = false;
 #endif
 
-  doc["wifi_connected"] = network_.isConnected();
-  doc["ip_ok"] = network_.isConnected();
-  doc["wifi_status"] = network_.statusText();
-  doc["wifi_disconnects"] = network_.wifi().disconnects();
-  doc["last_wifi_connect_epoch"] = network_.lastConnectEpoch();
-  doc["last_wifi_connect_uptime"] = network_.lastConnectUptimeSec();
-  doc["last_wifi_disconnect_epoch"] = network_.lastDisconnectEpoch();
-  doc["last_wifi_disconnect_uptime"] = network_.lastDisconnectUptimeSec();
-  doc["ip"] = network_.localIp();
-  doc["rssi"] = network_.rssi();
-  doc["ap_active"] = network_.isApActive();
-  doc["ap_ssid"] = network_.apSsid();
-  doc["ap_ip"] = network_.apIp();
+  doc[F("wifi_connected")] = network_.isConnected();
+  doc[F("ip_ok")] = network_.isConnected();
+  doc[F("wifi_status")] = network_.statusText();
+  doc[F("wifi_disconnects")] = network_.wifi().disconnects();
+  doc[F("last_wifi_connect_epoch")] = network_.lastConnectEpoch();
+  doc[F("last_wifi_connect_uptime")] = network_.lastConnectUptimeSec();
+  doc[F("last_wifi_disconnect_epoch")] = network_.lastDisconnectEpoch();
+  doc[F("last_wifi_disconnect_uptime")] = network_.lastDisconnectUptimeSec();
+  doc[F("ip")] = network_.localIp();
+  doc[F("rssi")] = network_.rssi();
+  doc[F("ap_active")] = network_.isApActive();
+  doc[F("ap_ssid")] = network_.apSsid();
+  doc[F("ap_ip")] = network_.apIp();
   addWifiDetails(doc);
 
-  doc["has_reading"] = ts.hasValidReading;
-  doc["raw_temp_c"] = ts.rawCurrentC;
-  doc["temp_c"] = ts.currentC;
-  doc["temp_min"] = ts.minC;
-  doc["temp_max"] = ts.maxC;
-  doc["temp_offset_c"] = cfg.tempOffsetC;
-  doc["sensor_type"] = sensorTypeToString(tempService_.sensorType());
-  doc["has_humidity"] = ts.hasHumidity;
-  doc["raw_humidity_pct"] = ts.rawHumidityPct;
-  doc["humidity_pct"] = ts.humidityPct;
-  doc["humidity_min"] = ts.humidityMinPct;
-  doc["humidity_max"] = ts.humidityMaxPct;
-  doc["hum_offset_pct"] = cfg.humOffsetPct;
-  doc["has_pressure"] = ts.hasPressure;
-  doc["raw_pressure_hpa"] = ts.rawPressurePa / 100.0f;
-  doc["pressure_hpa"] = ts.pressurePa / 100.0f;
-  doc["pressure_min_hpa"] = ts.pressureMinPa / 100.0f;
-  doc["pressure_max_hpa"] = ts.pressureMaxPa / 100.0f;
-  doc["pres_offset_hpa"] = cfg.presOffsetHpa;
-  doc["valid_reads"] = ts.validReadCount;
-  doc["temp_errors"] = ts.errorCount;
-  doc["sensor_ok"] = (ts.status == TempSensorStatus::Ok);
-  doc["sensor_status"] = tempStatusToString(ts.status);
-  doc["sensor_addr"] = tempService_.sensorAddressHex();
-  doc["onewire_pin"] = tempService_.pin();
-  doc["i2c_sda_pin"] = tempService_.sdaPin();
-  doc["i2c_scl_pin"] = tempService_.sclPin();
-  doc["last_read_epoch"] = ts.lastValidEpoch;
-  doc["last_read_uptime"] = ts.lastValidUptimeSec;
-  doc["reading_stale"] = isReadingStale(ts, upSec32, cfg.intervalSec);
-  doc["reading_age_sec"] = (ts.hasValidReading && upSec32 >= ts.lastValidUptimeSec)
+  doc[F("has_reading")] = ts.hasValidReading;
+  doc[F("raw_temp_c")] = ts.rawCurrentC;
+  doc[F("temp_c")] = ts.currentC;
+  doc[F("temp_min")] = ts.minC;
+  doc[F("temp_max")] = ts.maxC;
+  doc[F("temp_offset_c")] = cfg.tempOffsetC;
+  doc[F("sensor_type")] = sensorTypeToString(tempService_.sensorType());
+  doc[F("has_humidity")] = ts.hasHumidity;
+  doc[F("raw_humidity_pct")] = ts.rawHumidityPct;
+  doc[F("humidity_pct")] = ts.humidityPct;
+  doc[F("humidity_min")] = ts.humidityMinPct;
+  doc[F("humidity_max")] = ts.humidityMaxPct;
+  doc[F("hum_offset_pct")] = cfg.humOffsetPct;
+  doc[F("has_pressure")] = ts.hasPressure;
+  doc[F("raw_pressure_hpa")] = ts.rawPressurePa / 100.0f;
+  doc[F("pressure_hpa")] = ts.pressurePa / 100.0f;
+  doc[F("pressure_min_hpa")] = ts.pressureMinPa / 100.0f;
+  doc[F("pressure_max_hpa")] = ts.pressureMaxPa / 100.0f;
+  doc[F("pres_offset_hpa")] = cfg.presOffsetHpa;
+  doc[F("valid_reads")] = ts.validReadCount;
+  doc[F("temp_errors")] = ts.errorCount;
+  doc[F("sensor_ok")] = (ts.status == TempSensorStatus::Ok);
+  doc[F("sensor_status")] = tempStatusToString(ts.status);
+  doc[F("sensor_addr")] = tempService_.sensorAddressHex();
+  doc[F("onewire_pin")] = tempService_.pin();
+  doc[F("i2c_sda_pin")] = tempService_.sdaPin();
+  doc[F("i2c_scl_pin")] = tempService_.sclPin();
+  doc[F("last_read_epoch")] = ts.lastValidEpoch;
+  doc[F("last_read_uptime")] = ts.lastValidUptimeSec;
+  doc[F("reading_stale")] = isReadingStale(ts, upSec32, cfg.intervalSec);
+  doc[F("reading_age_sec")] = (ts.hasValidReading && upSec32 >= ts.lastValidUptimeSec)
                                ? (upSec32 - ts.lastValidUptimeSec)
                                : 0UL;
 
-  doc["last_send_epoch"] = tx.lastSuccessEpoch;
-  doc["last_send_uptime"] = tx.lastSuccessUptimeSec;
-  doc["last_fail_epoch"] = tx.lastFailureEpoch;
-  doc["last_fail_uptime"] = tx.lastFailureUptimeSec;
-  doc["last_http_status"] = tx.lastHttpStatus;
-  doc["last_tls"] = tx.lastTlsUsed;
-  doc["last_mfln"] = tx.lastMflnNegotiated;
-  doc["api_reachability"] = apiReachabilityToString(tx.apiReachability);
-  doc["last_error_kind"] = apiErrorKindToString(tx.lastErrorKind);
-  doc["last_error_permanent"] = tx.lastErrorPermanent;
-  doc["tls_status"] = !cfg.apiUseHttps ? "not_used"
+  doc[F("last_send_epoch")] = tx.lastSuccessEpoch;
+  doc[F("last_send_uptime")] = tx.lastSuccessUptimeSec;
+  doc[F("last_fail_epoch")] = tx.lastFailureEpoch;
+  doc[F("last_fail_uptime")] = tx.lastFailureUptimeSec;
+  doc[F("last_http_status")] = tx.lastHttpStatus;
+  doc[F("last_tls")] = tx.lastTlsUsed;
+  doc[F("last_mfln")] = tx.lastMflnNegotiated;
+  doc[F("api_reachability")] = apiReachabilityToString(tx.apiReachability);
+  doc[F("last_error_kind")] = apiErrorKindToString(tx.lastErrorKind);
+  doc[F("last_error_permanent")] = tx.lastErrorPermanent;
+  doc[F("tls_status")] = !cfg.apiUseHttps ? "not_used"
                       : (!tx.tlsEverChecked ? "unknown"
                          : (tx.lastTlsOk ? "ok" : "error"));
-  doc["last_tls_error"] = tx.lastTlsError;
-  doc["tx_ok"] = tx.successCount;
-  doc["tx_fail"] = tx.failureCount;
-  doc["last_tx_error"] = tx.lastError;
-  doc["retry_delay_sec"] = telemetry_.nextRetryDelayMs(cfg.intervalSec, 0) / 1000UL;
+  doc[F("last_tls_error")] = tx.lastTlsError;
+  doc[F("tx_ok")] = tx.successCount;
+  doc[F("tx_fail")] = tx.failureCount;
+  doc[F("last_tx_error")] = tx.lastError;
+  doc[F("retry_delay_sec")] = telemetry_.nextRetryDelayMs(cfg.intervalSec, 0) / 1000UL;
 
   if (runtimeInfoProvider_) {
     const RuntimeInfo rt = runtimeInfoProvider_();
-    doc["next_measurement_sec"] = rt.nextMeasurementSec;
-    doc["missed_measurements"] = rt.missedMeasurements;
-    doc["tx_busy"] = rt.sending;
-    doc["buffer_enabled"] = cfg.bufferEnabled;
-    doc["buffer_count"] = rt.bufferCount;
-    doc["buffer_capacity"] = rt.bufferCapacity;
-    doc["buffer_dropped"] = rt.bufferDropped;
+    doc[F("next_measurement_sec")] = rt.nextMeasurementSec;
+    doc[F("missed_measurements")] = rt.missedMeasurements;
+    doc[F("tx_busy")] = rt.sending;
+    doc[F("buffer_enabled")] = cfg.bufferEnabled;
+    doc[F("buffer_count")] = rt.bufferCount;
+    doc[F("buffer_capacity")] = rt.bufferCapacity;
+    doc[F("buffer_dropped")] = rt.bufferDropped;
     doc[F("buffer_without_time")] = rt.bufferWithoutTime;
     doc[F("tx_background")] = rt.sendsInBackground;
-    doc["ota_pending_verify"] = rt.otaPendingVerify;
-    doc["ota_rolled_back"] = rt.otaRolledBack;
+    doc[F("ota_pending_verify")] = rt.otaPendingVerify;
+    doc[F("ota_rolled_back")] = rt.otaRolledBack;
   }
 
-  doc["ota_update_available"] = ota.updateAvailable;
-  doc["ota_latest_version"] = ota.latestVersion;
-  doc["ota_channel"] = ota.channel.empty() ? cfg.otaChannel : ota.channel;
-  doc["ota_can_install"] = (hal::supportsOta() && ota.updateAvailable &&
+  doc[F("ota_update_available")] = ota.updateAvailable;
+  doc[F("ota_latest_version")] = ota.latestVersion;
+  doc[F("ota_channel")] = ota.channel.empty() ? cfg.otaChannel : ota.channel;
+  doc[F("ota_can_install")] = (hal::supportsOta() && ota.updateAvailable &&
                             isValidOtaManifestEntry(ota.downloadUrl, ota.sha256Hex));
-  doc["ota_message"] = ota.message;
-  doc["ota_last_check_epoch"] = ota.lastCheckEpoch;
+  doc[F("ota_message")] = ota.message;
+  doc[F("ota_last_check_epoch")] = ota.lastCheckEpoch;
 
   const LogEntry* le = diag_.lastError();
-  doc["last_log_error"] = le ? le->message : "";
+  doc[F("last_log_error")] = le ? le->message : "";
 
-  JsonArray logs = doc["logs"].to<JsonArray>();
+  JsonArray logs = doc[F("logs")].to<JsonArray>();
   const size_t cnt = diag_.count();
   std::unique_ptr<LogEntry> entryPtr(new LogEntry());
   for (size_t i = 0; i < cnt; ++i) {
@@ -741,6 +750,37 @@ void WebServerApp::handleGetStatus() {
     Serial.println(hal::getFreeContStack());
   }
 #endif
+}
+
+// The current measurement only: small and stable, for Home Assistant and scripts.
+void WebServerApp::handleGetReading() {
+  if (!requireConfiguredAndAuth()) return;
+  const auto& cfg = configStore_.config();
+  const TempStats& ts = tempService_.stats();
+  const uint32_t now = uptime::nowSeconds32();
+  const bool stale = isReadingStale(ts, now, cfg.intervalSec);
+  JsonDocument doc;
+  doc[F("device_id")] = cfg.deviceId.empty() ? hal::getChipIdString() : cfg.deviceId;
+  doc[F("device_name")] = cfg.deviceName;
+  doc[F("sensor_type")] = sensorTypeToString(tempService_.sensorType());
+  // False when the last measurement is missing or too old to act on
+  doc[F("valid")] = ts.hasValidReading && !stale;
+  if (ts.hasValidReading) {
+    const auto rounded = [](float v) { return std::lround(v * 100.0f) / 100.0; };
+    doc[F("temperature_c")] = rounded(ts.currentC);
+    if (ts.hasHumidity) doc[F("humidity_pct")] = rounded(ts.humidityPct);
+    if (ts.hasPressure) doc[F("pressure_hpa")] = rounded(ts.pressurePa / 100.0f);
+    doc[F("age_sec")] = now - ts.lastValidUptimeSec;
+    if (ts.lastValidEpoch > 0) doc[F("measured_at")] = ts.lastValidEpoch;
+  }
+  std::string out;
+  serializeJson(doc, out);
+  sendJson(200, out);
+}
+
+void WebServerApp::handleGetHistory() {
+  if (!requireConfiguredAndAuth()) return;
+  sendJson(200, historyProvider_ ? historyProvider_() : std::string("{}"));
 }
 
 void WebServerApp::handleGetConfig() {
@@ -964,6 +1004,7 @@ void WebServerApp::handleFactoryReset() {
     return;
   }
   hal::storageRemove(defaults::kTelemetryBufferPath);
+  hal::storageRemove(defaults::kHistoryPath);
   pendingConfigApply_ = false;
   onBeforeRestart_ = nullptr;  // Measurements do not survive a factory reset
   diag_.add(LogLevel::Warn, OTN_STR("Fabrieksinstellingen hersteld"));

@@ -136,10 +136,15 @@ void AppController::begin() {
   }
   applyBufferConfig();
   restoreBuffer();
+  if (!history_.begin(defaults::kHistoryCapacity)) {
+    diag_.add(LogLevel::Warn, OTN_STR("Geen geheugen voor het temperatuurverloop"));
+  }
+  history_.setSensorType(tempService_.sensorType());
+  historyOnFlash_ = hal::storageExists(defaults::kHistoryPath);
 
   web_.setOnConfigChanged([this]() { applyRuntimeConfig(); });
   web_.setOnManualRead([this]() {
-    const bool ok = tempService_.readNow();
+    const bool ok = readSensor();
     if (!tempService_.lastDiag().empty()) {
       diag_.add(ok ? LogLevel::Info : LogLevel::Warn, "Meting: " + tempService_.lastDiag());
     }
@@ -159,7 +164,13 @@ void AppController::begin() {
   });
   web_.setOnOtaCheck([this]() { return runUpdateCheck(); });
   web_.setOtaInfoProvider([this]() { return otaInfo_; });
-  web_.setOnBeforeRestart([this]() { persistBuffer(); });
+  web_.setOnBeforeRestart([this]() {
+    persistBuffer();
+    persistHistory();
+  });
+  web_.setHistoryProvider([this]() {
+    return history_.toJson(uptime::nowSeconds32(), configStore_.config().intervalSec);
+  });
   web_.setRuntimeInfoProvider([this]() {
     RuntimeInfo info;
     info.nextMeasurementSec = schedule_.msUntilDue(millis()) / 1000UL;
@@ -234,6 +245,7 @@ void AppController::applyRuntimeConfig() {
       cfg.i2cSclPin != tempService_.sclPin() ||
       desiredType != tempService_.sensorType()) {
     tempService_.begin(desiredType, cfg.oneWirePin, cfg.i2cSdaPin, cfg.i2cSclPin);
+    history_.setSensorType(desiredType);
   }
   network_.applyConfig(cfg);
   const std::string deviceId = effectiveDeviceId(cfg);
@@ -463,9 +475,15 @@ __attribute__((noinline)) void AppController::logTxDiag(const HttpResponse& res,
 #endif
 }
 
+bool AppController::readSensor() {
+  const bool ok = tempService_.readNow();
+  if (ok) history_.add(uptime::nowSeconds32(), tempService_.stats());
+  return ok;
+}
+
 bool AppController::measure(std::string& outError) {
   hal::setCrashBreadcrumb("SENSOR:READ");
-  const bool ok = tempService_.readNow();
+  const bool ok = readSensor();
   hal::setCrashBreadcrumb("IDLE");
   if (!ok) {
     outError = std::string("Sensorfout (") + sensorTypeToString(tempService_.sensorType()) + "): " +
@@ -766,9 +784,34 @@ void AppController::persistBuffer() {
   }
 }
 
+// The snapshot can only be placed in time with a synchronized clock, so this may take a while.
+void AppController::restoreHistory() {
+  if (!historyOnFlash_) return;
+  const uint32_t nowEpoch = validEpochOrZero();
+  if (nowEpoch == 0) return;
+  historyOnFlash_ = false;
+  std::string data;
+  if (!hal::storageReadFile(defaults::kHistoryPath, data) ||
+      !history_.restore(data, nowEpoch, uptime::nowSeconds32())) {
+    diag_.add(LogLevel::Warn, OTN_STR("Opgeslagen temperatuurverloop was niet bruikbaar; genegeerd"));
+  }
+  hal::storageRemove(defaults::kHistoryPath);
+}
+
+void AppController::persistHistory() {
+  const uint32_t nowEpoch = validEpochOrZero();
+  if (nowEpoch == 0) return;  // Keeps a snapshot that is still waiting for the clock
+  restoreHistory();
+  const std::string data = history_.serialize(nowEpoch, uptime::nowSeconds32());
+  if (!data.empty() && !hal::storageWriteFileAtomic(defaults::kHistoryPath, nullptr, data)) {
+    diag_.add(LogLevel::Warn, OTN_STR("Temperatuurverloop opslaan voor de herstart mislukt"));
+  }
+}
+
 void AppController::restartControlled(const std::string& reason) {
   diag_.add(LogLevel::Error, reason);
   persistBuffer();
+  persistHistory();
   hal::restartDevice();
 }
 
@@ -841,8 +884,9 @@ void AppController::loop() {
 
   if (!initialReadDone_ && static_cast<uint32_t>(millis() - bootMs_) >= 2000UL) {
     initialReadDone_ = true;
-    tempService_.readNow();
+    readSensor();
   }
+  restoreHistory();
 
   // Sending runs directly from loop() (clean cont-stack), never inside handleClient().
   pollTransfer();

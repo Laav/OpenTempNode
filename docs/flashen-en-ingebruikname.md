@@ -1,6 +1,6 @@
 # Handleiding: firmware installeren & sensor instellen
 
-Deze handleiding helpt je stap voor stap op weg met **OpenTempNode (`OTN-1.5.5`)** op een **ESP8266** (NodeMCU, D1 mini), **ESP32** of **ESP32-S3**. Je hebt geen programmeerkennis nodig.
+Deze handleiding helpt je stap voor stap op weg met **OpenTempNode** op een **ESP8266** (NodeMCU, D1 mini), **ESP32** of **ESP32-S3**. Je hebt geen programmeerkennis nodig.
 
 ---
 
@@ -73,9 +73,9 @@ Log in met gebruikersnaam **`admin`** en het wachtwoord dat je in stap 3 hebt ge
 
 ### Overzicht van de tabbladen
 
-- **Status:** Actuele temperatuur (plus vochtigheid/luchtdruk bij DHT22/BMP280), laatste meting, WiFi-sterkte en knop **Test API-verzending**.
+- **Status:** Actuele temperatuur (plus vochtigheid/luchtdruk bij DHT22/BMP280), het verloop over de laatste 24 uur of 7 dagen *(vanaf `OTN-2.0.0`)*, laatste meting, WiFi-sterkte en knop **Test API-verzending**.
   ![Tabblad Status](screenshots/01-status.png)
-- **Netwerk:** WiFi wijzigen of terugzetten naar een open netwerk (*WiFi-wachtwoord wissen*). Nieuwe gegevens worden eerst getest; werken ze niet, dan komt het vorige netwerk terug. Hier kies je ook of het apparaat alleen externe DNS-servers gebruikt.
+- **Netwerk:** WiFi wijzigen of terugzetten naar een open netwerk (*WiFi-wachtwoord wissen*). Nieuwe gegevens worden eerst getest; werken ze niet, dan komt het vorige netwerk terug. Hier kies je ook of het apparaat alleen externe DNS-servers gebruikt en, op een ESP32 vanaf `OTN-2.0.0`, of het bereikbaar is op een vaste naam.
   ![Tabblad Netwerk](screenshots/02-netwerk.png)
 - **Sensor & API:** Vul hier het **serveradres** (bijv. `domein.nl`), het **API-pad** (bijv. `/includes/public/meting.inc.php`) en *eventueel* een **API-key** in (alleen als jouw server daarom vraagt). Het `device_id` wordt vanzelf uit het bordje overgenomen.
   ![Tabblad Sensor & API](screenshots/03-api-auth.png)
@@ -98,6 +98,9 @@ Log in met gebruikersnaam **`admin`** en het wachtwoord dat je in stap 3 hebt ge
 | Beheerwachtwoord vergeten | Sluit de sensor via USB aan, open de flasherpagina en installeer opnieuw met **Erase device** aangevinkt. |
 | `.bin` wordt geweigerd | Alleen ondertekende firmware vanaf `OTN-1.5.3` wordt via de webpagina geaccepteerd. Een oudere versie terugzetten kan via USB. Zie [ota-ondertekening.md](ota-ondertekening.md). |
 | *OTA download onvolledig* | De huidige versie blijft gewoon actief. Op een ESP8266 met `OTN-1.5.4` of ouder installeer je de update één keer via **Onderhoud → Handmatig bijwerken**. Vanaf `OTN-1.5.5` haalt het bordje de firmware in kleine stukken op. |
+| Hoe probeer ik een testversie? | Zet bij **Onderhoud** het updatekanaal op **Beta**, sla op en kies **Nu controleren**. Terug kan met de stabiele `.bin` via **Handmatig bijwerken**; zet daarna het kanaal weer op **Stable**. |
+| De grafiek is leeg of begint opnieuw | Het verloop staat in het werkgeheugen en is na stroomuitval weg. Na een update of geplande herstart komt het terug zodra de klok gelijk loopt. |
+| `http://<naam>.local` werkt niet | Dit werkt alleen op ESP32 en ESP32-S3 en niet in elk netwerk (bijvoorbeeld een gastnetwerk of een VPN). Gebruik dan het IP-adres. |
 | Geen temperatuur (`Sensor niet gevonden`) | Controleer de bedrading via het tabblad **Hulp**. |
 | De WiFi is weg | Het apparaat blijft meten en opent na ongeveer een halve minuut de nood-hotspot. Naam en wachtwoord vraag je op via USB met **Toon WiFi-wachtwoord**. Komt de WiFi terug, dan verbindt het apparaat vanzelf. |
 | Het apparaat vindt mijn server niet meer na het aanzetten van externe DNS | Namen die alleen je router kent, werken dan niet. Vul een IP-adres in of zet het vinkje uit. Lukt ook de tijd niet meer, dan blokkeert je netwerk waarschijnlijk externe DNS-servers. |

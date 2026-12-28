@@ -467,6 +467,26 @@ void test_external_dns_settings() {
   TEST_ASSERT_EQUAL_STRING("1.1.1.1", copy.dnsServer1.c_str());
 }
 
+void test_mdns_setting() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "1");
+  std::string err;
+  // An old configuration without this field gets the default: on
+  TEST_ASSERT_TRUE(deserializeConfigJson("{\"device_name\":\"x\"}", cfg, false, err, false));
+  TEST_ASSERT_TRUE(cfg.mdnsEnabled);
+  TEST_ASSERT_TRUE(deserializeConfigJson("{\"mdns_enabled\":false}", cfg, true, err));
+  TEST_ASSERT_FALSE(cfg.mdnsEnabled);
+  // Another change leaves it alone, and export and import keep it
+  TEST_ASSERT_TRUE(deserializeConfigJson("{\"device_name\":\"y\"}", cfg, true, err));
+  TEST_ASSERT_FALSE(cfg.mdnsEnabled);
+  std::string json;
+  TEST_ASSERT_TRUE(serializeConfigExportJson(cfg, json));
+  DeviceConfig copy;
+  initDefaultConfig(copy, "2");
+  TEST_ASSERT_TRUE(deserializeConfigImportJson(json, copy, err));
+  TEST_ASSERT_FALSE(copy.mdnsEnabled);
+}
+
 void test_too_long_secrets_are_refused_instead_of_cut_off() {
   DeviceConfig cfg;
   initDefaultConfig(cfg, "1");
@@ -498,6 +518,7 @@ int main() {
   RUN_TEST(test_buffer_setting_is_off_by_default_and_backward_compatible);
   RUN_TEST(test_wifi_fields_are_checked_by_length_in_bytes);
   RUN_TEST(test_external_dns_settings);
+  RUN_TEST(test_mdns_setting);
   RUN_TEST(test_too_long_secrets_are_refused_instead_of_cut_off);
   return UNITY_END();
 }

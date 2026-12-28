@@ -47,6 +47,7 @@ static time_t simTime(time_t*);
 #include "security/ecdsa_p256.cpp"
 #include "security/hmac_helper.cpp"
 #include "sensors/temp_filter.cpp"
+#include "sensors/reading_history.cpp"
 #include "app/serial_cmd.cpp"
 #include "network/wifi_machine.cpp"
 #include "network/wifi_util.cpp"
@@ -114,6 +115,8 @@ struct World {
   uint32_t successes = 0;
   std::string lastError;
   bool failWrites = false;
+  bool pressRestart = false;
+  std::string history;
   uint32_t retryAfterSec = 0;
   uint32_t dnsAtRequest = 0;
   uint32_t requestsDuringScan = 0;
@@ -292,6 +295,8 @@ void ArduinoWifiRadio::startNtp(const char* server1, const char*) {
   radio.ntpServer = server1;
   ++radio.ntpStarts;
 }
+bool ArduinoWifiRadio::mdnsStart(const std::string&) { return false; }
+void ArduinoWifiRadio::mdnsStop() {}
 void ArduinoWifiRadio::staBegin(const std::string& ssid, const std::string& password, bool) {
   radio.joining = true;
   radio.ssid = ssid;
@@ -379,6 +384,12 @@ void WebServerApp::loop() {
     w.pressScan = false;
     network_.requestScan();
   }
+  if (w.pressRestart) {
+    w.pressRestart = false;
+    onBeforeRestart_();
+    hal::restartDevice();
+  }
+  if (w.history == "?") w.history = historyProvider_();
   w.scanning = network_.wifi().scanBusy();
   const TestSendStatus test = testSendStatusProvider_();
   w.testDone = test.hasResult && !test.pending;
@@ -503,7 +514,7 @@ void test_unreachable_server_restarts_rarely_and_keeps_the_buffer() {
   w.server = storeMeasurement;
   runUntil(28 * kHour);
   assertDeliveredOnce(0, 28 * kHour - kMinute);
-  TEST_ASSERT_EQUAL_UINT32(1, w.fileWrites);
+  TEST_ASSERT_EQUAL_UINT32(2, w.fileWrites);  // Buffer and history, both once
   TEST_ASSERT_EQUAL_UINT32(0, w.files.count(defaults::kTelemetryBufferPath));
 }
 
@@ -820,6 +831,99 @@ void test_measurements_without_clock_are_counted_after_restart() {
 void setUp() {}
 void tearDown() { app.reset(); }
 
+// --- OTN-2.0.0 ---
+
+namespace {
+
+// The answer of /api/history at this moment
+void readHistory(JsonDocument& doc) {
+  w.history = "?";
+  runUntil(w.nowMs + 500);
+  TEST_ASSERT_TRUE(deserializeJson(doc, w.history) == DeserializationError::Ok);
+}
+
+// Every point must be a temperature the sensor had in that quarter, give or take `slackSec`.
+void assertHistoryMatchesSensor(JsonDocument& doc, uint32_t slackSec) {
+  JsonArray temps = doc["temp_centi"];
+  const uint32_t now = kEpochStart + static_cast<uint32_t>(w.nowMs / 1000);
+  uint32_t start = now - doc["current_slot_age_sec"].as<uint32_t>() -
+                   static_cast<uint32_t>(temps.size() - 1) * 900UL;
+  for (JsonVariant t : temps) {
+    if (!t.isNull()) {
+      bool found = false;
+      for (uint32_t e = start - slackSec; e <= start + 900 + slackSec && !found; e += 30) {
+        found = std::fabs(temperatureAt(e) * 100.0 - t.as<double>()) < 1.5;
+      }
+      TEST_ASSERT_TRUE(found);
+    }
+    start += 900;
+  }
+}
+
+size_t countPoints(JsonDocument& doc) {
+  size_t n = 0;
+  for (JsonVariant t : doc["temp_centi"].as<JsonArray>()) n += t.isNull() ? 0 : 1;
+  return n;
+}
+
+}  // namespace
+
+void test_history_covers_the_last_day_and_skips_outages() {
+  startWorld(false, false, 900);
+  JsonDocument doc;
+  runUntil(3 * kDay);
+  readHistory(doc);
+  TEST_ASSERT_EQUAL_UINT32(defaults::kHistoryCapacity, doc["temp_centi"].size());
+  // The current quarter may still be waiting for its measurement
+  TEST_ASSERT_UINT32_WITHIN(1, defaults::kHistoryCapacity, countPoints(doc));
+  assertHistoryMatchesSensor(doc, 1);
+  // Without WiFi or server the history simply goes on; without a sensor there is a gap
+  w.wifi = false;
+  runUntil(3 * kDay + 4 * kHour);
+  w.sensorOk = false;
+  runUntil(3 * kDay + 8 * kHour);
+  w.sensorOk = true;
+  runUntil(3 * kDay + 9 * kHour);
+  readHistory(doc);
+  TEST_ASSERT_UINT32_WITHIN(2, defaults::kHistoryCapacity - 16, countPoints(doc));
+  assertHistoryMatchesSensor(doc, 1);
+  TEST_ASSERT_EQUAL_UINT32(0, w.fileWrites);
+}
+
+void test_history_survives_a_planned_restart() {
+  startWorld(false, false, 900);
+  runUntil(2 * kDay + 400 * kSec);
+  w.pressRestart = true;
+  runUntil(w.nowMs + kSec);
+  TEST_ASSERT_EQUAL_UINT32(1, w.restarts);
+  // Without a clock the history cannot be placed yet; it waits, also through a second restart
+  w.ntp = false;
+  runUntil(w.nowMs + 40 * kMinute);
+  JsonDocument doc;
+  readHistory(doc);
+  TEST_ASSERT_LESS_THAN(5, countPoints(doc));
+  w.pressRestart = true;
+  runUntil(w.nowMs + 10 * kMinute);
+  TEST_ASSERT_EQUAL_UINT32(1, w.files.count(defaults::kHistoryPath));
+  w.ntp = true;
+  runUntil(w.nowMs + 30 * kMinute);
+  readHistory(doc);
+  TEST_ASSERT_GREATER_THAN(defaults::kHistoryCapacity - 8, countPoints(doc));
+  assertHistoryMatchesSensor(doc, 460);  // Half a quarter from shifting the grid
+  TEST_ASSERT_EQUAL_UINT32(0, w.files.count(defaults::kHistoryPath));
+}
+
+void test_other_sensor_type_starts_a_new_history() {
+  startWorld(false, false, 900);
+  runUntil(kDay);
+  w.edit = [](DeviceConfig& c) { c.sensorType = "dht22"; };
+  runUntil(w.nowMs + 20 * kSec);
+  JsonDocument doc;
+  readHistory(doc);
+  TEST_ASSERT_EQUAL_STRING("humidity", doc["second"].as<const char*>());
+  TEST_ASSERT_EQUAL_UINT32(1, countPoints(doc));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_slow_network_does_not_stretch_the_interval);
@@ -846,5 +950,8 @@ int main() {
   RUN_TEST(test_scan_and_requests_do_not_overlap);
   RUN_TEST(test_external_dns_is_opt_in);
   RUN_TEST(test_measurements_without_clock_are_counted_after_restart);
+  RUN_TEST(test_history_covers_the_last_day_and_skips_outages);
+  RUN_TEST(test_history_survives_a_planned_restart);
+  RUN_TEST(test_other_sensor_type_starts_a_new_history);
   return UNITY_END();
 }

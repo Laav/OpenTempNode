@@ -8,6 +8,7 @@
 #include "config/config_store.h"
 #include "diagnostics/diag_log.h"
 #include "network/network_manager.h"
+#include "sensors/reading_history.h"
 #include "sensors/temp_service.h"
 #include "telemetry/http_worker.h"
 #include "telemetry/telemetry_buffer.h"
@@ -26,6 +27,7 @@ class AppController {
   enum class TxKind : uint8_t { Live, Test, Backlog };
 
   // Measuring: runs on its own fixed schedule, independent of the network.
+  bool readSensor();
   bool measure(std::string& outError);
   void runScheduledMeasurement();
 
@@ -46,6 +48,8 @@ class AppController {
   void applyBufferConfig();
   void restoreBuffer();
   void persistBuffer();
+  void restoreHistory();
+  void persistHistory();
   void restartControlled(const std::string& reason);
 
   __attribute__((noinline)) void writePreTxSnapshot(const DeviceConfig& cfg,
@@ -78,6 +82,8 @@ class AppController {
 
   IntervalScheduler schedule_;
   TelemetryBuffer buffer_;
+  ReadingHistory history_;
+  bool historyOnFlash_ = false;  // Saved before the restart; waits for the clock
   HttpWorker http_;
 
   // Newest measurement that still has to be sent

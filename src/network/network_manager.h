@@ -78,6 +78,8 @@ class NetworkManager final : private WifiListener {
   // The password the hotspot really uses, also when it could not be stored
   const std::string& apPassword() const { return apPassword_; }
   const std::string& hostname() const { return hostname_; }
+  // Name.local under which the device answers on the network; empty while it does not
+  std::string mdnsName() const { return mdnsName_.empty() ? std::string() : mdnsName_ + ".local"; }
   int32_t rssi() const;
   std::string statusText() const;
 
@@ -91,6 +93,7 @@ class NetworkManager final : private WifiListener {
     if (log_) log_(level, message);
   }
   void startNtp();
+  void updateMdns();
 
   ArduinoWifiRadio radio_;
   WifiMachine wifi_;
@@ -98,6 +101,8 @@ class NetworkManager final : private WifiListener {
   WifiAcceptedCallback onWifiAccepted_;
 
   std::string hostname_;
+  std::string mdnsName_;  // Name in use by the mDNS responder
+  bool mdnsEnabled_ = false;
   std::string ntp1_;
   std::string ntp2_;
   std::string apSsid_;

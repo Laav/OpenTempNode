@@ -2,6 +2,33 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-2.0.0-beta.1` (testversie)
+
+**Het verloop van de temperatuur, op het bordje zelf.** De statuspagina laat zien hoe warm het was, niet alleen hoe warm het is. Daar is geen server of cloud voor nodig.
+
+> **Dit is een testversie.** `OTN-1.5.5` blijft de stabiele versie. Bordjes op het kanaal *Stable* krijgen deze versie niet te zien. Testen kan via **Onderhoud → Updatekanaal: Beta**. Terug naar `OTN-1.5.5` kan altijd met **Handmatig bijwerken**; je instellingen blijven bewaard. Deze versie is nog niet op echte bordjes getest.
+
+### Nieuw
+- **Grafiek op de statuspagina:** gemiddelden per kwartier over de laatste 24 uur (ESP8266) of 7 dagen (ESP32 en ESP32-S3), met laagste, gemiddelde en hoogste waarde. Met een DHT22 of BMP280 is er ook een grafiek van de luchtvochtigheid of luchtdruk. Een storing van de sensor blijft zichtbaar als gat.
+- **Trend** naast de actuele temperatuur, bijvoorbeeld *↗ 0,4 °C per uur*.
+- **Downloaden als CSV**, direct te openen in een Nederlandstalig rekenprogramma.
+- **`GET /api/reading`:** de laatste meting als kleine JSON, bijvoorbeeld voor Home Assistant. Zie [`docs/home-assistant.md`](docs/home-assistant.md).
+- **Bereikbaar op naam** (alleen ESP32 en ESP32-S3): `http://<apparaatnaam>.local`. Uit te zetten onder *Netwerk*.
+
+### Gewijzigd
+- De statuspagina toont getallen met een komma, en *Min / Max* vermeldt dat het om de tijd sinds de laatste start gaat.
+
+### Goed om te weten
+- Het verloop staat in het werkgeheugen, zodat het flashgeheugen niet slijt. Het blijft bewaard bij een update of geplande herstart, maar niet bij stroomuitval.
+- Een testversie houdt een uitgebreider logboek bij en gebruikt daardoor iets meer geheugen.
+
+### Ongewijzigd
+- Bestaande instellingen, de API-payload, headers en HMAC naar de server, de partitie-indeling, de inlogbeveiliging en de verplichte handtekening op updates.
+
+### CI & tests
+- Nieuw: tests voor de meetgeschiedenis (ook na herstarts en met een late kloktijd) en voor de grafiek in een echte browser.
+- **Niet uitgevoerd:** tests op fysieke hardware. Zie [`docs/hardwaretestplan.md`](docs/hardwaretestplan.md).
+
 ## `OTN-1.5.5` (stable)
 
 **Betrouwbaar bijwerken op ESP8266 en een rustigere webinterface.** Instellingen, de API-payload en de partitie-indeling blijven gelijk.

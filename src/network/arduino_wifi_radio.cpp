@@ -6,6 +6,7 @@
 #if defined(OTN_TARGET_ESP8266)
 #include <ESP8266WiFi.h>
 #else
+#include <ESPmDNS.h>
 #include <WiFi.h>
 #include <esp_netif.h>
 #include <esp_wifi.h>
@@ -154,6 +155,23 @@ void ArduinoWifiRadio::setDns(const uint32_t* servers) {
 
 void ArduinoWifiRadio::startNtp(const char* server1, const char* server2) {
   configTime(0, 0, server1, server2);
+}
+
+bool ArduinoWifiRadio::mdnsStart(const std::string& name) {
+#if defined(OTN_TARGET_ESP32)
+  // The responder follows the network interfaces by itself, also after a reconnect
+  if (MDNS.begin(name.c_str()) && MDNS.addService("http", "tcp", 80)) return true;
+  MDNS.end();
+#else
+  (void)name;
+#endif
+  return false;
+}
+
+void ArduinoWifiRadio::mdnsStop() {
+#if defined(OTN_TARGET_ESP32)
+  MDNS.end();
+#endif
 }
 
 void ArduinoWifiRadio::staBegin(const std::string& ssid, const std::string& password, bool keepAp) {

@@ -43,6 +43,7 @@ constexpr float kMaxHumOffsetPct = 20.0f;
 constexpr float kMinPresOffsetHpa = -50.0f;
 constexpr float kMaxPresOffsetHpa = 50.0f;
 constexpr uint16_t kConfigExportVersion = 1;
+constexpr bool kDefaultMdnsEnabled = true;     // http://<name>.local on the local network (ESP32 only)
 constexpr uint8_t kDefaultWifiTxPowerDbm = 0;  // 0 = default/max (ESP32/ESP32-S3 only)
 constexpr uint8_t kDefaultOneWirePin = OTN_DEFAULT_OW_PIN;
 constexpr uint8_t kDefaultSdaPin = OTN_DEFAULT_SDA_PIN;
@@ -82,12 +83,24 @@ constexpr uint32_t kBacklogSpacingMs = 5000;
 #endif
 constexpr const char* kTelemetryBufferPath = "/telemetry.buf";
 
+// Course of the measurements for the status page, one point per 15 minutes (RAM, 4 bytes each)
+#if defined(OTN_TARGET_ESP32)
+constexpr size_t kHistoryCapacity = 672;             // 7 days
+#else
+constexpr size_t kHistoryCapacity = 96;              // 24 hours; ESP8266 needs its RAM for TLS
+#endif
+constexpr const char* kHistoryPath = "/history.dat";
+
 // Largest free block that still fits a TLS session (ESP32 update health check)
 constexpr uint32_t kOtaHealthMinMaxAlloc = 32768;
 
 // Diagnostics ring buffer capacity (kept compact to protect ESP8266 TLS heap headroom).
 #if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
+#if defined(OTN_TARGET_ESP8266)
+constexpr size_t kDiagLogCapacity = 14;  // TLS needs the memory more
+#else
 constexpr size_t kDiagLogCapacity = 24;
+#endif
 constexpr size_t kDiagLogLineMaxLen = 104;
 #else
 constexpr size_t kDiagLogCapacity = 10;

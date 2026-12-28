@@ -1,6 +1,7 @@
 #include "network/network_manager.h"
 
 #include <Arduino.h>
+#include <cctype>
 #include <time.h>
 
 #include "app/uptime_clock.h"
@@ -41,6 +42,7 @@ void NetworkManager::applyConfig(const DeviceConfig& cfg) {
   const bool ntpChanged = !initialized_ || cfg.ntpServer1 != ntp1_ || cfg.ntpServer2 != ntp2_;
   const bool wasExternalDns = dns_[0] != 0;
   hostname_ = hostname;
+  mdnsEnabled_ = cfg.mdnsEnabled;
   ntp1_ = cfg.ntpServer1;
   ntp2_ = cfg.ntpServer2;
   dns_[0] = cfg.dnsExternal ? parseIpv4(cfg.dnsServer1) : 0;
@@ -63,6 +65,7 @@ void NetworkManager::applyConfig(const DeviceConfig& cfg) {
     enforceDns();
     if (ntpChanged) startNtp();
   }
+  if (initialized_ && isConnected()) updateMdns();
   initialized_ = true;
 }
 
@@ -88,6 +91,24 @@ void NetworkManager::startNtp() {
   names[1] = ntp2_;
   radio_.startNtp(names[0].c_str(), names[1].c_str());
   ntpInUse_ = std::move(names);
+}
+
+void NetworkManager::updateMdns() {
+#if defined(OTN_TARGET_ESP32)
+  std::string want = mdnsEnabled_ ? hostname_ : std::string();
+  for (char& c : want) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  if (want == mdnsName_) return;
+  if (!mdnsName_.empty()) radio_.mdnsStop();
+  mdnsName_.clear();
+  if (want.empty()) return;
+  if (radio_.mdnsStart(want)) {
+    mdnsName_ = want;
+    // Without the name: the log is part of the diagnostics that people share
+    log(LogLevel::Info, OTN_STR("Naam op het netwerk (mDNS) actief"));
+  } else {
+    log(LogLevel::Warn, OTN_STR("Naam op het netwerk melden (mDNS) mislukt; het IP-adres werkt wel"));
+  }
+#endif
 }
 
 void NetworkManager::loop() {
@@ -127,6 +148,7 @@ void NetworkManager::onWifiEvent(WifiEvent event, uint32_t arg) {
       enforceDns();
       // Asks for the time right away instead of at the end of the SNTP client's own retry delay
       if (!isTimeSynced() || !ntpInUse_) startNtp();
+      updateMdns();
       break;
     case WifiEvent::Lost:
       lastDisconnectUptimeSec_ = uptime::nowSeconds32();

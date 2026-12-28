@@ -71,6 +71,7 @@ class WebServerApp {
   using OtaCheckCallback = std::function<OtaUpdateInfo()>;
   using OtaInfoProvider = std::function<OtaUpdateInfo()>;
   using RuntimeInfoProvider = std::function<RuntimeInfo()>;
+  using HistoryProvider = std::function<std::string()>;
   using HeapWatermarkProvider = std::function<void(uint32_t&, uint32_t&)>;
 
   WebServerApp(ConfigStore& configStore, NetworkManager& network, TempService& tempService,
@@ -88,6 +89,7 @@ class WebServerApp {
   // Called right before a planned restart, except after a factory reset
   void setOnBeforeRestart(ActionCallback cb) { onBeforeRestart_ = cb; }
   void setRuntimeInfoProvider(RuntimeInfoProvider cb) { runtimeInfoProvider_ = cb; }
+  void setHistoryProvider(HistoryProvider cb) { historyProvider_ = cb; }
   void setHeapWatermarkProvider(HeapWatermarkProvider cb) { heapWatermarkProvider_ = cb; }
 
   // True once an administrator has logged in since boot
@@ -130,6 +132,8 @@ class WebServerApp {
   void handleGetSetupStatus();
   void handlePostSetup();
   void handleGetStatus();
+  void handleGetReading();
+  void handleGetHistory();
   void addWifiDetails(JsonDocument& doc);
   void handleGetConfig();
   void handlePostConfig();
@@ -162,6 +166,7 @@ class WebServerApp {
   HeapWatermarkProvider heapWatermarkProvider_;
   ActionCallback onBeforeRestart_;
   RuntimeInfoProvider runtimeInfoProvider_;
+  HistoryProvider historyProvider_;
 
   bool pendingReboot_ = false;
   uint32_t rebootAtMs_ = 0;
