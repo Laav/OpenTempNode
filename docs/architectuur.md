@@ -2,7 +2,7 @@
 
 Clean-room C++ implementatie (MIT) zonder code uit `opendata-stuttgart/sensors-software`.
 
-## Structuur (bijgewerkt t/m `OTN-1.5.4`)
+## Structuur (bijgewerkt t/m `OTN-1.5.5`)
 
 - `src/app/`: Niet-blokkerende `millis()`-state machine, overflow-safe monotone `UptimeClock` (`uptime_clock.h`), lichtgewicht heap-watermark diagnostiek (`min_free_heap` / `min_max_alloc`), vast meetschema (`interval_scheduler.h`), asynchrone `Test API-verzending` (uitgevoerd vanuit `loop()`), watchdog, `serial_cmd.*` (`OTN?AP` → `OTN:AP {...}` alleen over USB-serieel; op `esp32s3` op zowel `Serial` als `Serial0`), loopstatistieken (`samples`, `min_micro`, `max_micro`), epoch-gebaseerde updatecontrole (`1–93` dagen met chip-id jitter, 6 uur retry bij fout, nooit automatisch installeren) en ESP32 OTA health-check.
   - Zie [Meten en verzenden](#meten-en-verzenden-otn-153) voor het meetschema en de meetbuffer.
@@ -18,7 +18,7 @@ Clean-room C++ implementatie (MIT) zonder code uit `opendata-stuttgart/sensors-s
 - `src/network/`: `wifi_machine.*` (alle beslissingen over verbinden, hotspot en scannen; pure C++, getest met een nagebootste radio), `arduino_wifi_radio.*` (enige bestand dat de WiFi-bibliotheek aanroept), `network_manager.*` (koppelt beide aan de rest) en `wifi_util.*` (validatie, scanresultaten). Zie [WiFi en hotspot](#wifi-en-hotspot-otn-154).
 - `src/web/`: Synchrone `ESP8266WebServer` / `WebServer`, `PROGMEM` HTML/CSS/JS (6 tabbladen incl. *Hulp* + startscherm *Eerste keer instellen*), verplicht beheerwachtwoord afgedwongen in de API (`HTTP 428` op alle beheerroutes zolang `admin_password` leeg is; eenmalig in te stellen via `POST /api/setup` en niet meer te wissen via `POST /api/config`).
 - `src/hal/`:
-  - `esp8266/`: BearSSL op **160 MHz** (`board_build.f_cpu = 160000000L`), `CertStore` in LittleFS vanuit `PROGMEM` (automatische fallback/bundel met 7 Root CA's), heap-gealloceerde `WiFiClientSecure`/`HTTPClient` en scratch-buffers om de 4 KB `cont`-stack te sparen, `TlsWdtGuard`, MFLN-resultaat per host 24u gecached + `4096 B` fallback indien `maxBlock >= 24000`, `os_get_random()` hardware-RNG, volledige cipher suites incl. ECDSA/GCM, RTC crash-breadcrumb op offset `64` (buiten `eboot_command` in `0..31`), GET-limiet `4096 B`, pull-OTA met verplichte HTTPS + SHA-256 waarbij de laatste byte wordt vastgehouden. `esp8266_1m` heeft OTA uitgeschakeld (`OTN_DISABLE_OTA=1`).
+  - `esp8266/`: BearSSL op **160 MHz** (`board_build.f_cpu = 160000000L`), `CertStore` in LittleFS vanuit `PROGMEM` (automatische fallback/bundel met 7 Root CA's), heap-gealloceerde `WiFiClientSecure`/`HTTPClient` en scratch-buffers om de 4 KB `cont`-stack te sparen, `TlsWdtGuard`, MFLN-resultaat per host 24u gecached + `4096 B` fallback indien `maxBlock >= 24000`, `os_get_random()` hardware-RNG, volledige cipher suites incl. ECDSA/GCM, RTC crash-breadcrumb op offset `64` (buiten `eboot_command` in `0..31`), GET-limiet `4096 B`, pull-OTA met verplichte HTTPS + SHA-256 waarbij de laatste byte wordt vastgehouden (zie `piece_download.h`). `esp8266_1m` heeft OTA uitgeschakeld (`OTN_DISABLE_OTA=1`).
   - `esp32/`: mbedTLS (pinned op `espressif32@9.0.0`), `esp_fill_random()` hardware-TRNG na RF-activatie, `esp_read_mac()` fallback in `getMacString()`, `ScopedWdtPause`, `WiFiClient`/`WiFiClientSecure` vóór `HTTPClient`, unieke chip-ID uit `ESP.getEfuseMac() >> 16`, dual-slot OTA (`ota_0`/`ota_1`), uitgestelde rollback-bevestiging.
 
 ## WiFi en hotspot (`OTN-1.5.4`)
@@ -99,5 +99,6 @@ De ESP8266 heeft één kern en te weinig RAM voor een tweede TLS-stack. Zet daar
 - **ESP32 chip-ID migratie (`OTN-1.2.0`):** Oudere versies lazen alleen de onderste 32 bits van `ESP.getEfuseMac()` (3 OUI-bytes + 1 toestelbyte). Vanaf `OTN-1.2.0` wordt `mac >> 16` gebruikt zodat alle 3 unieke NIC-bytes meedoen. Een al in `config.json` opgeslagen `device_id` blijft bij updaten ongewijzigd.
 - **1 MB flash (`esp8266_1m`):** De firmware (~583 KB) past niet tweemaal binnen `eagle.flash.1m256.ld`; daarom is OTA (pull én upload) uitgeschakeld. Updaten gaat via USB.
 - Pull-OTA downloadt op ESP32/ESP32-S3 het losse app-image (`opentempnode-esp32dev.bin` / `opentempnode-esp32s3.bin`), niet `-merged.bin`.
+- Pull-OTA op ESP8266 (vanaf `OTN-1.5.5`, `src/hal/piece_download.h`) vraagt de firmware met HTTP `Range` in stukken op. Een versleuteld blok (TLS-record) kan 16 KB groot zijn en moet in zijn geheel in de ontvangstbuffer van 2 tot 4 KB passen; een klein antwoord past altijd. Zonder MFLN is een stuk 1 tot 3 KB, met MFLN 8 KB. Na een onderbreking gaat de download verder bij de laatst ontvangen byte, met hooguit vijf mislukte pogingen achter elkaar. SHA-256 en grootte worden over het hele bestand gecontroleerd. Een server zonder `Range` stuurt het hele bestand, zoals vóór `OTN-1.5.5`.
 - ESP8266 heeft geen hardware flash-encryptie en geen dual-slot OTA-rollback.
 - Latere optie (buiten `OTN-1.2.0`): admin-wachtwoord op afstand roteren via geverifieerde HTTPS-API response.

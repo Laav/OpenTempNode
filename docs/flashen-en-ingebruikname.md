@@ -1,6 +1,6 @@
 # Handleiding: firmware installeren & sensor instellen
 
-Deze handleiding helpt je stap voor stap op weg met **OpenTempNode (`OTN-1.5.4`)** op een **ESP8266** (NodeMCU, D1 mini), **ESP32** of **ESP32-S3**. Je hebt geen programmeerkennis nodig.
+Deze handleiding helpt je stap voor stap op weg met **OpenTempNode (`OTN-1.5.5`)** op een **ESP8266** (NodeMCU, D1 mini), **ESP32** of **ESP32-S3**. Je hebt geen programmeerkennis nodig.
 
 ---
 
@@ -60,7 +60,7 @@ Je hoeft **zelf niets te downloaden**: de website herkent automatisch jouw bordj
 
 > **Bestaande sensor updaten?**
 > - Bij een update *zonder* wissen blijven je WiFi- en API-instellingen én het tijdelijke WiFi-wachtwoord bewaard.
-> - **ESP8266 (NodeMCU / D1 mini) met `OTN-1.5.1` of `OTN-1.5.2`?** Die versies kunnen de update niet zelf ophalen (*Ongeldige manifest JSON*). Download `opentempnode-esp8266-nodemcu.bin` en installeer hem één keer via **Onderhoud → Handmatig bijwerken**.
+> - **ESP8266 (NodeMCU / D1 mini) met `OTN-1.5.1` tot en met `OTN-1.5.4`?** Die versies kunnen de update vaak niet zelf ophalen (*Ongeldige manifest JSON* of *OTA download onvolledig*). Download `opentempnode-esp8266-nodemcu.bin` en installeer hem één keer via **Onderhoud → Handmatig bijwerken**.
 > - Metingen blijven gewoon doorlopen. Had jouw sensor nog geen beheerwachtwoord? Dan vraagt de webpagina er bij je volgende bezoek eenmalig om (je bestaande WiFi blijft dan gewoon staan).
 
 ---
@@ -97,6 +97,7 @@ Log in met gebruikersnaam **`admin`** en het wachtwoord dat je in stap 3 hebt ge
 | **Toon WiFi-wachtwoord** krijgt geen antwoord | Haal de kabel kort los en steek hem opnieuw in, sluit andere programma's en probeer bij een ESP32-S3 ook de andere USB-poort. |
 | Beheerwachtwoord vergeten | Sluit de sensor via USB aan, open de flasherpagina en installeer opnieuw met **Erase device** aangevinkt. |
 | `.bin` wordt geweigerd | Alleen ondertekende firmware vanaf `OTN-1.5.3` wordt via de webpagina geaccepteerd. Een oudere versie terugzetten kan via USB. Zie [ota-ondertekening.md](ota-ondertekening.md). |
+| *OTA download onvolledig* | De huidige versie blijft gewoon actief. Op een ESP8266 met `OTN-1.5.4` of ouder installeer je de update één keer via **Onderhoud → Handmatig bijwerken**. Vanaf `OTN-1.5.5` haalt het bordje de firmware in kleine stukken op. |
 | Geen temperatuur (`Sensor niet gevonden`) | Controleer de bedrading via het tabblad **Hulp**. |
 | De WiFi is weg | Het apparaat blijft meten en opent na ongeveer een halve minuut de nood-hotspot. Naam en wachtwoord vraag je op via USB met **Toon WiFi-wachtwoord**. Komt de WiFi terug, dan verbindt het apparaat vanzelf. |
 | Het apparaat vindt mijn server niet meer na het aanzetten van externe DNS | Namen die alleen je router kent, werken dan niet. Vul een IP-adres in of zet het vinkje uit. Lukt ook de tijd niet meer, dan blokkeert je netwerk waarschijnlijk externe DNS-servers. |

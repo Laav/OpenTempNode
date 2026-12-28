@@ -2,6 +2,29 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-1.5.5` (stable)
+
+**Betrouwbaar bijwerken op ESP8266 en een rustigere webinterface.** Instellingen, de API-payload en de partitie-indeling blijven gelijk.
+
+> **ESP8266 (NodeMCU / D1 mini) met `OTN-1.5.1` tot en met `OTN-1.5.4`:** installeer deze versie één keer met de hand. Download `opentempnode-esp8266-nodemcu.bin` en kies **Onderhoud → Handmatig bijwerken**. De oplossing hieronder werkt pas als deze versie op het bordje staat.
+
+### Fixed
+- **"OTA download onvolledig" op ESP8266:** het bordje haalt de firmware nu in kleine stukken op die in het geheugen passen. Na een onderbreking gaat de download verder waar hij was. Lukt het toch niet, dan toont de melding hoeveel er binnen is en waarom het stopte.
+- **Mislukte updatecontrole** staat bij *Onderhoud* niet meer in het groen maar in het oranje. Voor de eerste controle staat er *Nog niet gecontroleerd* in plaats van *Up-to-date*.
+
+### Gewijzigd
+- **Header:** status en licht/donker vormen één knopgroep. Op een telefoon passen naam en status op één hoogte.
+- **Verzorging:** tabbladen in hetzelfde lettertype als de rest, uitlijning van tabellen en tegels, en keuzelijsten, vinkjes en de bestandsknop die bij de donkere modus passen.
+- **README en handleiding:** nieuwe schermafbeeldingen. `tools/web_screenshots.js` maakt ze voortaan automatisch.
+
+### Beveiliging
+- Ongewijzigd: de handtekening van het manifest, SHA-256 en grootte van het hele bestand en de TLS-controle zijn verplicht. De firmware wordt pas actief als alles klopt.
+
+### CI & tests
+- Nieuw: tests voor downloaden in stukken (te grote TLS-blokken, onderbrekingen, verkeerde antwoorden) en voor de header en updatestatus in een echte browser.
+- GitHub Actions bijgewerkt naar versies die op Node.js 24 draaien.
+- **Niet uitgevoerd:** tests op fysieke hardware. Zie [`docs/hardwaretestplan.md`](docs/hardwaretestplan.md).
+
 ## `OTN-1.5.4` (stable)
 
 **Connectivity, Stability & Recovery Update.** Het apparaat blijft werken en bereikbaar bij lange WiFi- of serverstoringen en herstelt zelf. Bestaande instellingen, de API-payload en de partitie-indeling blijven gelijk.

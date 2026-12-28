@@ -1,6 +1,6 @@
-# Hardwaretestplan – OpenTempNode `OTN-1.5.4`
+# Hardwaretestplan – OpenTempNode `OTN-1.5.5`
 
-**Belangrijk:** Deze tests zijn in de ontwikkelomgeving van deze update **niet** op fysieke hardware uitgevoerd (geen toegang tot ESP8266/ESP32/ESP32-S3-borden). Voer de tests uit [Vrijgave van `OTN-1.5.4`](#vrijgave-van-otn-154) uit **vóór** de release, en de rest van de matrix vóór een brede uitrol.
+**Belangrijk:** Deze tests zijn in de ontwikkelomgeving van deze update **niet** op fysieke hardware uitgevoerd (geen toegang tot ESP8266/ESP32/ESP32-S3-borden). Voer de tests uit [Vrijgave van `OTN-1.5.5`](#vrijgave-van-otn-155) en de rest van de matrix vóór een brede uitrol.
 
 ## Ondersteunde hardwarevarianten
 
@@ -62,9 +62,9 @@ Markeer per kolom: `[ ]` nog niet uitgevoerd, `[x]` geslaagd, `[!]` gefaald.
 | 38 | Meetbuffer aan, tijdens een storing herstarten via de webinterface | Metingen blijven behouden; `/telemetry.buf` wordt eenmalig gebruikt | [ ] | [ ] | [ ] | [ ] |
 | 39 | HTTPS-verzending met een volle meetbuffer | Geen TLS- of geheugenfouten | [ ] | [ ] | [ ] | [ ] |
 
-## Vrijgave van `OTN-1.5.4`
+## Vrijgave van `OTN-1.5.5`
 
-Minimaal nodig vóór de release: één `esp8266_nodemcu` en één ESP32 of ESP32-S3. Installeer de testfirmware via USB, zónder wissen. De bestanden staan als artefact `firmware-<bord>` bij de CI-run van het pull request.
+De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden ook voor deze versie. Minimaal nodig: één `esp8266_nodemcu` en één ESP32 of ESP32-S3. Installeer de testfirmware via USB, zónder wissen. De bestanden staan als artefact `firmware-<bord>` bij de CI-run van het pull request.
 
 **Noteer vooraf en achteraf** uit *Systeem*: vrij geheugen (min), max blok (min), uptime en reset-reden. Download bij elke afwijking het diagnosebestand.
 
@@ -72,7 +72,7 @@ Minimaal nodig vóór de release: één `esp8266_nodemcu` en één ESP32 of ESP3
 
 | # | Testscenario | Verwacht resultaat | 8266-4M | 8266-1M | ESP32 | ESP32-S3 |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
-| 40 | Upgrade `1.5.3` → `1.5.4` zonder wissen | Alle instellingen en het hotspotwachtwoord blijven; externe DNS staat uit | [ ] | [ ] | [ ] | [ ] |
+| 40 | Upgrade `1.5.3` of `1.5.4` → `1.5.5` zonder wissen (ESP8266 via upload) | Alle instellingen en het hotspotwachtwoord blijven; externe DNS staat uit | [ ] | [ ] | [ ] | [ ] |
 | 41 | Router 10 minuten uit, daarna aan | Hotspot binnen circa 30 s; meten loopt door; WiFi terug zonder herstart; hotspot sluit | [ ] | [ ] | [ ] | [ ] |
 | 42 | Als 41, met een telefoon werkloos op de hotspot | WiFi komt toch terug | [ ] | [ ] | [ ] | [ ] |
 | 43 | Router uit, 5 minuten instellingen bekijken en opslaan via de hotspot | Verbinding met de hotspot blijft bruikbaar; invoer gaat niet verloren | [ ] | [ ] | [ ] | [ ] |
@@ -89,6 +89,9 @@ Minimaal nodig vóór de release: één `esp8266_nodemcu` en één ESP32 of ESP3
 | 54 | Uploaden van firmware en de WiFi halverwege uitzetten | Duidelijke fout; huidige versie blijft draaien | [ ] | n.v.t. | [ ] | [ ] |
 | 55 | Zes keer fout inloggen op computer A | A moet wachten; computer B kan inloggen | [ ] | [ ] | [ ] | [ ] |
 | 56 | BMP280 loskoppelen en door een ander exemplaar vervangen | Na hooguit één foutmelding juiste waarden | [ ] | [ ] | [ ] | [ ] |
+| 57 | Pull-OTA vanaf `1.5.5` naar een nieuwere versie, 3× (kan pas als die er is) | Slaagt binnen enkele minuten; noteer de duur | [ ] | n.v.t. | [ ] | [ ] |
+| 58 | Als 57, met de WiFi of internetverbinding halverwege 5 s weg | Download gaat verder, of duidelijke fout en huidige versie blijft draaien | [ ] | n.v.t. | [ ] | [ ] |
+| 59 | Webinterface in Edge en op een telefoon, licht en donker | Status en themaknop vormen één geheel; niets valt buiten beeld | [ ] | [ ] | [ ] | [ ] |
 
 ### 72-uurstest (doorlopend)
 

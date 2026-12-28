@@ -70,7 +70,7 @@ Zijn beide private sleutels kwijt, dan is bijwerken alleen nog via USB mogelijk.
 
 ### Eigen builds en eigen OTA-server
 
-Een eigen build accepteert alleen updates van de sleutels in jouw kopie van `include/ota_trusted_keys.h`. Vervang de publieke sleutels door je eigen sleutels en gebruik `tools/ota_sign.py` (`firmware` en `manifest`). Een eigen server die de officiële firmware aanbiedt, moet het officiële ondertekende `stable-v2.json` ongewijzigd aanbieden.
+Een eigen build accepteert alleen updates van de sleutels in jouw kopie van `include/ota_trusted_keys.h`. Vervang de publieke sleutels door je eigen sleutels en gebruik `tools/ota_sign.py` (`firmware` en `manifest`). Een eigen server die de officiële firmware aanbiedt, moet het officiële ondertekende `stable-v2.json` ongewijzigd aanbieden. Laat een eigen server HTTP `Range` ondersteunen; anders kan een ESP8266 de firmware vaak niet ophalen.
 
 ## Overstappen vanaf een oudere versie
 
@@ -79,6 +79,7 @@ Een eigen build accepteert alleen updates van de sleutels in jouw kopie van `inc
 | ESP32 / ESP32-S3, `OTN-1.5.2` of ouder | Pull-OTA of upload. Oude firmware leest nog het ongetekende `stable.json`. |
 | `esp8266-nodemcu`, `OTN-1.5.0` of ouder | Pull-OTA of upload. |
 | `esp8266-nodemcu`, `OTN-1.5.1` en `OTN-1.5.2` | **Alleen upload of USB.** Deze versies melden *Ongeldige manifest JSON* door een fout die in `OTN-1.5.3` is opgelost. |
+| `esp8266-nodemcu`, `OTN-1.5.3` en `OTN-1.5.4` | **Upload of USB.** Pull-OTA stopt vaak met *OTA download onvolledig*; opgelost in `OTN-1.5.5`. |
 | `esp8266-1m` | USB |
 
 De eerste overstap wordt nog gecontroleerd door de oude firmware, dus zonder handtekening. Wie dat risico niet wil, controleert het bestand zelf (zie hieronder) en gebruikt upload of USB. Instellingen blijven bewaard en de partitie-indeling verandert niet.

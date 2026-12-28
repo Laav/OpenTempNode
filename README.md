@@ -1,18 +1,23 @@
 # OpenTempNode
 
-**OpenTempNode** (`OTN-1.5.4`) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**-, **DHT22/AM2302**- en **BMP280**-sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
+**OpenTempNode** (`OTN-1.5.5`) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**-, **DHT22/AM2302**- en **BMP280**-sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
 
 Direct installeren via de browser: **[OpenTempNode Firmware Flasher](https://laav.github.io/OpenTempNode/)** *(getest op Microsoft Edge)*.
 
-![OpenTempNode webinterface (Status)](docs/screenshots/01-status.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/09-status-donker.png">
+  <img alt="Tabblad Status van de webinterface" src="docs/screenshots/01-status.png">
+</picture>
+
+Alle tabbladen en de eerste installatie staan met schermafbeeldingen in de **[handleiding](docs/flashen-en-ingebruikname.md)**. De webinterface werkt ook op een [telefoon](docs/screenshots/10-mobiel.png).
 
 ## Wat zit erin
 
 - **Multi-target:** één codebase voor `esp8266_nodemcu` (4 MB), `esp8266_1m` *(zonder OTA)*, `esp32dev` en `esp32s3`.
 - **Sensoren:** ondersteuning voor DS18B20, DHT22/AM2302 en BMP280 met optionele calibratie en GPIO-pinbeveiliging.
 - **Veilige API-koppeling:** HTTP en HTTPS met strikte TLS-certificaatvalidatie, configureerbare server/API-instellingen, fail-closed HMAC-ondertekening, retry-backoff, een optionele buffer voor metingen tijdens storingen en Sensor Portal / v1 JSON-compatibiliteit.
-- **Beveiliging & beheer:** WPA2-setuphotspot met uniek USB-wachtwoord, verplicht beheerwachtwoord met brute-forcebeperking (HTTP Digest: het wachtwoord gaat niet leesbaar over het netwerk), offline webinterface (licht/donker, status-favicons, compacte log) en veilige config export/import zonder geheimen.
-- **OTA-updates:** controleert op nieuwe `stable`- of `beta`-releases (alleen melden, nooit automatisch installeren), met controle van een digitale handtekening (ECDSA P-256) vóór installatie en automatisch terugdraaien op ESP32.
+- **Beveiliging & beheer:** WPA2-setuphotspot met uniek USB-wachtwoord, verplicht beheerwachtwoord met brute-forcebeperking (HTTP Digest: het wachtwoord gaat niet leesbaar over het netwerk), webinterface zonder externe bestanden (licht en donker) en veilige config export/import zonder geheimen.
+- **OTA-updates:** controleert op nieuwe `stable`- of `beta`-releases (alleen melden, nooit automatisch installeren), met controle van een digitale handtekening (ECDSA P-256) vóór installatie en automatisch terugdraaien op ESP32. De ESP8266 haalt de firmware in kleine stukken op en gaat na een onderbreking verder.
 - **Herstel na storingen:** herverbindt zelf na WiFi-uitval, opent bij langere uitval een beveiligde nood-hotspot en sluit die weer als de WiFi stabiel is. Nieuwe WiFi-gegevens worden eerst getest.
 - **Externe DNS (optioneel):** gebruikt op verzoek alleen eigen DNS-servers, standaard Quad9.
 - **Vast meetschema:** een traag netwerk of een storing verschuift het meetinterval niet.
@@ -46,6 +51,7 @@ sudo apt install libmbedtls-dev   # alleen voor de tests
 pio test -e native
 node test/web_ui/web_ui_test.js   # webinterface in Chrome (vereist Playwright)
 pio run -e esp8266_nodemcu
+node tools/web_screenshots.js      # schermafbeeldingen in docs/ vernieuwen
 ```
 
 ## Dankwoord & licentie

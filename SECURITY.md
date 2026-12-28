@@ -4,7 +4,7 @@
 
 | Versie | Beveiligingsupdates |
 | :--- | :--- |
-| **`OTN-1.5.x`** | Actief ondersteund (huidige release: `OTN-1.5.4`) |
+| **`OTN-1.5.x`** | Actief ondersteund (huidige release: `OTN-1.5.5`) |
 | `OTN-1.4.x` en ouder | Niet meer actief ondersteund — upgrade naar `OTN-1.5.x` |
 
 ## Kwetsbaarheden melden
