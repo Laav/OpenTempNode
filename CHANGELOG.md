@@ -2,6 +2,15 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-1.5.2` (stable)
+
+**Hotspot-fallback & webinterface stabiliteitsfix.**
+
+### Fixed
+- **Stabiele SoftAP-verbinding bij WiFi-uitval (`src/network/network_manager.h/.cpp`, `include/default_config.h`):** tijdens AP-fallback (`WIFI_AP_STA` met ingestelde maar onbereikbare SSID) wordt `WiFi.setAutoReconnect(false)` en `WiFi.disconnect(false)` aangeroepen na een STA-time-out zodat achtergrond-scans over kanalen `1–13` de SoftAP niet meer verstoren. De SoftAP wordt gefixeerd op kanaal `1`. Periodieke STA-retries worden gepauzeerd zolang er een gebruiker op de hotspot zit (`hasApClients()`, max. 5 min via `kApClientRetryPauseCapMs`), en een lopende achtergrond-scan wordt direct afgebroken zodra een gebruiker verbindt (uitgezonderd bij het bewust opslaan van nieuwe WiFi-instellingen via `forceStaConnect_`).
+- **Captive-portal redirect & API-routering (`src/web/web_server_app.cpp`):** DNS-gekaapte `Host`-headers worden **vóór** Basic Auth doorgestuurd naar `http://<apIp>/` met `Cache-Control: no-store`, zodat het login-venster en de vervolgverzoeken altijd op `http://192.168.4.1/` draaien. `/index.html` is geregistreerd, `/favicon.ico` retourneert `204` en onbekende `/api/*`-paden retourneren JSON `404` in plaats van een `302`-redirect.
+- **Sequentiële API-calls bij opstarten (`src/web/web_assets.h`):** `initApp()` laadt `/api/config` en `/api/status` sequentieel (`await loadCfg(); await loadStatus();`) met expliciete `credentials: 'same-origin'` en `try/catch`, om de single-threaded SoftAP-webserver niet te overbelasten.
+
 ## `OTN-1.5.1` (stable)
 
 **Security, Code Quality & Stability Update** zonder nieuwe gebruikersfunctionaliteit, brekende configuratiewijzigingen of hardwarewijzigingen.
