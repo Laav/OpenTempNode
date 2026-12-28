@@ -96,6 +96,13 @@ bool Bmp280Driver::begin(uint8_t sdaPin, uint8_t sclPin) {
 }
 
 Bmp280Reading Bmp280Driver::read() {
+  Bmp280Reading out = measure();
+  // Detect the sensor again after an error: a replacement has its own address and calibration
+  if (!out.ok) initialized_ = false;
+  return out;
+}
+
+Bmp280Reading Bmp280Driver::measure() {
   Bmp280Reading out;
   out.address = addr_;
   out.isBme280 = isBme280_;

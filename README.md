@@ -13,6 +13,8 @@ Direct installeren via de browser: **[OpenTempNode Firmware Flasher](https://laa
 - **Veilige API-koppeling:** HTTP en HTTPS met strikte TLS-certificaatvalidatie, configureerbare server/API-instellingen, fail-closed HMAC-ondertekening, retry-backoff, een optionele buffer voor metingen tijdens storingen en Sensor Portal / v1 JSON-compatibiliteit.
 - **Beveiliging & beheer:** WPA2-setuphotspot met uniek USB-wachtwoord, verplicht beheerwachtwoord met brute-forcebeperking (HTTP Digest: het wachtwoord gaat niet leesbaar over het netwerk), offline webinterface (licht/donker, status-favicons, compacte log) en veilige config export/import zonder geheimen.
 - **OTA-updates:** controleert op nieuwe `stable`- of `beta`-releases (alleen melden, nooit automatisch installeren), met controle van een digitale handtekening (ECDSA P-256) vóór installatie en automatisch terugdraaien op ESP32.
+- **Herstel na storingen:** herverbindt zelf na WiFi-uitval, opent bij langere uitval een beveiligde nood-hotspot en sluit die weer als de WiFi stabiel is. Nieuwe WiFi-gegevens worden eerst getest.
+- **Externe DNS (optioneel):** gebruikt op verzoek alleen eigen DNS-servers, standaard Quad9.
 - **Vast meetschema:** een traag netwerk of een storing verschuift het meetinterval niet.
 - **CI & tests:** geautomatiseerde unit-, fuzz- en simulatietests, reproduceerbare builds en flash-/RAM-budgetcontrole via GitHub Actions.
 
@@ -42,6 +44,7 @@ Direct installeren via de browser: **[OpenTempNode Firmware Flasher](https://laa
 python certs/update_certs.py
 sudo apt install libmbedtls-dev   # alleen voor de tests
 pio test -e native
+node test/web_ui/web_ui_test.js   # webinterface in Chrome (vereist Playwright)
 pio run -e esp8266_nodemcu
 ```
 

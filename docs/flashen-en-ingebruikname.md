@@ -50,11 +50,11 @@ Je hoeft **zelf niets te downloaden**: de website herkent automatisch jouw bordj
 ## Stap 3 – Beheerwachtwoord & eigen WiFi instellen
 
 1. Verbind op je telefoon of laptop met het tijdelijke WiFi-netwerk `OpenTempNode-<nummer>` met het wachtwoord uit stap 2.
-2. Open **Microsoft Edge** en ga naar `http://192.168.4.1/`.
+2. Open **Microsoft Edge** en ga naar `http://192.168.4.1/`. Opent je telefoon zelf een klein inlogvenster? Volg dan de aanwijzing daarin en gebruik je gewone browser: zo'n venster kan niet inloggen en sluit soms vanzelf.
 3. Je ziet het eenvoudige scherm **Eerste keer instellen**:
    - Kies een eigen **beheerwachtwoord** (minimaal 8 tekens, met oogje/vinkje om mee te lezen tijdens typen).
    - Kies direct jouw eigen **WiFi-netwerk** en vul het wachtwoord in.
-4. Klik op **Opslaan & starten**.
+4. Klik op **Opslaan & starten**. Het apparaat probeert je WiFi meteen. De hotspot blijft nog even open, zodat je na het inloggen het nieuwe adres kunt lezen. Klopt het WiFi-wachtwoord niet, dan blijft de hotspot beschikbaar.
 
 ![Eerste keer instellen](screenshots/08-eerste-setup.png)
 
@@ -67,7 +67,7 @@ Je hoeft **zelf niets te downloaden**: de website herkent automatisch jouw bordj
 
 ## Stap 4 – Inloggen & server instellen
 
-Zodra de sensor met jouw eigen WiFi verbonden is, verdwijnt het tijdelijke netwerk. Zoek het nieuwe IP-adres op in je router of met een **IP-scanner** en open dat adres in Microsoft Edge.
+Zodra de sensor stabiel met jouw eigen WiFi verbonden is, verdwijnt het tijdelijke netwerk (binnen enkele minuten). Zoek het nieuwe IP-adres op in je router of met een **IP-scanner** en open dat adres in Microsoft Edge.
 
 Log in met gebruikersnaam **`admin`** en het wachtwoord dat je in stap 3 hebt gekozen.
 
@@ -75,11 +75,11 @@ Log in met gebruikersnaam **`admin`** en het wachtwoord dat je in stap 3 hebt ge
 
 - **Status:** Actuele temperatuur (plus vochtigheid/luchtdruk bij DHT22/BMP280), laatste meting, WiFi-sterkte en knop **Test API-verzending**.
   ![Tabblad Status](screenshots/01-status.png)
-- **Netwerk:** WiFi wijzigen of terugzetten naar een open netwerk (*WiFi-wachtwoord wissen*).
+- **Netwerk:** WiFi wijzigen of terugzetten naar een open netwerk (*WiFi-wachtwoord wissen*). Nieuwe gegevens worden eerst getest; werken ze niet, dan komt het vorige netwerk terug. Hier kies je ook of het apparaat alleen externe DNS-servers gebruikt.
   ![Tabblad Netwerk](screenshots/02-netwerk.png)
 - **Sensor & API:** Vul hier het **serveradres** (bijv. `domein.nl`), het **API-pad** (bijv. `/includes/public/meting.inc.php`) en *eventueel* een **API-key** in (alleen als jouw server daarom vraagt). Het `device_id` wordt vanzelf uit het bordje overgenomen.
   ![Tabblad Sensor & API](screenshots/03-api-auth.png)
-- **Systeem:** Gezondheid, vrij geheugen, uptime en recente meldingen.
+- **Systeem:** Gezondheid, vrij geheugen, uptime, netwerkdiagnose en recente meldingen. *Diagnose downloaden* geeft een bestand zonder wachtwoorden of adressen, handig bij een storingsmelding.
   ![Tabblad Systeem](screenshots/04-systeem.png)
 - **Onderhoud:** Automatisch *zoeken* naar updates (alleen melden, installeren doe je zelf met **OK – installeer**), handmatige `.bin` upload *(alleen ondertekende firmware; niet op 1 MB flash)*, wachtwoord wijzigen en herstarten.
   ![Tabblad Onderhoud](screenshots/05-onderhoud.png)
@@ -98,4 +98,7 @@ Log in met gebruikersnaam **`admin`** en het wachtwoord dat je in stap 3 hebt ge
 | Beheerwachtwoord vergeten | Sluit de sensor via USB aan, open de flasherpagina en installeer opnieuw met **Erase device** aangevinkt. |
 | `.bin` wordt geweigerd | Alleen ondertekende firmware vanaf `OTN-1.5.3` wordt via de webpagina geaccepteerd. Een oudere versie terugzetten kan via USB. Zie [ota-ondertekening.md](ota-ondertekening.md). |
 | Geen temperatuur (`Sensor niet gevonden`) | Controleer de bedrading via het tabblad **Hulp**. |
+| De WiFi is weg | Het apparaat blijft meten en opent na ongeveer een halve minuut de nood-hotspot. Naam en wachtwoord vraag je op via USB met **Toon WiFi-wachtwoord**. Komt de WiFi terug, dan verbindt het apparaat vanzelf. |
+| Het apparaat vindt mijn server niet meer na het aanzetten van externe DNS | Namen die alleen je router kent, werken dan niet. Vul een IP-adres in of zet het vinkje uit. Lukt ook de tijd niet meer, dan blokkeert je netwerk waarschijnlijk externe DNS-servers. |
+| `HTTP 409` in een eigen script | Het apparaat verstuurt net een meting. Probeer het na 3 seconden opnieuw. |
 | HTTPS lukt niet | Controleer of de sensor internettoegang heeft voor de tijd (NTP, UDP 123). Technische details over ondersteunde certificaten staan in [architectuur.md](architectuur.md). |

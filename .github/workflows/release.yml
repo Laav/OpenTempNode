@@ -273,7 +273,8 @@ jobs:
               curl -fsSL "${BASE_PAGES_URL}/manifest.json" -o pages/manifest.json
               fetch_if_exists "${BASE_PAGES_URL}/SHA256SUMS.txt" pages/SHA256SUMS.txt || true
               fetch_if_exists "${BASE_PAGES_URL}/SHA256SUMS.txt.sig" pages/SHA256SUMS.txt.sig || true
-              for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp8266-1m.bin opentempnode-esp32dev-merged.bin opentempnode-esp32s3-merged.bin; do
+              # All files of SHA256SUMS.txt: a later deployment copies them from this one
+              for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp8266-1m.bin opentempnode-esp32dev.bin opentempnode-esp32s3.bin opentempnode-esp32dev-merged.bin opentempnode-esp32s3-merged.bin; do
                 curl -fsSL "${BASE_PAGES_URL}/${b}" -o "pages/${b}"
               done
             else
