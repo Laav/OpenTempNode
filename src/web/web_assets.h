@@ -186,7 +186,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
 </div>
 <main>
   <div id="offline" class="msg bad hide" role="alert"></div>
-  <div id="netInfo" class="msg info hide"><span id="netInfoTxt"></span><button id="btnForceWifi" class="btn sec hide" type="button" onclick="forceWifi()">Toch opslaan</button><button id="btnCloseTest" class="btn sec hide" type="button" onclick="_closedTest=_last.wifi_test_id;renderNet(_last)">Sluiten</button></div>
+  <div id="netInfo" class="msg info hide"><span id="netInfoTxt"></span><button id="btnForceWifi" class="btn sec hide" type="button" onclick="forceWifi()">Toch opslaan</button><button id="btnCloseTest" class="btn sec hide" type="button" onclick="closeTest(_last.wifi_test_id);renderNet(_last)">Sluiten</button></div>
   <div id="msg" class="msg hide"></div>
   <section id="tab-setup" class="hide">
     <div class="card">
@@ -724,7 +724,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
 const $=id=>document.getElementById(id),val=id=>$(id).value;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const _busy={};
-let _last=null,_statusReq=null,_pollTimer=null,_fails=0,_waiting=false,_usedAt=Date.now(),_savedSsid='',_msgTimer=null,_testing=false,_closedTest=0;
+let _last=null,_statusReq=null,_pollTimer=null,_fails=0,_waiting=false,_usedAt=Date.now(),_savedSsid='',_msgTimer=null,_testing=false;
 ['pointerdown','keydown'].forEach(e=>addEventListener(e,()=>{_usedAt=Date.now();},{passive:true}));
 // Every request ends: with an answer or with a clear error
 async function api(url,opt={},ms=15000){
@@ -892,13 +892,15 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&_last)pol
 const _reasons={2:'aanmelding verlopen',4:'te lang stil',6:'niet aangemeld',7:'niet verbonden',15:'wachtwoord geweigerd',200:'signaal van router kwijt',201:'netwerk niet gevonden',202:'aanmelden mislukt',203:'router weigert verbinding',204:'wachtwoord geweigerd',205:'verbinden mislukt'};
 const _failTxt={none:'-',not_found:'netwerk niet gevonden',auth_failed:'wachtwoord geweigerd',no_ip:'geen IP-adres gekregen (DHCP)',timeout:'geen antwoord van de router',lost:'verbinding verbroken'};
 const _phases={not_configured:'Geen WiFi ingesteld',connecting:'Verbinden',waiting_ip:'Wacht op IP-adres',connected:'Verbonden',lost:'Verbinding verbroken; opnieuw verbinden',setup_ap:'Setup-hotspot actief',fallback_ap:'Nood-hotspot actief',ap_session:'Beheer via hotspot; WiFi-pogingen wachten even',reconnecting:'Nieuwe WiFi-poging, hotspot blijft aan',testing:'Nieuwe WiFi-instellingen testen',restoring:'Vorige WiFi-instellingen herstellen'};
+// Remembers which failed test the user has seen; a new test shows its own result
+function closeTest(id){sessionStorage.setItem('otn_closed',id);}
 function renderNet(d){
   const hot=d.reached_via==='hotspot',ip=`http://${d.ip}/`;
   let t='',cls='info',force=false;
   const wasTesting=_testing;
-  _testing=d.wifi_test==='running';if(_testing)_closedTest=0;
+  _testing=d.wifi_test==='running';if(_testing)closeTest('');
   if(_testing)t='De nieuwe WiFi-instellingen worden geprobeerd. Dit duurt hooguit een halve minuut...';
-  else if(d.wifi_test==='failed'&&d.wifi_test_id!==_closedTest&&(d.wifi_test_restored||!d.wifi_connected)){
+  else if(d.wifi_test==='failed'&&String(d.wifi_test_id)!==sessionStorage.getItem('otn_closed')&&(d.wifi_test_restored||!d.wifi_connected)){
     cls='bad';force=!!d.wifi_test_restored&&!!val('wifi_ssid')&&(val('wifi_ssid')!==_savedSsid||!!val('wifi_password'));
     t=`De nieuwe WiFi-instellingen werken niet: ${_failTxt[d.wifi_test_fail]||'onbekende reden'}. `+(d.wifi_test_restored?'De vorige instellingen zijn weer actief.':'Controleer naam en wachtwoord; de hotspot blijft beschikbaar.');
   }else if(d.wifi_test==='ok'&&!d.wifi_test_stored){cls='bad';t='De nieuwe WiFi-instellingen werken, maar konden niet worden opgeslagen. Na een herstart gelden de oude weer.';}
@@ -1073,7 +1075,7 @@ function saveCfg(obj,force){return once('save',async()=>{
   msg(r.d.message||'Instellingen opgeslagen','ok');
   // Keep the new WiFi fields on screen until the test has shown whether they work
   await loadCfg(Object.keys(obj).filter(k=>!r.d.wifi_test||!k.startsWith('wifi_')));
-  if(r.d.wifi_test)_testing=true;
+  if(r.d.wifi_test){_testing=true;closeTest('');}
   setTimeout(poll,600);
 });}
 function saveWifi(){
@@ -1134,7 +1136,7 @@ function importConfig(){return once('import',async()=>{
   msg(out.textContent,r.ok?'ok':'bad');
   if(!r.ok)return;
   await loadCfg();
-  if(r.d.wifi_test)_testing=true;
+  if(r.d.wifi_test){_testing=true;closeTest('');}
   setTimeout(poll,600);
 });}
 function saveOta(){saveCfg({

@@ -149,6 +149,9 @@ async function main() {
       await page.click('text=Testen en opslaan');
       await page.waitForSelector('#netInfo:has-text("wachtwoord geweigerd")', { timeout: 15000 });
       assert.equal(await page.inputValue('#wifi_ssid'), 'Ander');
+      await page.click('#btnCloseTest');
+      await page.waitForSelector('#netInfo', { state: 'hidden' });
+      await page.evaluate(() => { closeTest(''); renderNet(_last); });
       await page.click('#btnForceWifi');
       await page.waitForFunction(() => document.getElementById('wifi_password').value === '');
       const forced = dev.calls.filter(c => c.key === 'POST /api/config').pop();
