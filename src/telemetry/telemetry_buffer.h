@@ -38,6 +38,7 @@ class TelemetryBuffer {
   size_t capacity() const { return capacity_; }
   uint32_t droppedCount() const { return dropped_; }
   void countDropped() { ++dropped_; }
+  size_t countWithoutTime() const;
 
   // Oldest measurement and its sequence number; pop(seq) is a no-op when that measurement was
   // pushed out in the meantime, so a slow transfer never removes the wrong one.
@@ -51,7 +52,8 @@ class TelemetryBuffer {
   static void resolveEpoch(TelemetrySample& sample, uint32_t nowEpoch, uint32_t nowUptimeSec);
 
   // Snapshot for a planned restart, bound to the device id and protected by a checksum.
-  // Measurements without a known time are left out: their uptime means nothing after a restart.
+  // Measurements without a known time cannot be kept: their uptime means nothing after a restart.
+  // Their number is stored, so that droppedCount() shows the loss after the restart.
   std::string serialize(const std::string& deviceId) const;
   bool restore(const std::string& data, const std::string& deviceId);
 

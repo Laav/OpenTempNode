@@ -15,6 +15,7 @@ struct HttpResponse {
   uint16_t rxBuf = 0;
   uint32_t maxBlockBefore = 0;
   uint32_t tlsStackMax = 0;
+  uint32_t retryAfterSec = 0;  // From a 429 or 503 response, limited; 0 = not given
   std::string body;
   std::string error;
 };

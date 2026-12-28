@@ -7,8 +7,10 @@
 #include <ESP8266WiFi.h>
 #else
 #include <WiFi.h>
+#include <esp_netif.h>
 #include <esp_wifi.h>
 #endif
+#include <lwip/dns.h>
 
 #include "hal/hal_interfaces.h"
 
@@ -78,6 +80,21 @@ WifiSecurity securityOf(wifi_auth_mode_t type) {
 }
 #endif
 
+// Runs where lwIP may be used: the main loop on ESP8266, the TCP/IP task on ESP32. Every slot is
+// filled, so that no address from DHCP remains as a silent fallback.
+void writeDnsServers(const uint32_t* servers) {
+  for (uint8_t i = 0; i < DNS_MAX_SERVERS; ++i) {
+    ip_addr_t want;
+    ip_addr_set_zero_ip4(&want);
+    if (servers) {
+      const uint32_t address = i % 2 == 1 && servers[1] != 0 ? servers[1] : servers[0];
+      ip_addr_set_ip4_u32(&want, address);
+    }
+    const ip_addr_t* have = dns_getserver(i);
+    if (!have || !ip_addr_cmp(have, &want)) dns_setserver(i, &want);
+  }
+}
+
 bool isSet(const IPAddress& ip) { return static_cast<uint32_t>(ip) != 0UL; }
 
 }  // namespace
@@ -121,6 +138,23 @@ void ArduinoWifiRadio::applyTxPower() {
 }
 
 void ArduinoWifiRadio::processDns() { dns_.processNextRequest(); }
+
+void ArduinoWifiRadio::setDns(const uint32_t* servers) {
+#if defined(OTN_TARGET_ESP8266)
+  writeDnsServers(servers);
+#else
+  esp_netif_tcpip_exec(
+      [](void* arg) -> esp_err_t {
+        writeDnsServers(static_cast<const uint32_t*>(arg));
+        return ESP_OK;
+      },
+      const_cast<uint32_t*>(servers));
+#endif
+}
+
+void ArduinoWifiRadio::startNtp(const char* server1, const char* server2) {
+  configTime(0, 0, server1, server2);
+}
 
 void ArduinoWifiRadio::staBegin(const std::string& ssid, const std::string& password, bool keepAp) {
   WiFi.mode(keepAp ? WIFI_AP_STA : WIFI_STA);

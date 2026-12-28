@@ -16,7 +16,9 @@
 #include "generated/web_assets_gz.h"
 #include "hal/hal_interfaces.h"
 #include "ota/fw_image_check.h"
+#include "network/wifi_util.h"
 #include "ota_trusted_keys.h"
+#include "security/hmac_helper.h"
 #include "sensors/temp_filter.h"
 #include "flash_string.h"
 
@@ -111,7 +113,7 @@ void WebServerApp::loop() {
   server_.handleClient();
   if (pendingConfigApply_ && static_cast<int32_t>(millis() - applyConfigAtMs_) >= 0) {
     pendingConfigApply_ = false;
-    if (onConfigChanged_) onConfigChanged_();
+    applyStoredConfig();
   }
   if (pendingReboot_ && static_cast<int32_t>(millis() - rebootAtMs_) >= 0) {
     if (onBeforeRestart_) onBeforeRestart_();
@@ -136,61 +138,50 @@ bool WebServerApp::requireConfiguredAndAuth() {
   return checkAuth();
 }
 
-bool WebServerApp::isAuthLockedOut(uint32_t& outRetryAfterSec) const {
-  outRetryAfterSec = 0;
-  if (!authLocked_) return false;
-  const int32_t remMs = static_cast<int32_t>(authLockUntilMs_ - millis());
-  if (remMs <= 0) return false;
-  outRetryAfterSec = static_cast<uint32_t>((remMs + 999) / 1000);
-  return true;
-}
-
-void WebServerApp::recordAuthFailure() {
-  if (authFailCount_ < 255) ++authFailCount_;
-  if (authFailCount_ < 5) return;
-  uint32_t lockSec = 15UL;
-  if (authFailCount_ >= 8) lockSec = 300UL;
-  else if (authFailCount_ == 7) lockSec = 60UL;
-  else if (authFailCount_ == 6) lockSec = 30UL;
-  authLocked_ = true;
-  authLockUntilMs_ = millis() + (lockSec * 1000UL);
-  diag_.add(LogLevel::Warn, OTN_STR("Herhaalde mislukte loginpoging; tijdelijke blokkade (") +
-                                std::to_string(lockSec) + "s)");
-}
-
-void WebServerApp::resetAuthFailures() {
-  authFailCount_ = 0;
-  authLocked_ = false;
-  authLockUntilMs_ = 0;
-}
-
 bool WebServerApp::checkAuth() {
   if (authenticateRequest()) return true;
   sendAuthFailure();
   return false;
 }
 
+uint32_t WebServerApp::clientIp() { return static_cast<uint32_t>(server_.client().remoteIP()); }
+
+bool WebServerApp::isViaHotspot() {
+  return network_.isApActive() &&
+         network_.apIp() == server_.client().localIP().toString().c_str();
+}
+
 bool WebServerApp::authenticateRequest() {
   using security::HttpAuthResult;
+  // The status page polls by itself; only a request that a person caused keeps the hotspot free of
+  // connection attempts. The page adds active=1 while it is being used.
+  const bool byUser = server_.uri() != "/api/status" || server_.arg("active") == "1";
   const auto& cfg = configStore_.config();
-  if (cfg.adminPassword.empty()) return true;
-  authResult_ = HttpAuthResult::Missing;
-  uint32_t retrySec = 0;
-  if (isAuthLockedOut(retrySec)) return false;
-
-  authResult_ = authenticator_.check(server_.header("Authorization").c_str(),
-                                     methodName(server_.method()), server_.uri().c_str(),
-                                     cfg.adminUser, cfg.adminPassword);
-  if (authResult_ == HttpAuthResult::BadCredentials) recordAuthFailure();
-  if (authResult_ != HttpAuthResult::Ok) return false;
-  adminSeen_ = true;
-  resetAuthFailures();
+  if (!cfg.adminPassword.empty()) {
+    authResult_ = HttpAuthResult::Missing;
+    const uint32_t ip = clientIp();
+    if (loginGuard_.retryAfterSec(ip, millis()) > 0) return false;
+    authResult_ = authenticator_.check(server_.header("Authorization").c_str(),
+                                       methodName(server_.method()), server_.uri().c_str(),
+                                       cfg.adminUser, cfg.adminPassword);
+    if (authResult_ == HttpAuthResult::BadCredentials) {
+      const uint32_t lockSec = loginGuard_.fail(ip, millis());
+      if (lockSec > 0) {
+        diag_.add(LogLevel::Warn, OTN_STR("Herhaalde mislukte loginpoging; tijdelijke blokkade (") +
+                                      std::to_string(lockSec) + "s)");
+      }
+    }
+    if (authResult_ != HttpAuthResult::Ok) return false;
+    adminSeen_ = true;
+    loginGuard_.success(ip, millis());
+  }
+  if (byUser && isViaHotspot()) network_.noteApActivity();
   return true;
 }
 
 void WebServerApp::sendAuthFailure() {
-  uint32_t retrySec = 0;
-  if (isAuthLockedOut(retrySec)) {
+  const uint32_t retrySec = loginGuard_.retryAfterSec(clientIp(), millis());
+  if (retrySec > 0) {
     server_.sendHeader("Retry-After", std::to_string(retrySec).c_str());
     sendMessage(429, false, OTN_STR("Te veel mislukte inlogpogingen; probeer opnieuw over ") +
                                 std::to_string(retrySec) + " s");
@@ -199,6 +190,76 @@ void WebServerApp::sendAuthFailure() {
   const bool stale = authResult_ == security::HttpAuthResult::Stale;
   server_.sendHeader("WWW-Authenticate", authenticator_.challenge(stale).c_str());
   sendMessage(401, false, "Inloggen vereist");
+}
+
+bool WebServerApp::requireOwnHostDuringSetup() {
+  if (!needsInitialSetup()) return true;
+  const String host = extractHostWithoutPort(server_.header("Host"));
+  // A router may add its own domain: OpenTempNode-1234.fritz.box
+  const int dot = host.indexOf('.');
+  const String name = dot > 0 ? host.substring(0, dot) : host;
+  if (host.length() == 0 || parseIpv4(host.c_str()) != 0 ||
+      name.equalsIgnoreCase(network_.hostname().c_str()) ||
+      name.equalsIgnoreCase(network_.apSsid().c_str())) {
+    return true;
+  }
+  sendMessage(403, false, OTN_STR("Open deze pagina via het IP-adres van het apparaat"));
+  return false;
+}
+
+bool WebServerApp::requireIdleNetwork() {
+  const bool sending = runtimeInfoProvider_ && runtimeInfoProvider_().sending;
+  if (!sending && !network_.wifi().scanBusy()) return true;
+  server_.sendHeader("Retry-After", "3");
+  sendMessage(409, false, OTN_STR("Het apparaat verstuurt net een meting of zoekt netwerken; probeer het over enkele seconden opnieuw"));
+  return false;
+}
+
+bool WebServerApp::storeConfig(DeviceConfig& candidate, bool forceWifi, std::string& outError) {
+  const DeviceConfig& active = configStore_.config();
+  WifiChange change = WifiChange::None;
+  std::string ssid;
+  std::string password;
+  if (candidate.wifiSsid != active.wifiSsid || candidate.wifiPassword != active.wifiPassword) {
+    ssid = candidate.wifiSsid;
+    password = candidate.wifiPassword;
+    change = ssid.empty() || forceWifi ? WifiChange::Replace : WifiChange::Test;
+    // With a network to return to, the new settings are stored after they have proven to work.
+    if (change == WifiChange::Test && !active.wifiSsid.empty()) {
+      candidate.wifiSsid = active.wifiSsid;
+      candidate.wifiPassword = active.wifiPassword;
+    }
+  }
+  if (!configStore_.commit(candidate, outError)) return false;
+  wifiStoreFailed_ = false;
+  if (change != WifiChange::None) {
+    wifiChange_ = change;
+    newWifiSsid_ = ssid;
+    newWifiPassword_ = password;
+  }
+  // Applied a moment later, so that the response arrives before the network changes.
+  pendingConfigApply_ = true;
+  applyConfigAtMs_ = millis() + 250;
+  return true;
+}
+
+void WebServerApp::applyStoredConfig() {
+  if (wifiChange_ == WifiChange::Test) network_.testWifi(newWifiSsid_, newWifiPassword_);
+  if (wifiChange_ == WifiChange::Replace) network_.replaceWifi(newWifiSsid_, newWifiPassword_);
+  wifiChange_ = WifiChange::None;
+  newWifiSsid_.clear();
+  security::wipeString(newWifiPassword_);
+  if (onConfigChanged_) onConfigChanged_();
+}
+
+void WebServerApp::sendStored(const std::string& message) {
+  const bool test = wifiChange_ == WifiChange::Test;
+  JsonDocument doc;
+  doc["message"] = test ? message + OTN_STR(" De WiFi-instellingen worden nu geprobeerd.") : message;
+  doc["wifi_test"] = test;
+  std::string out;
+  serializeJson(doc, out);
+  sendJson(200, out);
 }
 
 bool WebServerApp::checkSameOrigin() {
@@ -280,6 +341,7 @@ void WebServerApp::sendMessage(int code, bool ok, const std::string& msg) {
 void WebServerApp::registerRoutes() {
   server_.on("/", HTTP_GET, [this]() { handleIndex(); });
   server_.on("/index.html", HTTP_GET, [this]() { handleIndex(); });
+  server_.on("/portal", HTTP_GET, [this]() { handlePortal(); });
   server_.on("/api/setup/status", HTTP_GET, [this]() { handleGetSetupStatus(); });
   server_.on("/api/setup", HTTP_POST, [this]() { handlePostSetup(); });
   server_.on("/api/status", HTTP_GET, [this]() { handleGetStatus(); });
@@ -300,46 +362,61 @@ void WebServerApp::registerRoutes() {
       [this]() { handleOtaUploadResult(); },
       [this]() { handleOtaUploadChunk(); });
 
-  server_.onNotFound([this]() {
-    const String uri = server_.uri();
-    if (uri == "/favicon.ico") {
-      server_.sendHeader("Cache-Control", "max-age=86400");
-      server_.send(204, "text/plain", "");
-      return;
-    }
-    if (uri.startsWith("/api/")) {
-      sendMessage(404, false, "Niet gevonden");
-      return;
-    }
-    if (network_.isApActive()) {
-      server_.sendHeader("Cache-Control", "no-store");
-      server_.sendHeader("Location", std::string("http://" + network_.apIp() + "/").c_str(), true);
-      server_.send(302, "text/plain", "");
-    } else {
-      sendMessage(404, false, "Niet gevonden");
-    }
-  });
+  server_.onNotFound([this]() { handleNotFound(); });
+}
+
+void WebServerApp::handleNotFound() {
+  const String uri = server_.uri();
+  if (uri == "/favicon.ico") {
+    server_.sendHeader("Cache-Control", "max-age=86400");
+    server_.send(204, "text/plain", "");
+    return;
+  }
+  // Only devices on the hotspot get the captive portal: a redirect to the hotspot address leads
+  // nowhere on the home network. A proxy script (wpad.dat) must not be answered with a page.
+  if (uri.startsWith("/api/") || uri.endsWith("/wpad.dat") || !isViaHotspot()) {
+    sendMessage(404, false, "Niet gevonden");
+    return;
+  }
+  sendToPortal();
+}
+
+void WebServerApp::sendToPortal() {
+  // Windows, Android and iOS open this in a small window that often cannot show a login prompt, so a
+  // device with a password first explains where to go. During setup the page works right there.
+  const std::string url = "http://" + network_.apIp() + (needsInitialSetup() ? "/" : "/portal");
+  server_.sendHeader("Cache-Control", "no-store");
+  server_.sendHeader("Location", url.c_str(), true);
+  server_.send(302, "text/plain", "");
+}
+
+void WebServerApp::handlePortal() {
+  if (!isViaHotspot()) {
+    server_.sendHeader("Location", "/", true);
+    server_.send(302, "text/plain", "");
+    return;
+  }
+  const std::string url = "http://" + network_.apIp() + "/";
+  const std::string page =
+      OTN_STR("<!DOCTYPE html><html lang=\"nl\"><meta charset=\"utf-8\"><meta name=\"viewport\" "
+              "content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" "
+              "content=\"light dark\"><title>OpenTempNode</title><body style=\"font-family:"
+              "sans-serif;max-width:28rem;margin:2rem auto;padding:0 1rem\"><h1>OpenTempNode</h1>"
+              "<p>Je bent verbonden met de hotspot van je sensor. Dit netwerk heeft geen internet; "
+              "blijf toch verbonden.</p><p>Open je gewone browser en ga naar:</p><p><a href=\"") +
+      url + "\" style=\"font-size:1.4rem\">" + url + OTN_STR("</a></p></body></html>");
+  server_.sendHeader("Cache-Control", "no-store");
+  server_.sendHeader("X-Content-Type-Options", "nosniff");
+  server_.send(200, "text/html; charset=utf-8", page.c_str());
 }
 
 void WebServerApp::handleIndex() {
-  if (network_.isApActive()) {
-    // Redirect DNS-hijacked captive-portal requests to the canonical AP IP BEFORE
-    // prompting for a login so credentials are always cached for http://192.168.4.1/.
-    const String host = extractHostWithoutPort(server_.header("Host"));
-    const std::string apIpStr = network_.apIp();
-    if (host.length() > 0 && !apIpStr.empty() && apIpStr != "-") {
-      const String apIp = apIpStr.c_str();
-      const String hostLocal = String(network_.hostname().c_str()) + ".local";
-      const String apLocal = String(network_.apSsid().c_str()) + ".local";
-      if (!host.equalsIgnoreCase(apIp) &&
-          !host.equalsIgnoreCase(hostLocal) &&
-          !host.equalsIgnoreCase(apLocal)) {
-        server_.sendHeader("Cache-Control", "no-store");
-        server_.sendHeader("Location", std::string("http://" + apIpStr + "/").c_str(), true);
-        server_.send(302, "text/plain", "");
-        return;
-      }
-    }
+  // First to the address of the hotspot and then the login, so that nobody types a password on a
+  // page that seems to belong to another website.
+  const String host = extractHostWithoutPort(server_.header("Host"));
+  if (host.length() > 0 && isViaHotspot() && !host.equalsIgnoreCase(network_.apIp().c_str())) {
+    sendToPortal();
+    return;
   }
   if (!checkAuth()) return;
   server_.sendHeader("Cache-Control", "no-store");
@@ -353,6 +430,7 @@ void WebServerApp::handleIndex() {
 }
 
 void WebServerApp::handleGetSetupStatus() {
+  if (!requireOwnHostDuringSetup()) return;
   const auto& cfg = configStore_.config();
   JsonDocument doc;
   doc["needs_admin_password"] = needsInitialSetup();
@@ -375,6 +453,11 @@ void WebServerApp::handlePostSetup() {
     sendMessage(403, false, OTN_STR("Beheerwachtwoord is al ingesteld"));
     return;
   }
+  if (pendingReboot_) {
+    sendMessage(503, false, OTN_STR("Het apparaat herstart; probeer het zo opnieuw"));
+    return;
+  }
+  if (!requireOwnHostDuringSetup()) return;
   if (!checkSameOrigin()) {
     sendMessage(403, false, OTN_STR("Origin niet toegestaan"));
     return;
@@ -410,25 +493,23 @@ void WebServerApp::handlePostSetup() {
   candidate.adminUser = "admin";
   candidate.adminPassword = pwd;
 
-  bool wifiProvided = false;
   if (doc["wifi_ssid"].is<const char*>()) {
     const std::string newSsid = doc["wifi_ssid"].as<const char*>();
     if (!newSsid.empty()) {
-      const bool ssidChanged = (newSsid != candidate.wifiSsid);
-      candidate.wifiSsid = newSsid;
-      wifiProvided = true;
       const std::string newWifiPwd = doc["wifi_password"].is<const char*>()
                                          ? std::string(doc["wifi_password"].as<const char*>())
                                          : std::string();
-      if (!newWifiPwd.empty() || ssidChanged) {
-        candidate.wifiPassword = newWifiPwd;
+      if (!newWifiPwd.empty() || newSsid != candidate.wifiSsid) candidate.wifiPassword = newWifiPwd;
+      candidate.wifiSsid = newSsid;
+      if (newSsid.size() > kMaxSsidBytes || !isValidWifiPassword(candidate.wifiPassword)) {
+        sendMessage(400, false, OTN_STR("WiFi-naam mag maximaal 32 bytes zijn; het wachtwoord 8 tot 63 tekens, of leeg bij een open netwerk"));
+        return;
       }
     }
   }
 
   std::string err;
-  configStore_.mutableConfig() = candidate;
-  if (!configStore_.save(err)) {
+  if (!storeConfig(candidate, false, err)) {
     sendMessage(500, false, err);
     return;
   }
@@ -440,12 +521,35 @@ void WebServerApp::handlePostSetup() {
     Serial.println(hal::getFreeContStack());
   }
 #endif
-  sendMessage(200, true,
-              wifiProvided
-                  ? "Opgeslagen! De sensor verbindt nu met je WiFi-netwerk. Log daarna in als admin."
-                  : "Beheerwachtwoord opgeslagen! Log nu in met gebruikersnaam admin.");
-  pendingConfigApply_ = true;
-  applyConfigAtMs_ = millis() + 250;
+  sendStored(OTN_STR("Beheerwachtwoord opgeslagen. Log in met gebruikersnaam admin."));
+}
+
+void WebServerApp::addWifiDetails(JsonDocument& doc) {
+  const WifiMachine& wifi = network_.wifi();
+  const uint32_t now = millis();
+  doc[F("wifi_phase")] = wifiPhaseName(wifi.phase(now));
+  doc[F("wifi_mode")] = network_.modeName();
+  doc[F("wifi_channel")] = network_.channel();
+  doc[F("wifi_dhcp")] = network_.isConnected() ? "ok" : wifi.associatedWithoutIp() ? "waiting" : "none";
+  doc[F("wifi_attempts")] = wifi.attempts();
+  doc[F("wifi_last_fail")] = wifiFailName(wifi.lastFail());
+  doc[F("wifi_disconnect_reason")] = network_.lastDisconnectReason();
+  doc[F("wifi_outage_sec")] = configStore_.config().wifiSsid.empty() ? 0 : network_.outageSec();
+  doc[F("wifi_next_retry_sec")] = wifi.msUntilAttempt(now) / 1000UL;
+  doc[F("ap_reason")] = !wifi.apActive() ? "none" : wifi.ssid().empty() ? "setup" : "fallback";
+  doc[F("ap_clients")] = wifi.apClientCount();
+  doc[F("ap_uptime_sec")] = network_.apUptimeSec();
+  doc[F("ap_start_failures")] = wifi.apStartFailures();
+  doc[F("ap_closing_sec")] = (wifi.msUntilApStop(now) + 999UL) / 1000UL;
+  doc[F("dns_external")] = configStore_.config().dnsExternal;
+  doc[F("reached_via")] = isViaHotspot() ? "hotspot" : "network";
+  doc[F("wifi_test")] = wifiTestName(wifi.test());
+  if (wifi.test() != WifiTest::None) {
+    doc[F("wifi_test_id")] = wifi.testId();
+    doc[F("wifi_test_fail")] = wifiFailName(wifi.testFail());
+    doc[F("wifi_test_restored")] = wifi.testRestored();
+    doc[F("wifi_test_stored")] = wifi.test() == WifiTest::Ok && !wifiStoreFailed_;
+  }
 }
 
 void WebServerApp::handleGetStatus() {
@@ -519,9 +623,9 @@ void WebServerApp::handleGetStatus() {
 #endif
 
   doc["wifi_connected"] = network_.isConnected();
-  doc["ip_ok"] = network_.hasValidIp();
+  doc["ip_ok"] = network_.isConnected();
   doc["wifi_status"] = network_.statusText();
-  doc["wifi_disconnects"] = network_.disconnectCount();
+  doc["wifi_disconnects"] = network_.wifi().disconnects();
   doc["last_wifi_connect_epoch"] = network_.lastConnectEpoch();
   doc["last_wifi_connect_uptime"] = network_.lastConnectUptimeSec();
   doc["last_wifi_disconnect_epoch"] = network_.lastDisconnectEpoch();
@@ -531,6 +635,7 @@ void WebServerApp::handleGetStatus() {
   doc["ap_active"] = network_.isApActive();
   doc["ap_ssid"] = network_.apSsid();
   doc["ap_ip"] = network_.apIp();
+  addWifiDetails(doc);
 
   doc["has_reading"] = ts.hasValidReading;
   doc["raw_temp_c"] = ts.rawCurrentC;
@@ -594,6 +699,8 @@ void WebServerApp::handleGetStatus() {
     doc["buffer_count"] = rt.bufferCount;
     doc["buffer_capacity"] = rt.bufferCapacity;
     doc["buffer_dropped"] = rt.bufferDropped;
+    doc[F("buffer_without_time")] = rt.bufferWithoutTime;
+    doc[F("tx_background")] = rt.sendsInBackground;
     doc["ota_pending_verify"] = rt.otaPendingVerify;
     doc["ota_rolled_back"] = rt.otaRolledBack;
   }
@@ -619,7 +726,9 @@ void WebServerApp::handleGetStatus() {
       o["ep"] = entryPtr->epochSec;
       o["lvl"] = (entryPtr->level == LogLevel::Error) ? "ERR"
                  : (entryPtr->level == LogLevel::Warn ? "WRN" : "INF");
-      o["msg"] = entryPtr->message;
+      o["msg"] = entryPtr->repeats == 0
+                     ? std::string(entryPtr->message)
+                     : std::string(entryPtr->message) + " (" + std::to_string(entryPtr->repeats + 1) + "x)";
     }
   }
 
@@ -676,8 +785,7 @@ void WebServerApp::handlePostConfig() {
     return;
   }
 
-  configStore_.mutableConfig() = candidate;
-  if (!configStore_.save(err)) {
+  if (!storeConfig(candidate, server_.arg("wifi_force") == "1", err)) {
     diag_.add(LogLevel::Error, std::string("Config opslaan mislukt: ") + err);
     sendMessage(500, false, err);
     return;
@@ -689,10 +797,7 @@ void WebServerApp::handlePostConfig() {
   }
 #endif
   diag_.add(LogLevel::Info, OTN_STR("Configuratie bijgewerkt en opgeslagen"));
-  sendMessage(200, true, OTN_STR("Configuratie opgeslagen"));
-  // Defer runtime/WiFi reconfiguration so the HTTP 200 response finishes flushing first.
-  pendingConfigApply_ = true;
-  applyConfigAtMs_ = millis() + 250;
+  sendStored(OTN_STR("Configuratie opgeslagen."));
 }
 
 void WebServerApp::handleExportConfig() {
@@ -733,8 +838,7 @@ void WebServerApp::handleImportConfig() {
     return;
   }
 
-  configStore_.mutableConfig() = candidate;
-  if (!configStore_.save(err)) {
+  if (!storeConfig(candidate, false, err)) {
     diag_.add(LogLevel::Error, std::string("Config import opslaan mislukt: ") + err);
     sendMessage(500, false, err);
     return;
@@ -743,17 +847,55 @@ void WebServerApp::handleImportConfig() {
   diag_.add(LogLevel::Info, warn.empty()
                                 ? "Configuratie geïmporteerd (geheimen behouden)"
                                 : ("Configuratie geïmporteerd: " + warn));
-  sendMessage(200, true,
-              warn.empty()
-                  ? "Configuratie geïmporteerd! Beveiligingsgegevens (wachtwoorden/sleutels) zijn behouden."
-                  : ("Configuratie geïmporteerd (" + warn + "). Beveiligingsgegevens zijn behouden."));
-  pendingConfigApply_ = true;
-  applyConfigAtMs_ = millis() + 250;
+  sendStored(OTN_STR("Configuratie geïmporteerd") + (warn.empty() ? "." : " (" + warn + ").") +
+             OTN_STR(" Wachtwoorden en sleutels zijn behouden."));
 }
 
+// Without parameters: the list of networks as in earlier versions, but 202 with an empty list while
+// the scan is running. With v=2: an object with the status; refresh=1 starts a new scan.
 void WebServerApp::handleWifiScan() {
-  if (!checkAuth()) return;
-  sendJson(200, network_.scanNetworksJson());
+  if (!requireOwnHostDuringSetup() || !checkAuth()) return;
+  const bool v2 = server_.arg("v") == "2";
+  WifiScan state = network_.wifi().scan();
+  bool busy = network_.wifi().scanBusy();
+  const bool failed = state == WifiScan::Failed && !busy;
+  if (!v2 && failed && scanStartedByList_) {
+    scanStartedByList_ = false;
+    sendMessage(503, false, OTN_STR("Zoeken naar netwerken is mislukt; probeer het opnieuw"));
+    return;
+  }
+  const bool wanted = v2 ? server_.arg("refresh") == "1" : !network_.hasScanResults();
+  if (wanted && !busy) {
+    if (!network_.requestScan()) {
+      sendMessage(409, false, OTN_STR("WiFi-instellingen worden getest; zoek daarna opnieuw"));
+      return;
+    }
+    busy = true;
+    scanStartedByList_ = !v2;
+  }
+
+  JsonDocument doc;
+  JsonArray list;
+  if (v2) {
+    doc["status"] = busy ? "running" : failed ? "failed" : network_.hasScanResults() ? "done" : "idle";
+    doc["age_sec"] = network_.scanAgeSec();
+    list = doc["networks"].to<JsonArray>();
+  } else {
+    list = doc.to<JsonArray>();
+  }
+  if (!busy) {
+    for (const WifiNetwork& n : network_.scanResults()) {
+      JsonObject o = list.add<JsonObject>();
+      o["ssid"] = n.ssid;
+      o["rssi"] = n.rssi;
+      o["encrypted"] = n.security != WifiSecurity::Open;
+      o["channel"] = n.channel;
+      o["security"] = wifiSecurityName(n.security);
+    }
+  }
+  std::string out;
+  serializeJson(doc, out);
+  sendJson(busy && !v2 ? 202 : 200, out);
 }
 
 void WebServerApp::handleManualRead() {
@@ -822,6 +964,7 @@ void WebServerApp::handleFactoryReset() {
     return;
   }
   hal::storageRemove(defaults::kTelemetryBufferPath);
+  pendingConfigApply_ = false;
   onBeforeRestart_ = nullptr;  // Measurements do not survive a factory reset
   diag_.add(LogLevel::Warn, OTN_STR("Fabrieksinstellingen hersteld"));
   scheduleRestart();
@@ -829,7 +972,7 @@ void WebServerApp::handleFactoryReset() {
 }
 
 void WebServerApp::handleOtaCheck() {
-  if (!requireConfiguredAndAuth()) return;
+  if (!requireConfiguredAndAuth() || !requireIdleNetwork()) return;
   const OtaUpdateInfo info = onOtaCheck_ ? onOtaCheck_() : OtaUpdateInfo{};
 
   JsonDocument doc;
@@ -860,6 +1003,7 @@ void WebServerApp::handleOtaInstall() {
     sendMessage(403, false, OTN_STR("Stel eerst een admin-wachtwoord in onder Onderhoud voordat je firmware installeert"));
     return;
   }
+  if (!requireIdleNetwork()) return;
   if (!onOtaCheck_) {
     sendMessage(500, false, OTN_STR("OTA handler niet beschikbaar"));
     return;

@@ -11,7 +11,17 @@ constexpr uint32_t kWorkerStackBytes = 12288;  // TLS handshake with certificate
 constexpr BaseType_t kWorkerCore = 0;          // The Arduino loop runs on core 1
 }  // namespace
 
-bool HttpWorker::isAsync() { return true; }
+bool HttpWorker::isAsync() const { return task_ != nullptr; }
+
+bool HttpWorker::begin() { return ensureTask(); }
+
+bool HttpWorker::ensureTask() {
+  if (!task_ && xTaskCreatePinnedToCore(taskMain, "otn_http", kWorkerStackBytes, this, 1, &task_,
+                                        kWorkerCore) != pdPASS) {
+    task_ = nullptr;
+  }
+  return task_ != nullptr;
+}
 
 void HttpWorker::taskMain(void* self) {
   HttpWorker& w = *static_cast<HttpWorker*>(self);
@@ -27,11 +37,7 @@ void HttpWorker::start(std::unique_ptr<HttpRequest> request) {
   response_.reset(new HttpResponse());
   startMs_ = millis();
   done_.store(false, std::memory_order_relaxed);
-  if (!task_ && xTaskCreatePinnedToCore(taskMain, "otn_http", kWorkerStackBytes, this, 1, &task_,
-                                        kWorkerCore) != pdPASS) {
-    task_ = nullptr;
-  }
-  if (task_) {
+  if (ensureTask()) {
     xTaskNotifyGive(task_);
     return;
   }
@@ -48,7 +54,9 @@ std::unique_ptr<HttpResponse> HttpWorker::poll() {
 
 #else
 
-bool HttpWorker::isAsync() { return false; }
+bool HttpWorker::isAsync() const { return false; }
+
+bool HttpWorker::begin() { return true; }
 
 void HttpWorker::start(std::unique_ptr<HttpRequest> request) {
   request_ = std::move(request);

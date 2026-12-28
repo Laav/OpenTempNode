@@ -11,6 +11,7 @@
 #include "default_config.h"
 #include "flash_string.h"
 #include "hal/hal_interfaces.h"
+#include "network/wifi_util.h"
 #include "ota/fw_image_check.h"
 #include "ota/ota_health.h"
 #include "ota/semver.h"
@@ -35,6 +36,21 @@ bool isInterruptedResponse(int statusCode) { return statusCode == -5 || statusCo
 
 std::string effectiveDeviceId(const DeviceConfig& cfg) {
   return cfg.deviceId.empty() ? hal::getChipIdString() : cfg.deviceId;
+}
+
+// Everything that decides where and how measurements are delivered
+std::string apiFingerprint(const DeviceConfig& cfg) {
+  std::string all = effectiveDeviceId(cfg);
+  for (const std::string* part :
+       {&cfg.apiHost, &cfg.apiPath, &cfg.apiKey, &cfg.hmacSecret, &cfg.authMode}) {
+    all += '\n';
+    all += *part;
+  }
+  all += '\n' + std::to_string(cfg.apiPort) + (cfg.apiUseHttps ? "s" : "-") +
+         (cfg.apiUseHmac ? "h" : "-");
+  std::string hash = security::sha256Hex(all);
+  security::wipeString(all);
+  return hash;
 }
 
 }  // namespace
@@ -103,23 +119,21 @@ void AppController::begin() {
   }
 
   // Ensure each device has a persistent random WPA2 AP password generated via hardware TRNG.
-  auto& mutCfg = configStore_.mutableConfig();
-  if (mutCfg.apPassword.size() < 8) {
-    hal::enableEntropySource();
-    uint8_t rnd[10] = {};
-    hal::fillRandomBytes(rnd, sizeof(rnd));
-    mutCfg.apPassword = security::formatRandomApPassword(rnd);
-    std::string saveErr;
-    if (!configStore_.save(saveErr)) {
-      diag_.add(LogLevel::Warn, "AP-wachtwoord opslaan mislukt: " + saveErr);
-    }
-  }
+  ensureApPassword();
 
   const auto& cfg = configStore_.config();
   tempService_.setCalibration(cfg.tempOffsetC, cfg.humOffsetPct, cfg.presOffsetHpa);
   tempService_.begin(parseSensorType(cfg.sensorType), cfg.oneWirePin, cfg.i2cSdaPin, cfg.i2cSclPin);
+  network_.setLogger([this](LogLevel level, const std::string& msg) { diag_.add(level, msg); });
+  network_.setOnWifiAccepted([this](const std::string& ssid, const std::string& password) {
+    onWifiAccepted(ssid, password);
+  });
   network_.begin(cfg, chipId);
   activeDeviceId_ = effectiveDeviceId(cfg);
+  apiFingerprint_ = apiFingerprint(cfg);
+  if (!http_.begin()) {
+    diag_.add(LogLevel::Warn, OTN_STR("Geen geheugen voor de verzendtaak; verzenden kan de bediening kort ophouden"));
+  }
   applyBufferConfig();
   restoreBuffer();
 
@@ -151,9 +165,11 @@ void AppController::begin() {
     info.nextMeasurementSec = schedule_.msUntilDue(millis()) / 1000UL;
     info.missedMeasurements = schedule_.missedCount();
     info.sending = http_.busy();
+    info.sendsInBackground = http_.isAsync();
     info.bufferCount = static_cast<uint32_t>(buffer_.size());
     info.bufferCapacity = static_cast<uint32_t>(buffer_.capacity());
     info.bufferDropped = buffer_.droppedCount();
+    info.bufferWithoutTime = static_cast<uint32_t>(buffer_.countWithoutTime());
     info.otaPendingVerify = otaPendingVerify_;
     info.otaRolledBack = otaRolledBack_;
     return info;
@@ -176,6 +192,39 @@ void AppController::begin() {
   nextOtaCheckEpoch_ = 0;
 }
 
+void AppController::ensureApPassword() {
+  DeviceConfig& cfg = configStore_.mutableConfig();
+  if (isValidApPassword(cfg.apPassword)) return;
+  hal::enableEntropySource();
+  uint8_t rnd[10] = {};
+  hal::fillRandomBytes(rnd, sizeof(rnd));
+  // Stays in the active configuration when saving fails: hotspot and USB then still agree.
+  cfg.apPassword = security::formatRandomApPassword(rnd);
+  std::string err;
+  if (!configStore_.save(err)) {
+    diag_.add(LogLevel::Warn, OTN_STR("Hotspot-wachtwoord niet opgeslagen; na een herstart geldt een ander: ") + err);
+  }
+}
+
+// New WiFi settings are only stored once they have proven to work.
+void AppController::onWifiAccepted(const std::string& ssid, const std::string& password) {
+  const DeviceConfig& active = configStore_.config();
+  if (web_.restartPending()) return;  // Possibly a factory reset: write nothing anymore
+  if (active.wifiSsid == ssid && active.wifiPassword == password) return;
+  std::unique_ptr<DeviceConfig> next(new DeviceConfig(active));
+  next->wifiSsid = ssid;
+  next->wifiPassword = password;
+  std::string err;
+  const bool ok = configStore_.commit(*next, err);
+  web_.onWifiStored(ok);
+  if (!ok) diag_.add(LogLevel::Error, OTN_STR("Nieuwe WiFi-instellingen niet opgeslagen: ") + err);
+}
+
+// The radio is scanning or trying other settings: a request would fail or disturb it.
+bool AppController::radioReserved() const {
+  return network_.wifi().scanBusy() || network_.wifi().test() == WifiTest::Running;
+}
+
 void AppController::applyRuntimeConfig() {
   const auto& cfg = configStore_.config();
   tempService_.setCalibration(cfg.tempOffsetC, cfg.humOffsetPct, cfg.presOffsetHpa);
@@ -194,6 +243,12 @@ void AppController::applyRuntimeConfig() {
     activeDeviceId_ = deviceId;
     buffer_.clear();
     txSampleObsolete_ = http_.busy();
+  }
+  const std::string fingerprint = apiFingerprint(cfg);
+  if (fingerprint != apiFingerprint_) {
+    apiFingerprint_ = fingerprint;
+    telemetry_.onApiSettingsChanged();
+    txSettingsObsolete_ = http_.busy();
   }
   applyBufferConfig();
   if (livePending_ && !deviceChanged) keepForLater(live_);
@@ -242,6 +297,7 @@ OtaUpdateInfo AppController::runUpdateCheck() {
   diag_.add(LogLevel::Info, "OTA check: " + manifestUrl + " (heap=" +
                                 std::to_string(hal::getFreeHeap()) + ")");
 #endif
+  network_.enforceDns();
   hal::resetFreeContStack();
   hal::setCrashBreadcrumb("OTA:CHECK");
   std::unique_ptr<HttpResponse> resPtr(
@@ -320,10 +376,12 @@ OtaUpdateInfo AppController::runUpdateCheck() {
 void AppController::maybeCheckForUpdate() {
   const auto& cfg = configStore_.config();
   if (!cfg.otaCheckEnabled || cfg.otaManifestUrl.empty()) return;
-  if (http_.busy()) return;  // One TLS session at a time
+  if (http_.busy() || radioReserved()) return;  // One TLS session at a time
   if (!network_.isConnected() || !network_.isTimeSynced()) return;
 
   const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
+  // The clock was corrected backwards: do not wait for a date that is years away.
+  if (nextOtaCheckEpoch_ > nowEpoch + (defaults::kMaxOtaCheckDays + 1UL) * 86400UL) nextOtaCheckEpoch_ = nowEpoch;
   if (nextOtaCheckEpoch_ > 0) {
     if (nowEpoch < nextOtaCheckEpoch_) return;
   } else if (static_cast<int32_t>(millis() - nextOtaCheckMs_) < 0) {
@@ -445,7 +503,7 @@ void AppController::runScheduledMeasurement() {
 }
 
 void AppController::sendNext() {
-  if (http_.busy()) return;
+  if (http_.busy() || radioReserved()) return;
 
   if (pendingTestSend_) {
     SendAttemptResult result;
@@ -494,10 +552,10 @@ void AppController::sendNext() {
   // when a request blocks the main loop (ESP8266).
   const auto& cfg = configStore_.config();
   if (!cfg.apiEnabled || buffer_.size() == 0 || !reached(nextBacklogMs_)) return;
-  if (telemetry_.status().successCount == 0 || telemetry_.status().consecutiveFailures > 0) return;
+  if (!telemetry_.status().reached || telemetry_.status().consecutiveFailures > 0) return;
   const uint32_t nowEpoch = validEpochOrZero();
   if (nowEpoch == 0) return;
-  if (!HttpWorker::isAsync()) {
+  if (!http_.isAsync()) {
     const uint32_t reserveMs =
         std::min<uint32_t>(cfg.timeoutSec * 1000UL, cfg.intervalSec * 1000UL / 2UL);
     if (schedule_.msUntilDue(millis()) < reserveMs) return;
@@ -513,6 +571,7 @@ void AppController::startRequest(TxKind kind, const TelemetrySample& sample) {
   txKind_ = kind;
   txSample_ = sample;
   txSampleObsolete_ = false;
+  txSettingsObsolete_ = false;
   const uint32_t nowEpoch = validEpochOrZero();
   if (nowEpoch > 0) TelemetryBuffer::resolveEpoch(txSample_, nowEpoch, uptime::nowSeconds32());
 
@@ -552,6 +611,7 @@ void AppController::startRequest(TxKind kind, const TelemetrySample& sample) {
   writePreTxSnapshot(cfg, m.deviceId, txHeapBefore_);
   mPtr.reset();
   hal::resetFreeContStack();
+  network_.enforceDns();
   hal::setCrashBreadcrumb("TX:PREP");
   http_.start(std::move(req));
   hal::setCrashBreadcrumb("IDLE");
@@ -568,8 +628,23 @@ void AppController::pollTransfer() {
   }
   sampleHeapWatermarks();
   logTxDiag(*res, millis() - http_.busySinceMs(), txHeapBefore_, hal::getFreeContStack());
+  if (txSettingsObsolete_) {
+    finishObsoleteTransfer(*res);
+    return;
+  }
   telemetry_.completeRequest(*res, txKind_ == TxKind::Test);
   finishTransfer(*res);
+}
+
+// The answer belongs to the previous API settings and says nothing about the current ones.
+void AppController::finishObsoleteTransfer(const HttpResponse& res) {
+  diag_.add(LogLevel::Info, OTN_STR("Antwoord op oude API-instellingen genegeerd"));
+  if (txKind_ == TxKind::Test) return;  // Still pending: sendNext() repeats it with the new settings
+  if (txKind_ == TxKind::Backlog) {
+    if (res.ok) buffer_.pop(txBufferSeq_);
+    return;
+  }
+  if (!res.ok) requeueInFlightSample();
 }
 
 void AppController::finishTransfer(HttpResponse& res) {
@@ -586,6 +661,8 @@ void AppController::finishTransfer(HttpResponse& res) {
   if (txKind_ == TxKind::Test) {
     diag_.add(res.ok ? LogLevel::Info : LogLevel::Error,
               res.ok ? ("Test " + out.message) : ("Test API fout: " + out.message));
+    // The server works again: no reason to sit out the waiting time of earlier failures.
+    if (res.ok) nextLiveMs_ = millis();
     finishTestSend(out);
     return;
   }
@@ -603,6 +680,7 @@ void AppController::finishTransfer(HttpResponse& res) {
       if (buffer_.size() == 0) diag_.add(LogLevel::Info, OTN_STR("Alle gebufferde metingen zijn verzonden"));
     } else {
       diag_.add(LogLevel::Warn, "Nazenden van buffer mislukt: " + out.message);
+      if (st.retryAfterSec > 0) nextLiveMs_ = millis() + st.retryAfterSec * 1000UL;
     }
     return;
   }
@@ -620,7 +698,7 @@ void AppController::finishTransfer(HttpResponse& res) {
   nextLiveMs_ = millis() + (retryMs > 0 ? retryMs : 30000UL);
   requeueInFlightSample();
   // Not when the server was never reached since boot: a restart cannot fix that.
-  if (st.successCount > 0 && isRestartableFailure(res.statusCode, st.lastErrorKind) &&
+  if (st.reached && isRestartableFailure(res.statusCode, st.lastErrorKind) &&
       st.consecutiveFailures >= defaults::kMaxConsecutiveFailuresBeforeRestart) {
     restartControlled(OTN_STR("Te veel opeenvolgende verbindingsfouten; gecontroleerde herstart"));
   }
@@ -665,6 +743,12 @@ void AppController::restoreBuffer() {
   if (buffer_.enabled() && hal::storageReadFile(defaults::kTelemetryBufferPath, data) &&
       buffer_.restore(data, activeDeviceId_)) {
     diag_.add(LogLevel::Info, "Meetbuffer hersteld: " + std::to_string(buffer_.size()) + " metingen");
+    if (buffer_.droppedCount() > 0) {
+      diag_.add(LogLevel::Warn, std::to_string(buffer_.droppedCount()) +
+                                    OTN_STR(" metingen zonder kloktijd vervielen bij de herstart"));
+    }
+  } else if (buffer_.enabled()) {
+    diag_.add(LogLevel::Warn, OTN_STR("Opgeslagen meetbuffer was beschadigd of van een ander apparaat-ID; genegeerd"));
   }
   hal::storageRemove(defaults::kTelemetryBufferPath);
 }
@@ -677,7 +761,9 @@ void AppController::persistBuffer() {
   const uint32_t nowEpoch = validEpochOrZero();
   if (nowEpoch > 0) buffer_.resolveEpochs(nowEpoch, uptime::nowSeconds32());
   const std::string data = buffer_.serialize(activeDeviceId_);
-  if (!data.empty()) hal::storageWriteFileAtomic(defaults::kTelemetryBufferPath, nullptr, data);
+  if (!data.empty() && !hal::storageWriteFileAtomic(defaults::kTelemetryBufferPath, nullptr, data)) {
+    diag_.add(LogLevel::Error, OTN_STR("Meetbuffer opslaan voor de herstart mislukt"));
+  }
 }
 
 void AppController::restartControlled(const std::string& reason) {
@@ -717,7 +803,7 @@ void AppController::pollSerialCommands() {
     if (serialCmd_.feedByte(c)) {
       // Reply over USB serial only (never via HTTP API or web DiagLog), even when WiFi is connected.
       const std::string line = formatApInfoSerialLine(
-          network_.apSsid(), configStore_.config().apPassword, kFirmwareVersion);
+          network_.apSsid(), network_.apPassword(), kFirmwareVersion);
       Serial.println(line.c_str());
     }
   }
@@ -726,7 +812,7 @@ void AppController::pollSerialCommands() {
     const char c = static_cast<char>(Serial0.read());
     if (serialCmdUart0_.feedByte(c)) {
       const std::string line = formatApInfoSerialLine(
-          network_.apSsid(), configStore_.config().apPassword, kFirmwareVersion);
+          network_.apSsid(), network_.apPassword(), kFirmwareVersion);
       Serial0.println(line.c_str());
     }
   }
@@ -749,6 +835,7 @@ void AppController::loop() {
     sampleHeapWatermarks();
   }
   pollSerialCommands();
+  network_.setHttpBusy(http_.busy());
   network_.loop();
   web_.loop();
 

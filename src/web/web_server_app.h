@@ -1,5 +1,6 @@
 #pragma once
 
+#include <ArduinoJson.h>
 #include <functional>
 #include <memory>
 #include <string>
@@ -18,6 +19,7 @@ using PlatformWebServer = WebServer;
 #include "ota/fw_image_check.h"
 #include "ota/ota_signature.h"
 #include "security/http_auth.h"
+#include "security/login_guard.h"
 #include "sensors/temp_service.h"
 #include "telemetry/telemetry_client.h"
 
@@ -52,9 +54,11 @@ struct RuntimeInfo {
   uint32_t nextMeasurementSec = 0;
   uint32_t missedMeasurements = 0;
   bool sending = false;
+  bool sendsInBackground = false;  // False: the web interface waits during a request
   uint32_t bufferCount = 0;
   uint32_t bufferCapacity = 0;
   uint32_t bufferDropped = 0;
+  uint32_t bufferWithoutTime = 0;
   bool otaPendingVerify = false;
   bool otaRolledBack = false;
 };
@@ -88,18 +92,29 @@ class WebServerApp {
 
   // True once an administrator has logged in since boot
   bool adminSeen() const { return adminSeen_; }
+  bool restartPending() const { return pendingReboot_; }
+  // Tested WiFi settings were stored, or could not be stored.
+  void onWifiStored(bool ok) { wifiStoreFailed_ = !ok; }
 
  private:
   bool needsInitialSetup() const;
   bool requireConfiguredAndAuth();
   bool checkAuth();
-  bool isAuthLockedOut(uint32_t& outRetryAfterSec) const;
-  void recordAuthFailure();
-  void resetAuthFailures();
   // Checks the credentials without sending a response. Call once per request: every digest counter
   // is only accepted once.
   bool authenticateRequest();
   void sendAuthFailure();
+  uint32_t clientIp();
+  bool isViaHotspot();
+  // Blocks DNS rebinding while there is no password yet that would protect the device.
+  bool requireOwnHostDuringSetup();
+  void sendToPortal();
+  // One TLS connection at a time: answers 409 while a measurement is being sent.
+  bool requireIdleNetwork();
+  // Stores new settings. Changed WiFi settings are tried first when there is a network to return to.
+  bool storeConfig(DeviceConfig& candidate, bool forceWifi, std::string& outError);
+  void applyStoredConfig();
+  void sendStored(const std::string& message);
   bool checkSameOrigin();
   bool writeOtaImage(const uint8_t* data, size_t len);
   void finishOtaUpload();
@@ -110,9 +125,12 @@ class WebServerApp {
   void registerRoutes();
 
   void handleIndex();
+  void handlePortal();
+  void handleNotFound();
   void handleGetSetupStatus();
   void handlePostSetup();
   void handleGetStatus();
+  void addWifiDetails(JsonDocument& doc);
   void handleGetConfig();
   void handlePostConfig();
   void handleExportConfig();
@@ -147,14 +165,18 @@ class WebServerApp {
 
   bool pendingReboot_ = false;
   uint32_t rebootAtMs_ = 0;
+  enum class WifiChange : uint8_t { None, Test, Replace };
+  WifiChange wifiChange_ = WifiChange::None;
+  std::string newWifiSsid_;
+  std::string newWifiPassword_;
+  bool wifiStoreFailed_ = false;
+  bool scanStartedByList_ = false;
   bool pendingConfigApply_ = false;
   uint32_t applyConfigAtMs_ = 0;
   security::HttpAuthenticator authenticator_;
   security::HttpAuthResult authResult_ = security::HttpAuthResult::Missing;
   bool adminSeen_ = false;
-  uint8_t authFailCount_ = 0;
-  bool authLocked_ = false;
-  uint32_t authLockUntilMs_ = 0;
+  security::LoginGuard loginGuard_;
   bool otaAuthorized_ = false;
   bool otaOk_ = false;
   bool otaStarted_ = false;

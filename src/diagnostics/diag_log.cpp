@@ -9,7 +9,23 @@
 
 namespace otn {
 
+// Removes an earlier entry with the same text and returns its count for the new one.
+uint16_t DiagLog::takeRepeats(LogLevel level, const char* message) {
+  for (size_t i = 0; i < count_; ++i) {
+    const LogEntry& e = at(i);
+    if (e.level != level || std::strncmp(e.message, message, sizeof(e.message) - 1) != 0) continue;
+    const uint16_t repeats = e.repeats < 0xFFFF ? e.repeats + 1 : e.repeats;
+    for (size_t j = i; j + 1 < count_; ++j) at(j) = at(j + 1);
+    // Free the newest place; the entries keep their order around the ring.
+    head_ = (head_ + defaults::kDiagLogCapacity - 1) % defaults::kDiagLogCapacity;
+    --count_;
+    return repeats;
+  }
+  return 0;
+}
+
 void DiagLog::add(LogLevel level, const char* msg) {
+  const uint16_t repeats = takeRepeats(level, msg ? msg : "");
   LogEntry& e = entries_[head_];
   e.uptimeSec = uptime::nowSeconds32();
   time_t now = time(nullptr);
@@ -17,6 +33,7 @@ void DiagLog::add(LogLevel level, const char* msg) {
                    ? static_cast<uint32_t>(now)
                    : 0;
   e.level = level;
+  e.repeats = repeats;
   if (msg) {
     std::strncpy(e.message, msg, sizeof(e.message) - 1);
     e.message[sizeof(e.message) - 1] = '\0';
@@ -44,9 +61,7 @@ void DiagLog::add(LogLevel level, const std::string& msg) {
 
 bool DiagLog::get(size_t index, LogEntry& out) const {
   if (index >= count_) return false;
-  const size_t oldest = (count_ == defaults::kDiagLogCapacity) ? head_ : 0;
-  const size_t pos = (oldest + index) % defaults::kDiagLogCapacity;
-  out = entries_[pos];
+  out = entries_[(oldest() + index) % defaults::kDiagLogCapacity];
   return true;
 }
 

@@ -4,6 +4,7 @@
 
 #include "config/config_store.h"
 #include "default_config.h"
+#include "hal/atomic_file.h"
 
 using namespace otn;
 
@@ -61,7 +62,175 @@ void resetFs() {
   g_fs = FakeFs{};
 }
 
+// The same files through the real replaceFileAtomic(), with the power cut after `stepsLeft` changes.
+struct PowerCut {};
+int g_stepsLeft = -1;  // -1 = no cut
+
+struct StepFs {
+  static bool step() {
+    if (g_stepsLeft == 0) throw PowerCut{};
+    if (g_stepsLeft > 0) --g_stepsLeft;
+    return true;
+  }
+  bool exists(const char* p) { return fakeExists(p); }
+  bool remove(const char* p) { return step() && fakeRemove(p); }
+  bool rename(const char* from, const char* to) {
+    step();
+    if (!fakeExists(from)) return false;
+    g_fs.files[to] = g_fs.files[from];
+    g_fs.files.erase(from);
+    return true;
+  }
+  bool write(const char* p, const char* data, size_t len) {
+    step();
+    g_fs.files[p] = std::string(data, len / 2);
+    step();
+    if (g_fs.failWrite) return false;  // File system full
+    g_fs.files[p] = std::string(data, len);
+    return true;
+  }
+  bool matches(const char* p, const char* data, size_t len) {
+    return !g_corruptWrites && g_fs.files[p] == std::string(data, len);
+  }
+  static bool g_corruptWrites;
+};
+bool StepFs::g_corruptWrites = false;
+
+bool stepWriteAtomic(const char* path, const char* backupPath, const std::string& content) {
+  StepFs fs;
+  return hal::replaceFileAtomic(fs, path, backupPath, content);
+}
+bool stepRemove(const char* path) {
+  StepFs fs;
+  return fs.remove(path);
+}
+
+ConfigStorageOps makeStepOps() {
+  ConfigStorageOps ops = makeOps();
+  ops.writeFileAtomic = stepWriteAtomic;
+  ops.remove = stepRemove;
+  return ops;
+}
+
+// Two saved versions, so that a main and a backup file exist
+void seedTwoVersions() {
+  resetFs();
+  g_stepsLeft = -1;
+  ConfigStore store(makeStepOps());
+  store.begin("1");
+  std::string err;
+  DeviceConfig cfg = store.config();
+  cfg.adminPassword = "geheim123";
+  cfg.deviceName = "Eerste";
+  TEST_ASSERT_TRUE(store.commit(cfg, err));
+  cfg.deviceName = "Tweede";
+  TEST_ASSERT_TRUE(store.commit(cfg, err));
+}
+
 }  // namespace
+
+void test_power_cut_while_saving_keeps_a_complete_configuration() {
+  bool finished = false;
+  for (int steps = 0; !finished; ++steps) {
+    seedTwoVersions();
+    ConfigStore store(makeStepOps());
+    store.begin("1");
+    DeviceConfig cfg = store.config();
+    cfg.deviceName = "Derde";
+    std::string err;
+    g_stepsLeft = steps;
+    try {
+      finished = store.commit(cfg, err);
+      TEST_ASSERT_TRUE(finished);
+    } catch (const PowerCut&) {
+      TEST_ASSERT_EQUAL_STRING("Tweede", store.config().deviceName.c_str());
+    }
+    g_stepsLeft = -1;
+    ConfigStore after(makeStepOps());
+    TEST_ASSERT_TRUE(after.begin("1"));
+    const std::string name = after.config().deviceName;
+    TEST_ASSERT_TRUE(finished ? name == "Derde" : name == "Tweede" || name == "Derde");
+    TEST_ASSERT_EQUAL_STRING("geheim123", after.config().adminPassword.c_str());
+    // Saving works again afterwards
+    cfg = after.config();
+    cfg.deviceName = "Vierde";
+    TEST_ASSERT_TRUE(after.commit(cfg, err));
+    TEST_ASSERT_LESS_THAN(20, steps);
+  }
+}
+
+void test_power_cut_during_factory_reset_never_revives_old_settings() {
+  bool finished = false;
+  for (int steps = 0; !finished; ++steps) {
+    seedTwoVersions();
+    ConfigStore store(makeStepOps());
+    store.begin("1");
+    std::string err;
+    g_stepsLeft = steps;
+    try {
+      finished = store.factoryReset("1", err);
+      TEST_ASSERT_TRUE(finished);
+    } catch (const PowerCut&) {
+    }
+    g_stepsLeft = -1;
+    const bool mainLeft = fakeExists(defaults::kConfigFilePath);
+    ConfigStore after(makeStepOps());
+    TEST_ASSERT_TRUE(after.begin("1"));
+    // Either the reset has not happened yet or everything is gone: never the older backup
+    TEST_ASSERT_EQUAL(mainLeft, after.loadedFromFlash());
+    TEST_ASSERT_FALSE(after.restoredFromBackup());
+    if (mainLeft) TEST_ASSERT_EQUAL_STRING("Tweede", after.config().deviceName.c_str());
+    TEST_ASSERT_LESS_THAN(20, steps);
+  }
+}
+
+void test_failed_write_keeps_active_configuration_and_files() {
+  for (bool corrupt : {false, true}) {
+    seedTwoVersions();
+    ConfigStore store(makeStepOps());
+    store.begin("1");
+    const auto before = g_fs.files;
+    g_fs.failWrite = !corrupt;
+    StepFs::g_corruptWrites = corrupt;
+    DeviceConfig cfg = store.config();
+    cfg.wifiSsid = "Nieuw";
+    std::string err;
+    TEST_ASSERT_FALSE(store.commit(cfg, err));
+    StepFs::g_corruptWrites = false;
+    TEST_ASSERT_FALSE(err.empty());
+    TEST_ASSERT_EQUAL_STRING("", store.config().wifiSsid.c_str());
+    TEST_ASSERT_TRUE(before == g_fs.files);
+  }
+}
+
+void test_corrupt_main_never_replaces_the_backup() {
+  seedTwoVersions();
+  const std::string goodBackup = g_fs.files[defaults::kConfigBackupPath];
+  g_fs.files[defaults::kConfigFilePath] = "{half";
+  g_fs.failWrite = true;  // The repair at boot fails ...
+  ConfigStore store(makeStepOps());
+  store.begin("1");
+  TEST_ASSERT_TRUE(store.restoredFromBackup());
+  g_fs.failWrite = false;  // ... and the next save works
+  DeviceConfig cfg = store.config();
+  cfg.deviceName = "Derde";
+  std::string err;
+  TEST_ASSERT_TRUE(store.commit(cfg, err));
+  TEST_ASSERT_EQUAL_STRING(goodBackup.c_str(), g_fs.files[defaults::kConfigBackupPath].c_str());
+}
+
+void test_unchanged_configuration_is_not_written_again() {
+  seedTwoVersions();
+  ConfigStore store(makeStepOps());
+  store.begin("1");
+  const auto before = g_fs.files;
+  DeviceConfig cfg = store.config();
+  std::string err;
+  g_stepsLeft = 0;  // Any change to the flash would throw
+  TEST_ASSERT_TRUE(store.commit(cfg, err));
+  g_stepsLeft = -1;
+  TEST_ASSERT_TRUE(before == g_fs.files);
+}
 
 void test_begin_fresh_install_does_not_write() {
   resetFs();
@@ -127,12 +296,12 @@ void test_begin_backup_restore_never_overwrites_good_backup_with_corrupt_main() 
 
 void test_save_rejects_oversized_config() {
   resetFs();
+  g_fs.files[defaults::kConfigFilePath] = R"({"device_name":"Safe"})";
   ConfigStore store(makeOps());
   TEST_ASSERT_TRUE(store.begin("12345678"));
   // Even after sanitizeConfig() clamps individual fields, test oversized save fails gracefully
   // without corrupting existing files.
   std::string err;
-  g_fs.files[defaults::kConfigFilePath] = R"({"device_name":"Safe"})";
   store.mutableConfig().deviceName = "StillSafe";
   TEST_ASSERT_TRUE(store.save(err));
   TEST_ASSERT_TRUE(g_fs.files[defaults::kConfigFilePath].find("StillSafe") != std::string::npos);
@@ -202,5 +371,10 @@ int main() {
   RUN_TEST(test_begin_both_corrupt_sets_warning_and_uses_defaults);
   RUN_TEST(test_save_failure_preserves_loaded_flag);
   RUN_TEST(test_factory_reset_checks_mount_and_remove_failures);
+  RUN_TEST(test_power_cut_while_saving_keeps_a_complete_configuration);
+  RUN_TEST(test_power_cut_during_factory_reset_never_revives_old_settings);
+  RUN_TEST(test_failed_write_keeps_active_configuration_and_files);
+  RUN_TEST(test_corrupt_main_never_replaces_the_backup);
+  RUN_TEST(test_unchanged_configuration_is_not_written_again);
   return UNITY_END();
 }

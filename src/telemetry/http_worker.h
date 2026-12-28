@@ -22,7 +22,11 @@ namespace otn {
 class HttpWorker {
  public:
   bool busy() const { return request_ != nullptr; }
-  static bool isAsync();
+  // Creates the task while memory is still plentiful. False when that failed: requests then run in
+  // the main loop, and every start() tries again to create the task.
+  bool begin();
+  // Whether requests run beside the main loop right now
+  bool isAsync() const;
   uint32_t busySinceMs() const { return startMs_; }
 
   // Takes ownership of the request. Must not be called while busy().
@@ -35,6 +39,7 @@ class HttpWorker {
   std::unique_ptr<HttpResponse> response_;
   uint32_t startMs_ = 0;
 #if defined(OTN_TARGET_ESP32)
+  bool ensureTask();
   static void taskMain(void* self);
   TaskHandle_t task_ = nullptr;
   std::atomic<bool> done_{false};

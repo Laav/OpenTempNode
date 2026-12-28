@@ -1,5 +1,6 @@
 #if defined(OTN_TARGET_ESP8266)
 
+#include "hal/atomic_file.h"
 #include "hal/esp8266/hal_esp8266.h"
 
 #include <Arduino.h>
@@ -24,6 +25,7 @@
 #include "ota/fw_image_check.h"
 #include "security/hmac_helper.h"
 #include "trust_anchors.h"
+#include "telemetry/api_response.h"
 
 namespace otn {
 namespace hal {
@@ -416,7 +418,15 @@ uint16_t configureBearSslBuffers(BearSSL::WiFiClientSecure& client, const std::s
   return rxBuf;
 }
 
+void readRetryAfter(HTTPClient& http, HttpResponse& res) {
+  if (res.statusCode == 429 || res.statusCode == 503) {
+    res.retryAfterSec = parseRetryAfterSec(http.header("Retry-After").c_str());
+  }
+}
+
 void applyCommonHeaders(HTTPClient& http, const HttpRequest& req) {
+  static const char* kResponseHeaders[] = {"Retry-After"};
+  http.collectHeaders(kResponseHeaders, 1);
   http.addHeader("Content-Type", req.contentType.c_str());
   if (!req.bearerToken.empty()) {
     String auth = "Bearer ";
@@ -581,38 +591,8 @@ bool storageReadFile(const char* path, std::string& out, size_t maxBytes) {
 
 bool storageWriteFileAtomic(const char* path, const char* backupPath, const std::string& content) {
   if (!g_storageMounted || !path || content.size() > 8192) return false;
-  const std::string tmpPath = std::string(path) + ".tmp";
-  File f = LittleFS.open(tmpPath.c_str(), "w");
-  if (!f) return false;
-  const size_t written = f.write(reinterpret_cast<const uint8_t*>(content.data()), content.size());
-  const int writeErr = f.getWriteError();
-  f.flush();
-  f.close();
-  if (written != content.size() || writeErr != 0) {
-    LittleFS.remove(tmpPath.c_str());
-    return false;
-  }
-  bool movedOldToBackup = false;
-  if (backupPath && LittleFS.exists(path)) {
-    if (LittleFS.exists(backupPath) && !LittleFS.remove(backupPath)) {
-      LittleFS.remove(tmpPath.c_str());
-      return false;
-    }
-    if (!LittleFS.rename(path, backupPath)) {
-      LittleFS.remove(tmpPath.c_str());
-      return false;
-    }
-    movedOldToBackup = true;
-  }
-  if (!LittleFS.rename(tmpPath.c_str(), path)) {
-    // Attempt rollback from backup if rename failed
-    if (movedOldToBackup && backupPath && LittleFS.exists(backupPath)) {
-      LittleFS.rename(backupPath, path);
-    }
-    LittleFS.remove(tmpPath.c_str());
-    return false;
-  }
-  return true;
+  ArduinoFs<decltype(LittleFS)> files{LittleFS};
+  return replaceFileAtomic(files, path, backupPath, content);
 }
 
 bool storageRemove(const char* path) {
@@ -670,6 +650,7 @@ HttpResponse httpPost(const HttpRequest& req) {
     res.mflnNegotiated = client.getMFLNStatus();
     if (res.statusCode > 0) {
       storeMflnCache(req.host, (req.port == 0) ? 443 : req.port, res.mflnNegotiated);
+      readRetryAfter(http, res);
       readBoundedHttpBody(http, 512, false, timeoutMs, res.statusCode, res.body, res.error);
       res.ok = (res.statusCode >= 200 && res.statusCode < 300);
     } else {
@@ -703,6 +684,7 @@ HttpResponse httpPost(const HttpRequest& req) {
   res.statusCode = http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(req.payload.data())),
                              req.payload.size());
   if (res.statusCode > 0) {
+    readRetryAfter(http, res);
     readBoundedHttpBody(http, 512, false, timeoutMs, res.statusCode, res.body, res.error);
     res.ok = (res.statusCode >= 200 && res.statusCode < 300);
   } else {

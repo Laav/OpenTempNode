@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "network/wifi_machine.h"
@@ -19,6 +20,10 @@ class ArduinoWifiRadio final : public WifiRadio {
   void setHostname(const std::string& hostname);
   void setTxPower(uint8_t dbm);
   void processDns();
+  // Two IPv4 addresses replace the DNS servers of the router; nullptr clears all of them.
+  void setDns(const uint32_t* servers);
+  // Keeps the pointers: the names must stay valid until the next call.
+  void startNtp(const char* server1, const char* server2);
 
   void staBegin(const std::string& ssid, const std::string& password, bool keepAp) override;
   void staStop() override;

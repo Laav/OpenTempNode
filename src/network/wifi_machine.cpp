@@ -56,7 +56,7 @@ void WifiMachine::startAttempt(uint32_t now, bool mayInterruptSession) {
 void WifiMachine::postponeAttempt(uint32_t now) {
   radio_.staStop();
   sta_ = Sta::Backoff;
-  nextAttemptMs_ = now + kBackoffMinMs;
+  nextAttemptMs_ = now + (apActive_ ? kBackoffMinMs : kQuickRetryMs);
 }
 
 void WifiMachine::endAttempt(WifiFail fail, uint32_t now) {
@@ -207,7 +207,7 @@ void WifiMachine::finishScan(WifiScan result, uint32_t now) {
   scan_ = result;
   scanMs_ = now;
   // Leave the hotspot's channel alone while the user picks a network
-  if (sta_ == Sta::Backoff && !reached(nextAttemptMs_, now + kBackoffMinMs)) {
+  if (apActive_ && sta_ == Sta::Backoff && !reached(nextAttemptMs_, now + kBackoffMinMs)) {
     nextAttemptMs_ = now + kBackoffMinMs;
   }
 }

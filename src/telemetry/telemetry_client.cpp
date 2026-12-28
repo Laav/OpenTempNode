@@ -75,19 +75,17 @@ TelemetryAuthDecision evaluateTelemetryAuthPolicy(const DeviceConfig& cfg, bool 
 #if !defined(OTN_NATIVE_TEST)
 
 void TelemetryClient::recordLocalFailure(int statusCode, const std::string& message, bool isTestSend) {
+  if (isTestSend) return;
   const ApiClassification cls = classifyApiResponse(statusCode, false, message);
   status_.lastAttemptOk = false;
+  status_.retryAfterSec = 0;
   status_.lastHttpStatus = statusCode;
   status_.lastTlsUsed = false;
   status_.lastMflnNegotiated = false;
   status_.lastErrorKind = cls.kind;
   status_.lastErrorPermanent = cls.permanent;
-  if (!isTestSend) {
-    ++status_.failureCount;
-    if (status_.consecutiveFailures < 255) {
-      ++status_.consecutiveFailures;
-    }
-  }
+  ++status_.failureCount;
+  if (status_.consecutiveFailures < 255) ++status_.consecutiveFailures;
   status_.lastFailureUptimeSec = uptime::nowSeconds32();
   const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
   if (nowEpoch >= defaults::kMinValidEpoch) {
@@ -111,7 +109,7 @@ bool TelemetryClient::prepareRequest(const DeviceConfig& cfg, const CompatMeasur
 
   const uint32_t nowEpochCheck = static_cast<uint32_t>(time(nullptr));
   const bool hasValidTime = (nowEpochCheck >= defaults::kMinValidEpoch);
-  const TelemetryAuthDecision auth = evaluateTelemetryAuthPolicy(cfg, hasValidTime);
+  TelemetryAuthDecision auth = evaluateTelemetryAuthPolicy(cfg, hasValidTime);
   if (!auth.allowed) return fail(auth.errorCode, auth.errorMessage);
   if (!buildCompatV1Payload(m, req.payload)) return fail(-201, "JSON payload genereren mislukt");
 
@@ -147,11 +145,7 @@ bool TelemetryClient::prepareRequest(const DeviceConfig& cfg, const CompatMeasur
         auth.hmacOnly ? "hmac_only" : "bearer", req.timestampHeader, normalizedChipId, req.payload);
     req.signatureHeader = security::hmacSha256Hex(auth.hmacKey, signingInput);
   }
-  // Overwrite transient key copy before exiting scope (defense-in-depth).
-  if (!auth.hmacKey.empty()) {
-    volatile char* kp = const_cast<volatile char*>(auth.hmacKey.data());
-    for (size_t i = 0; i < auth.hmacKey.size(); ++i) kp[i] = '\0';
-  }
+  security::wipeString(auth.hmacKey);
 
   return true;
 }
@@ -159,12 +153,6 @@ bool TelemetryClient::prepareRequest(const DeviceConfig& cfg, const CompatMeasur
 void TelemetryClient::completeRequest(HttpResponse& res, bool isTestSend) {
   const ApiClassification cls = classifyApiResponse(res.statusCode, res.tlsUsed, res.error);
   res.ok = cls.ok;
-  status_.lastHttpStatus = res.statusCode;
-  status_.lastTlsUsed = res.tlsUsed;
-  status_.lastMflnNegotiated = res.mflnNegotiated;
-  status_.lastAttemptOk = cls.ok;
-  status_.lastErrorKind = cls.kind;
-  status_.lastErrorPermanent = cls.permanent;
   if (cls.reachability != ApiReachability::Unknown) {
     status_.apiReachability = cls.reachability;
   }
@@ -181,6 +169,22 @@ void TelemetryClient::completeRequest(HttpResponse& res, bool isTestSend) {
     }
   }
 
+  if (!cls.ok) {
+    res.error = res.error.empty() || res.error == cls.message
+                    ? std::string(cls.message)
+                    : std::string(cls.message) + " (" + res.error + ")";
+  }
+  if (cls.ok) status_.reached = true;
+  if (isTestSend) return;
+
+  status_.lastHttpStatus = res.statusCode;
+  status_.lastTlsUsed = res.tlsUsed;
+  status_.lastMflnNegotiated = res.mflnNegotiated;
+  status_.lastAttemptOk = cls.ok;
+  status_.lastErrorKind = cls.kind;
+  status_.lastErrorPermanent = cls.permanent;
+  status_.retryAfterSec = res.retryAfterSec;
+
   const uint32_t nowUptime = uptime::nowSeconds32();
   const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
 
@@ -193,29 +197,33 @@ void TelemetryClient::completeRequest(HttpResponse& res, bool isTestSend) {
       status_.lastSuccessEpoch = nowEpoch;
     }
   } else {
-    if (!isTestSend) {
-      ++status_.failureCount;
-      if (status_.consecutiveFailures < 255) {
-        ++status_.consecutiveFailures;
-      }
-    }
+    ++status_.failureCount;
+    if (status_.consecutiveFailures < 255) ++status_.consecutiveFailures;
     status_.lastFailureUptimeSec = nowUptime;
     if (nowEpoch >= defaults::kMinValidEpoch) {
       status_.lastFailureEpoch = nowEpoch;
     }
-    if (res.error.empty() || res.error == cls.message) {
-      status_.lastError = std::string(cls.message);
-    } else {
-      status_.lastError = std::string(cls.message) + " (" + res.error + ")";
-    }
-    res.error = status_.lastError;
+    status_.lastError = res.error;
   }
+}
+
+void TelemetryClient::onApiSettingsChanged() {
+  status_.consecutiveFailures = 0;
+  status_.lastErrorKind = ApiErrorKind::None;
+  status_.lastErrorPermanent = false;
+  status_.lastError.clear();
+  status_.retryAfterSec = 0;
+  status_.apiReachability = ApiReachability::Unknown;
+  status_.tlsEverChecked = false;
+  status_.lastTlsError.clear();
+  status_.reached = false;
 }
 
 uint32_t TelemetryClient::nextRetryDelayMs(uint32_t intervalSec, uint32_t jitterSeed) const {
   if (status_.consecutiveFailures == 0) return 0;
-  return computeRetryDelayMs(status_.lastErrorKind, status_.consecutiveFailures,
-                             intervalSec, jitterSeed);
+  return std::max(computeRetryDelayMs(status_.lastErrorKind, status_.consecutiveFailures,
+                                      intervalSec, jitterSeed),
+                  status_.retryAfterSec * uint32_t{1000});
 }
 
 #endif  // !OTN_NATIVE_TEST

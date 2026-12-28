@@ -127,6 +127,17 @@ void test_retry_backoff_schedule_and_jitter() {
   TEST_ASSERT_EQUAL_UINT32(900000, computeRetryDelayMs(ApiErrorKind::Endpoint, 1, 900, 0));
 }
 
+void test_retry_after_header() {
+  TEST_ASSERT_EQUAL_UINT32(120, parseRetryAfterSec("120"));
+  TEST_ASSERT_EQUAL_UINT32(5, parseRetryAfterSec(" 5 "));
+  TEST_ASSERT_EQUAL_UINT32(3600, parseRetryAfterSec("86400"));
+  TEST_ASSERT_EQUAL_UINT32(3600, parseRetryAfterSec("99999999999999999999"));
+  for (const char* bad : {"", " ", "-5", "1.5", "12x", "Wed, 21 Oct 2026 07:28:00 GMT"}) {
+    TEST_ASSERT_EQUAL_UINT32(0, parseRetryAfterSec(bad));
+  }
+  TEST_ASSERT_EQUAL_UINT32(0, parseRetryAfterSec(nullptr));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_http_success_codes);
@@ -134,5 +145,6 @@ int main() {
   RUN_TEST(test_http_temporary_and_rate_limit_errors);
   RUN_TEST(test_transport_dns_timeout_tls_errors);
   RUN_TEST(test_retry_backoff_schedule_and_jitter);
+  RUN_TEST(test_retry_after_header);
   return UNITY_END();
 }

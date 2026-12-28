@@ -60,6 +60,11 @@ struct DeviceConfig {
   // NTP servers
   std::string ntpServer1 = defaults::kDefaultNtp1;
   std::string ntpServer2 = defaults::kDefaultNtp2;
+
+  // Use only these DNS servers and ignore those of the router (IPv4 addresses, off by default)
+  bool dnsExternal = false;
+  std::string dnsServer1 = defaults::kDefaultDns1;
+  std::string dnsServer2 = defaults::kDefaultDns2;  // May be empty
 };
 
 void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId);

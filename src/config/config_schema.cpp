@@ -7,6 +7,7 @@
 
 #include "app_version.h"
 #include "flash_string.h"
+#include "network/wifi_util.h"
 
 namespace otn {
 
@@ -76,6 +77,9 @@ void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg.otaReportHeader = defaults::kDefaultOtaReportHeader;
   cfg.ntpServer1 = defaults::kDefaultNtp1;
   cfg.ntpServer2 = defaults::kDefaultNtp2;
+  cfg.dnsExternal = false;
+  cfg.dnsServer1 = defaults::kDefaultDns1;
+  cfg.dnsServer2 = defaults::kDefaultDns2;
 }
 
 PinProfile currentPinProfile() {
@@ -200,6 +204,8 @@ void sanitizeConfig(DeviceConfig& cfg) {
     cfg.ntpServer1 = defaults::kDefaultNtp1;
   }
   if (cfg.ntpServer2.empty()) cfg.ntpServer2 = defaults::kDefaultNtp2;
+  if (parseIpv4(cfg.dnsServer1) == 0) cfg.dnsServer1 = defaults::kDefaultDns1;
+  if (parseIpv4(cfg.dnsServer2) == 0) cfg.dnsServer2.clear();
 
   if (!cfg.apiHost.empty() && !isValidHost(cfg.apiHost)) {
     cfg.apiHost.clear();
@@ -267,6 +273,9 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
   doc["ota_report_header"] = cfg.otaReportHeader;
   doc["ntp_server_1"] = cfg.ntpServer1;
   doc["ntp_server_2"] = cfg.ntpServer2;
+  doc["dns_external"] = cfg.dnsExternal;
+  doc["dns_server_1"] = cfg.dnsServer1;
+  doc["dns_server_2"] = cfg.dnsServer2;
 
   outJson.clear();
   return serializeJson(doc, outJson) > 0;
@@ -306,6 +315,9 @@ bool serializeConfigExportJson(const DeviceConfig& cfg, std::string& outJson) {
   doc["ota_report_header"] = cfg.otaReportHeader;
   doc["ntp_server_1"] = cfg.ntpServer1;
   doc["ntp_server_2"] = cfg.ntpServer2;
+  doc["dns_external"] = cfg.dnsExternal;
+  doc["dns_server_1"] = cfg.dnsServer1;
+  doc["dns_server_2"] = cfg.dnsServer2;
   outJson.clear();
   return serializeJsonPretty(doc, outJson) > 0;
 }
@@ -381,6 +393,7 @@ bool deserializeConfigImportJson(const std::string& json, DeviceConfig& cfg,
       !requireStr("wifi_ssid") || !requireStr("api_host") || !requireStr("api_path") ||
       !requireStr("auth_mode") || !requireStr("admin_user") || !requireStr("ota_manifest_url") ||
       !requireStr("ota_channel") || !requireStr("ntp_server_1") || !requireStr("ntp_server_2") ||
+      !requireStr("dns_server_1") || !requireStr("dns_server_2") || !requireBool("dns_external") ||
       !requireBool("api_enabled") || !requireBool("api_https") || !requireBool("api_hmac") ||
       !requireBool("buffer_enabled") ||
       !requireBool("ota_check_enabled") || !requireBool("ota_report_header") ||
@@ -543,6 +556,17 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   }
   if (doc["clear_wifi_password"].is<bool>() && doc["clear_wifi_password"].as<bool>()) {
     next.wifiPassword.clear();
+  }
+  // Only checked when something changes: settings from an older version must stay editable.
+  if (strictValidation && (next.wifiSsid != cfg.wifiSsid || next.wifiPassword != cfg.wifiPassword)) {
+    if (next.wifiSsid.size() > kMaxSsidBytes) {
+      OTN_ASSIGN(outError, "WiFi-naam is te lang (maximaal 32 bytes; é of een emoji telt als meer dan 1)");
+      return false;
+    }
+    if (!isValidWifiPassword(next.wifiPassword)) {
+      OTN_ASSIGN(outError, "WiFi-wachtwoord moet 8 tot 63 tekens hebben (of 64 hexadecimale), of leeg zijn voor een open netwerk");
+      return false;
+    }
   }
   if (!doc["wifi_tx_power"].isNull()) {
     if (!doc["wifi_tx_power"].is<int>()) {
@@ -735,6 +759,27 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
 
   if (doc["ntp_server_1"].is<const char*>()) next.ntpServer1 = doc["ntp_server_1"].as<const char*>();
   if (doc["ntp_server_2"].is<const char*>()) next.ntpServer2 = doc["ntp_server_2"].as<const char*>();
+  if (doc["dns_external"].is<bool>()) next.dnsExternal = doc["dns_external"].as<bool>();
+  if (doc["dns_server_1"].is<const char*>()) next.dnsServer1 = trimCopy(doc["dns_server_1"].as<const char*>());
+  if (doc["dns_server_2"].is<const char*>()) next.dnsServer2 = trimCopy(doc["dns_server_2"].as<const char*>());
+  if (strictValidation && ((next.dnsServer1.empty() ? next.dnsExternal : parseIpv4(next.dnsServer1) == 0) ||
+                           (!next.dnsServer2.empty() && parseIpv4(next.dnsServer2) == 0))) {
+    OTN_ASSIGN(outError, "Vul een geldig IPv4-adres in voor de DNS-server, bijvoorbeeld 9.9.9.9");
+    return false;
+  }
+
+  // Too long values would be cut off silently, which for a password means being locked out.
+  if (strictValidation) {
+    if (next.adminPassword != cfg.adminPassword && !next.adminPassword.empty() &&
+        (next.adminPassword.size() < 8 || next.adminPassword.size() > 64)) {
+      OTN_ASSIGN(outError, "Beheerwachtwoord moet 8 tot 64 tekens hebben");
+      return false;
+    }
+    if (next.apiKey.size() > 128 || next.hmacSecret.size() > 128) {
+      OTN_ASSIGN(outError, "API-key en HMAC-secret mogen maximaal 128 tekens zijn");
+      return false;
+    }
+  }
 
   sanitizeConfig(next);
   cfg = next;

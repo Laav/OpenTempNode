@@ -35,6 +35,7 @@ static time_t simTime(time_t*);
 #include "config/config_schema.cpp"
 #include "config/config_store.cpp"
 #include "diagnostics/diag_log.cpp"
+#include "network/network_manager.cpp"
 #undef time
 
 // Platform primitives keep their native implementation.
@@ -47,6 +48,8 @@ static time_t simTime(time_t*);
 #include "security/hmac_helper.cpp"
 #include "sensors/temp_filter.cpp"
 #include "app/serial_cmd.cpp"
+#include "network/wifi_machine.cpp"
+#include "network/wifi_util.cpp"
 #include "telemetry/api_response.cpp"
 #include "telemetry/payload_builder.cpp"
 #include "telemetry/telemetry_buffer.cpp"
@@ -78,6 +81,7 @@ struct World {
   uint64_t nowMs = 0;
   uint64_t bootMs = 0;
   bool wifi = true;
+  std::string wifiPassword;     // Of the simulated router
   bool ntp = true;
   bool sensorOk = true;
   bool async = false;           // ESP32: requests run beside the main loop
@@ -94,8 +98,40 @@ struct World {
   uint32_t badSignatures = 0;
   uint32_t rollbacks = 0;
   bool pendingVerify = false;
+
+  // Input for, and view of, the simulated web interface
+  std::function<void(DeviceConfig&)> edit;
+  bool saved = false;
+  std::string tryPassword;
+  bool pressTest = false;
+  bool pressScan = false;
+  bool scanning = false;
+  bool testDone = false;
+  bool testOk = false;
+  uint32_t buffered = 0;
+  uint32_t dropped = 0;
+  uint32_t failures = 0;
+  uint32_t successes = 0;
+  std::string lastError;
+  bool failWrites = false;
+  uint32_t retryAfterSec = 0;
+  uint32_t dnsAtRequest = 0;
+  uint32_t requestsDuringScan = 0;
 };
 World w;
+
+struct SimRadio {
+  bool joining = false;
+  std::string ssid;
+  std::string password;
+  uint64_t beginMs = 0;
+  uint64_t scanMs = 0;
+  bool ap = false;
+  uint32_t dns = 0;
+  std::string ntpServer;
+  uint32_t ntpStarts = 0;
+};
+SimRadio radio;
 
 double temperatureAt(uint32_t epoch) { return (epoch / 60 % 3000) / 100.0; }
 
@@ -217,6 +253,7 @@ bool storageReadFile(const char* path, std::string& out, size_t maxBytes) {
   return true;
 }
 bool storageWriteFileAtomic(const char* path, const char*, const std::string& content) {
+  if (w.failWrites) return false;
   ++w.fileWrites;
   w.files[path] = content;
   return content.size() <= 8192;
@@ -242,14 +279,56 @@ void rejectOtaAndRollback() {
 bool wasOtaRolledBack() { return w.rollbacks > 0; }
 }  // namespace hal
 
-void NetworkManager::begin(const DeviceConfig&, const std::string&) {}
-void NetworkManager::loop() {}
-void NetworkManager::applyConfig(const DeviceConfig&) {}
-bool NetworkManager::isConnected() const { return w.wifi; }
-bool NetworkManager::isTimeSynced() const { return w.ntp; }
-int32_t NetworkManager::rssi() const { return -60; }
-std::string NetworkManager::localIpOrEmpty() const { return "192.168.1.2"; }
-std::string NetworkManager::connectedSsid() const { return "Thuis"; }
+// A router that accepts the network "Thuis" and hands out an address within a second
+void ArduinoWifiRadio::begin(const std::string&, const std::string& password) {
+  apPassword_ = password;
+  radio = SimRadio{};
+}
+void ArduinoWifiRadio::setHostname(const std::string&) {}
+void ArduinoWifiRadio::setTxPower(uint8_t) {}
+void ArduinoWifiRadio::processDns() {}
+void ArduinoWifiRadio::setDns(const uint32_t* servers) { radio.dns = servers ? servers[0] : 0; }
+void ArduinoWifiRadio::startNtp(const char* server1, const char*) {
+  radio.ntpServer = server1;
+  ++radio.ntpStarts;
+}
+void ArduinoWifiRadio::staBegin(const std::string& ssid, const std::string& password, bool) {
+  radio.joining = true;
+  radio.ssid = ssid;
+  radio.password = password;
+  radio.beginMs = w.nowMs;
+}
+void ArduinoWifiRadio::staStop() { radio.joining = false; }
+WifiLink ArduinoWifiRadio::staLink() {
+  if (radio.joining && w.wifi && radio.ssid == "Thuis" && radio.password == w.wifiPassword) {
+    return w.nowMs - radio.beginMs >= kSec ? WifiLink::Up : WifiLink::Associated;
+  }
+  return WifiLink::Down;
+}
+bool ArduinoWifiRadio::staUp() const {
+  return const_cast<ArduinoWifiRadio*>(this)->staLink() == WifiLink::Up;
+}
+bool ArduinoWifiRadio::apStart(bool) { return radio.ap = true; }
+bool ArduinoWifiRadio::apStop(bool) { return !(radio.ap = false); }
+bool ArduinoWifiRadio::apHealthy() { return radio.ap; }
+uint8_t ArduinoWifiRadio::apClients() { return 0; }
+void ArduinoWifiRadio::reset() { radio = SimRadio{}; }
+bool ArduinoWifiRadio::scanStart() {
+  radio.scanMs = w.nowMs;
+  return true;
+}
+WifiScan ArduinoWifiRadio::scanPoll() {
+  return w.nowMs - radio.scanMs < 3 * kSec ? WifiScan::Running : WifiScan::Done;
+}
+void ArduinoWifiRadio::scanStop() {}
+uint32_t ArduinoWifiRadio::random() { return 7777; }
+std::string ArduinoWifiRadio::staIp() const { return "192.168.1.2"; }
+std::string ArduinoWifiRadio::staSsid() const { return "Thuis"; }
+std::string ArduinoWifiRadio::apIp() const { return "192.168.4.1"; }
+int32_t ArduinoWifiRadio::rssi() const { return -60; }
+uint8_t ArduinoWifiRadio::channel() const { return 6; }
+const char* ArduinoWifiRadio::modeName() const { return radio.ap ? "ap_sta" : "sta"; }
+uint8_t ArduinoWifiRadio::lastDisconnectReason() const { return 0; }
 
 void TempService::begin(SensorType type, uint8_t pin, uint8_t sda, uint8_t scl) {
   type_ = type;
@@ -280,16 +359,42 @@ WebServerApp::WebServerApp(ConfigStore& c, NetworkManager& n, TempService& t, Te
       authenticator_("", hal::fillRandomBytes) {}
 void WebServerApp::begin() {}
 void WebServerApp::loop() {
-  if (pendingConfigApply_) {
-    pendingConfigApply_ = false;
-    onConfigChanged_();
+  if (w.edit) {  // The settings page
+    DeviceConfig next = configStore_.config();
+    w.edit(next);
+    w.edit = nullptr;
+    std::string err;
+    w.saved = configStore_.commit(next, err);
+    if (w.saved) onConfigChanged_();
   }
+  if (!w.tryPassword.empty()) {
+    network_.testWifi("Thuis", w.tryPassword);
+    w.tryPassword.clear();
+  }
+  if (w.pressTest) {
+    w.pressTest = false;
+    onRequestTestSend_();
+  }
+  if (w.pressScan) {
+    w.pressScan = false;
+    network_.requestScan();
+  }
+  w.scanning = network_.wifi().scanBusy();
+  const TestSendStatus test = testSendStatusProvider_();
+  w.testDone = test.hasResult && !test.pending;
+  w.testOk = test.result.ok;
+  w.buffered = runtimeInfoProvider_().bufferCount;
+  w.dropped = runtimeInfoProvider_().bufferDropped;
+  w.failures = telemetry_.status().failureCount;
+  w.successes = telemetry_.status().successCount;
+  w.lastError = telemetry_.status().lastError;
 }
 
 namespace {
 uint64_t g_responseReadyMs = 0;
 }
-bool HttpWorker::isAsync() { return w.async; }
+bool HttpWorker::isAsync() const { return w.async; }
+bool HttpWorker::begin() { return true; }
 void HttpWorker::start(std::unique_ptr<HttpRequest> request) {
   request_ = std::move(request);
   startMs_ = millis();
@@ -298,6 +403,9 @@ void HttpWorker::start(std::unique_ptr<HttpRequest> request) {
   response_->tlsUsed = true;
   const int status = w.server(*request_);
   response_->statusCode = status;
+  response_->retryAfterSec = w.retryAfterSec;
+  if (radio.dns != w.dnsAtRequest) w.dnsAtRequest = radio.dns;
+  if (w.scanning) ++w.requestsDuringScan;
   response_->ok = status >= 200 && status < 300;
   if (status < 0) response_->error = "connection refused";
   g_responseReadyMs = w.nowMs + w.requestMs;
@@ -349,7 +457,8 @@ void test_wifi_outage_with_buffer_delivers_everything_once() {
     const size_t before = w.received.size();
     runUntil(11 * kHour);
     TEST_ASSERT_FALSE(w.received[before].buffered);  // Newest measurement first
-    TEST_ASSERT_LESS_THAN(2000, w.received[before].atMs - 10 * kHour);
+    // The next attempt follows within the longest retry delay
+    TEST_ASSERT_LESS_THAN(6 * kMinute, w.received[before].atMs - 10 * kHour);
     assertDeliveredOnce(0, 11 * kHour - kMinute);
     TEST_ASSERT_EQUAL_UINT32(0, w.restarts);
     TEST_ASSERT_EQUAL_UINT32(0, w.badSignatures);
@@ -375,12 +484,13 @@ void test_outage_without_buffer_sends_one_fresh_measurement() {
   runUntil(10 * kHour);
   w.wifi = true;
   const size_t before = w.received.size();
-  runUntil(10 * kHour + 5 * kSec);
+  while (w.received.size() == before && w.nowMs < 10 * kHour + 6 * kMinute) runUntil(w.nowMs + kSec);
   TEST_ASSERT_EQUAL_UINT32(before + 1, w.received.size());
-  TEST_ASSERT_EQUAL_UINT32(0, w.received.back().measuredAt);  // Payload as in OTN-1.5.2
-  TEST_ASSERT_FLOAT_WITHIN(
-      0.011, temperatureAt(kEpochStart + static_cast<uint32_t>(10 * kHour / 1000)),
-      w.received.back().temperature);
+  const Received& r = w.received.back();
+  TEST_ASSERT_EQUAL_UINT32(0, r.measuredAt);  // Payload as in OTN-1.5.2
+  // Not the value from the outage: at most one temperature step (a minute) old
+  TEST_ASSERT_FLOAT_WITHIN(0.011, temperatureAt(kEpochStart + static_cast<uint32_t>(r.atMs / 1000)),
+                           r.temperature);
 }
 
 void test_unreachable_server_restarts_rarely_and_keeps_the_buffer() {
@@ -543,6 +653,170 @@ void test_ninety_days_with_thousands_of_outages() {
   }
 }
 
+// --- OTN-1.5.4 ---
+
+void test_hotspot_opens_and_wifi_returns_without_restart() {
+  startWorld(false, true, 900);
+  runUntil(kHour);
+  TEST_ASSERT_FALSE(radio.ap);
+  w.wifi = false;
+  runUntil(kHour + 30 * kSec);
+  TEST_ASSERT_TRUE(radio.ap);
+  runUntil(20 * kHour);
+  TEST_ASSERT_TRUE(radio.ap);
+  w.wifi = true;
+  runUntil(20 * kHour + 7 * kMinute);
+  TEST_ASSERT_FALSE(radio.ap);
+  TEST_ASSERT_EQUAL_UINT32(0, w.restarts);
+  TEST_ASSERT_GREATER_THAN(0, w.received.size());
+}
+
+void test_api_and_ntp_outage_never_open_the_hotspot() {
+  startWorld(false, true, 900);
+  runUntil(kHour);
+  w.server = [](const HttpRequest&) { return 503; };
+  w.ntp = false;
+  runUntil(3 * kDay);
+  TEST_ASSERT_FALSE(radio.ap);
+  TEST_ASSERT_EQUAL_UINT32(0, w.restarts);
+}
+
+void test_new_wifi_password_is_stored_after_it_works() {
+  startWorld(false, false, 900);
+  runUntil(10 * kMinute);
+  const std::string before = w.files[defaults::kConfigFilePath];
+  // Wrong: back to the old settings, nothing written
+  w.tryPassword = "verkeerd1";
+  runUntil(12 * kMinute);
+  TEST_ASSERT_EQUAL_STRING(before.c_str(), w.files[defaults::kConfigFilePath].c_str());
+  TEST_ASSERT_EQUAL_STRING("", radio.password.c_str());
+  runUntil(20 * kMinute);
+  // Right: the router uses the new password from now on
+  w.wifiPassword = "nieuw-wachtwoord";
+  w.tryPassword = "nieuw-wachtwoord";
+  runUntil(22 * kMinute);
+  TEST_ASSERT_TRUE(w.files[defaults::kConfigFilePath].find("nieuw-wachtwoord") != std::string::npos);
+  boot();
+  const size_t received = w.received.size();
+  runUntil(60 * kMinute);
+  TEST_ASSERT_GREATER_THAN(received, w.received.size());
+}
+
+void test_failed_save_changes_nothing() {
+  startWorld(false, false, 900);
+  runUntil(kHour);
+  w.failWrites = true;
+  w.edit = [](DeviceConfig& c) { c.apiHost = "elders.example.org"; };
+  std::string host;
+  w.server = [&](const HttpRequest& req) {
+    host = req.host;
+    return storeMeasurement(req);
+  };
+  runUntil(2 * kHour);
+  TEST_ASSERT_FALSE(w.saved);
+  TEST_ASSERT_EQUAL_STRING("meting.example.org", host.c_str());
+}
+
+void test_answer_for_old_api_settings_is_ignored() {
+  startWorld(true, true, 900);
+  runUntil(kHour);
+  w.requestMs = 20 * kSec;
+  w.server = [](const HttpRequest& req) {
+    return req.host == "nieuw.example.org" ? storeMeasurement(req) : -1;
+  };
+  const uint32_t requests = w.requests;
+  while (w.requests == requests) runUntil(w.nowMs + 500);
+  const uint32_t failures = w.failures;
+  w.edit = [](DeviceConfig& c) { c.apiHost = "nieuw.example.org"; };
+  runUntil(w.nowMs + 22 * kSec);  // The answer of the old server arrives here
+  TEST_ASSERT_EQUAL_UINT32(failures, w.failures);
+  TEST_ASSERT_EQUAL_STRING("", w.lastError.c_str());
+  runUntil(2 * kHour);
+  assertDeliveredOnce(0, 2 * kHour - kMinute);  // Also the measurement that was on its way
+}
+
+void test_manual_test_does_not_touch_the_counters() {
+  startWorld(false, true, 900);
+  runUntil(kHour);
+  const uint32_t failures = w.failures;
+  const uint32_t successes = w.successes;
+  w.server = [](const HttpRequest&) { return 500; };
+  w.pressTest = true;
+  runUntil(w.nowMs + 5 * kSec);
+  TEST_ASSERT_TRUE(w.testDone);
+  TEST_ASSERT_FALSE(w.testOk);
+  TEST_ASSERT_EQUAL_STRING("", w.lastError.c_str());
+  w.server = [](const HttpRequest&) { return 200; };
+  w.pressTest = true;
+  runUntil(w.nowMs + 5 * kSec);
+  TEST_ASSERT_TRUE(w.testOk);
+  TEST_ASSERT_EQUAL_UINT32(failures, w.failures);
+  TEST_ASSERT_EQUAL_UINT32(successes, w.successes);
+}
+
+void test_retry_after_is_respected() {
+  startWorld(false, true, 60);
+  runUntil(kHour);
+  w.server = [](const HttpRequest&) { return 429; };
+  w.retryAfterSec = 1800;
+  runUntil(kHour + 2 * kMinute);
+  const uint32_t requests = w.requests;
+  runUntil(kHour + 29 * kMinute);
+  TEST_ASSERT_EQUAL_UINT32(requests, w.requests);
+  w.server = storeMeasurement;
+  w.retryAfterSec = 0;
+  runUntil(2 * kHour);
+  assertDeliveredOnce(0, 2 * kHour - kMinute);
+}
+
+void test_scan_and_requests_do_not_overlap() {
+  startWorld(true, true, 30);
+  w.requestMs = 2 * kSec;
+  for (int i = 0; i < 200; ++i) {
+    w.pressScan = true;
+    runUntil(w.nowMs + 17 * kSec);
+  }
+  TEST_ASSERT_EQUAL_UINT32(0, w.requestsDuringScan);
+  TEST_ASSERT_GREATER_THAN(80, w.received.size());
+}
+
+void test_external_dns_is_opt_in() {
+  startWorld(false, false, 900);
+  runUntil(10 * kMinute);
+  TEST_ASSERT_EQUAL_UINT32(0, radio.dns);
+  w.edit = [](DeviceConfig& c) { c.dnsExternal = true; };
+  runUntil(w.nowMs + 2 * kSec);
+  const uint32_t quad9 = parseIpv4("9.9.9.9");
+  TEST_ASSERT_EQUAL_UINT32(quad9, radio.dns);
+  radio.dns = parseIpv4("192.168.1.1");  // A DHCP renewal brings back the router
+  runUntil(w.nowMs + 3 * kSec);
+  TEST_ASSERT_EQUAL_UINT32(quad9, radio.dns);
+  w.edit = [](DeviceConfig& c) { c.dnsExternal = false; };
+  runUntil(w.nowMs + 10 * kSec);
+  TEST_ASSERT_EQUAL_UINT32(0, radio.dns);
+}
+
+void test_measurements_without_clock_are_counted_after_restart() {
+  startWorld(true, true, 60);
+  runUntil(10 * kMinute);
+  w.ntp = false;
+  w.wifi = false;
+  boot();  // Power cut during an outage: no clock anymore
+  runUntil(w.nowMs + 20 * kMinute);
+  TEST_ASSERT_GREATER_THAN(15, w.buffered);
+  TelemetryBuffer lost;
+  lost.enable(4);
+  TelemetrySample unknown;
+  unknown.uptimeSec = 5;
+  lost.push(unknown);
+  lost.push(unknown);
+  w.files[defaults::kTelemetryBufferPath] = lost.serialize("node1");
+  boot();
+  runUntil(w.nowMs + 5 * kSec);
+  TEST_ASSERT_EQUAL_UINT32(0, w.buffered);
+  TEST_ASSERT_EQUAL_UINT32(2, w.dropped);
+}
+
 void setUp() {}
 void tearDown() { app.reset(); }
 
@@ -562,5 +836,15 @@ int main() {
   RUN_TEST(test_ota_health_rolls_back_or_confirms);
   RUN_TEST(test_interrupted_update_check_is_retried_once);
   RUN_TEST(test_ninety_days_with_thousands_of_outages);
+  RUN_TEST(test_hotspot_opens_and_wifi_returns_without_restart);
+  RUN_TEST(test_api_and_ntp_outage_never_open_the_hotspot);
+  RUN_TEST(test_new_wifi_password_is_stored_after_it_works);
+  RUN_TEST(test_failed_save_changes_nothing);
+  RUN_TEST(test_answer_for_old_api_settings_is_ignored);
+  RUN_TEST(test_manual_test_does_not_touch_the_counters);
+  RUN_TEST(test_retry_after_is_respected);
+  RUN_TEST(test_scan_and_requests_do_not_overlap);
+  RUN_TEST(test_external_dns_is_opt_in);
+  RUN_TEST(test_measurements_without_clock_are_counted_after_restart);
   return UNITY_END();
 }

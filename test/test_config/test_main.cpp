@@ -420,6 +420,63 @@ void test_buffer_setting_is_off_by_default_and_backward_compatible() {
   TEST_ASSERT_FALSE(deserializeConfigImportJson(R"({"config_version":1,"buffer_enabled":1})", imported, err));
 }
 
+void test_wifi_fields_are_checked_by_length_in_bytes() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "1");
+  std::string err;
+  const auto set = [&](const std::string& ssid, const std::string& pwd) {
+    DeviceConfig c = cfg;
+    return deserializeConfigJson("{\"wifi_ssid\":\"" + ssid + "\",\"wifi_password\":\"" + pwd + "\"}", c, true, err);
+  };
+  TEST_ASSERT_TRUE(set(std::string(32, 'a'), "12345678"));
+  TEST_ASSERT_FALSE(set(std::string(33, 'a'), "12345678"));
+  TEST_ASSERT_FALSE(set("\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9"
+                        "\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9", "12345678"));
+  TEST_ASSERT_FALSE(set("Thuis", "1234567"));
+  TEST_ASSERT_TRUE(set("Open netwerk", ""));
+  TEST_ASSERT_TRUE(set(" Spatie ", "p@ss' <w>rd"));
+  // Settings that an older version stored stay editable
+  cfg.wifiPassword = "kort";
+  cfg.wifiSsid = "Oud";
+  TEST_ASSERT_TRUE(deserializeConfigJson("{\"wifi_ssid\":\"Oud\",\"interval_sec\":60}", cfg, true, err));
+  TEST_ASSERT_EQUAL_STRING("kort", cfg.wifiPassword.c_str());
+}
+
+void test_external_dns_settings() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "1");
+  std::string err;
+  // An old configuration without these fields keeps using the router
+  TEST_ASSERT_TRUE(deserializeConfigJson("{\"device_name\":\"x\"}", cfg, false, err, false));
+  TEST_ASSERT_FALSE(cfg.dnsExternal);
+  TEST_ASSERT_EQUAL_STRING("9.9.9.9", cfg.dnsServer1.c_str());
+  TEST_ASSERT_TRUE(deserializeConfigJson(
+      "{\"dns_external\":true,\"dns_server_1\":\"1.1.1.1\",\"dns_server_2\":\"\"}", cfg, true, err));
+  TEST_ASSERT_TRUE(cfg.dnsExternal);
+  TEST_ASSERT_EQUAL_STRING("1.1.1.1", cfg.dnsServer1.c_str());
+  TEST_ASSERT_EQUAL_STRING("", cfg.dnsServer2.c_str());
+  for (const char* bad : {"dns.quad9.net", "9.9.9", "9.9.9.256", "0.0.0.0", "9.9.9.9.9", ""}) {
+    TEST_ASSERT_FALSE(deserializeConfigJson(std::string("{\"dns_server_1\":\"") + bad + "\"}", cfg, true, err));
+  }
+  std::string json;
+  TEST_ASSERT_TRUE(serializeConfigExportJson(cfg, json));
+  DeviceConfig copy;
+  initDefaultConfig(copy, "2");
+  TEST_ASSERT_TRUE(deserializeConfigImportJson(json, copy, err));
+  TEST_ASSERT_TRUE(copy.dnsExternal);
+  TEST_ASSERT_EQUAL_STRING("1.1.1.1", copy.dnsServer1.c_str());
+}
+
+void test_too_long_secrets_are_refused_instead_of_cut_off() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "1");
+  std::string err;
+  TEST_ASSERT_FALSE(deserializeConfigJson("{\"admin_password\":\"" + std::string(65, 'a') + "\"}", cfg, true, err));
+  TEST_ASSERT_FALSE(deserializeConfigJson("{\"admin_password\":\"kort\"}", cfg, true, err));
+  TEST_ASSERT_FALSE(deserializeConfigJson("{\"api_key\":\"" + std::string(129, 'a') + "\"}", cfg, true, err));
+  TEST_ASSERT_TRUE(cfg.adminPassword.empty());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_secrets_are_masked_when_include_secrets_false);
@@ -439,5 +496,8 @@ int main() {
   RUN_TEST(test_wifi_tx_power_validation_and_export_import);
   RUN_TEST(test_strict_validation_is_atomic_and_checks_port_interval_timeout);
   RUN_TEST(test_buffer_setting_is_off_by_default_and_backward_compatible);
+  RUN_TEST(test_wifi_fields_are_checked_by_length_in_bytes);
+  RUN_TEST(test_external_dns_settings);
+  RUN_TEST(test_too_long_secrets_are_refused_instead_of_cut_off);
   return UNITY_END();
 }

@@ -169,6 +169,24 @@ void test_week_long_outage_stays_bounded_and_ordered() {
 void setUp() {}
 void tearDown() {}
 
+void test_lost_measurements_are_counted_in_the_file() {
+  TelemetryBuffer a;
+  a.enable(4);
+  TelemetrySample known;
+  known.epoch = 1800000000UL;
+  TelemetrySample unknown;
+  unknown.uptimeSec = 10;
+  a.push(known);
+  a.push(unknown);
+  a.push(unknown);
+  TEST_ASSERT_EQUAL_UINT32(2, a.countWithoutTime());
+  TelemetryBuffer b;
+  b.enable(4);
+  TEST_ASSERT_TRUE(b.restore(a.serialize("id"), "id"));
+  TEST_ASSERT_EQUAL_UINT32(1, b.size());
+  TEST_ASSERT_EQUAL_UINT32(2, b.droppedCount());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_sample_from_stats);
@@ -179,5 +197,6 @@ int main() {
   RUN_TEST(test_snapshot_round_trip);
   RUN_TEST(test_snapshot_rejects_damage_and_other_device);
   RUN_TEST(test_week_long_outage_stays_bounded_and_ordered);
+  RUN_TEST(test_lost_measurements_are_counted_in_the_file);
   return UNITY_END();
 }

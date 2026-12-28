@@ -25,6 +25,8 @@ constexpr const char* kDefaultDeviceNamePrefix = "OpenTempNode";
 constexpr const char* kDefaultApPrefix = "OpenTempNode-";
 constexpr const char* kDefaultNtp1 = "ntppool.time.nl";
 constexpr const char* kDefaultNtp2 = "time.cloudflare.com";
+constexpr const char* kDefaultDns1 = "9.9.9.9";  // Quad9 (only used when external DNS is on)
+constexpr const char* kDefaultDns2 = "149.112.112.112";
 constexpr const char* kDefaultApiPath = "/api/ingest";
 constexpr uint16_t kDefaultHttpPort = 80;
 constexpr uint16_t kDefaultHttpsPort = 443;
@@ -60,12 +62,6 @@ constexpr uint8_t kMaxOtaCheckDays = 93;
 constexpr const char* kDefaultOtaChannel = "stable";
 constexpr bool kDefaultOtaReportHeader = false;
 
-// WiFi recovery & AP portal behavior
-constexpr uint32_t kWifiConnectTimeoutMs = 20000;
-constexpr uint32_t kWifiRetryBaseMs = 10000;
-constexpr uint32_t kWifiRetryMaxMs = 300000;      // 5 minutes
-constexpr uint32_t kApClientRetryPauseCapMs = 300000;  // Pause STA retries while a user is on the AP (max 5 min)
-constexpr uint32_t kApPortalIdleTimeoutMs = 0;    // 0 = keep AP active when unconfigured
 constexpr uint8_t kMaxConsecutiveFailuresBeforeRestart = 24;
 
 // Measurement & telemetry planning
