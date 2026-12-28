@@ -87,7 +87,7 @@ SemVer parseSemVer(const std::string& raw) {
 
   // Strip optional build metadata (+...)
   const size_t plus = s.find('+');
-  if (plus != std::string::npos) s = s.substr(0, plus);
+  if (plus != std::string::npos) s.resize(plus);
 
   // Strip optional prefix ("OTN-", "v", "V")
   if (s.rfind("OTN-", 0) == 0 || s.rfind("otn-", 0) == 0) {

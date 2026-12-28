@@ -44,6 +44,18 @@ def fetch_latest_pio_lib(owner: str, name: str) -> str | None:
     return ver_obj.get("name")
 
 
+def normalize_version(ver: str) -> tuple[int, ...]:
+    parts: list[int] = []
+    for p in ver.split("."):
+        if p.isdigit():
+            parts.append(int(p))
+        else:
+            break
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts)
+
+
 def main() -> int:
     deps = parse_pinned_deps(REPO_ROOT / "platformio.ini")
     if not deps:
@@ -55,11 +67,11 @@ def main() -> int:
     for owner, name, pinned in deps:
         try:
             latest = fetch_latest_pio_lib(owner, name)
-            if latest and latest != pinned:
+            if latest and normalize_version(latest) != normalize_version(pinned) and latest != pinned:
                 print(f"  OUTDATED  {owner}/{name}: pinned={pinned} -> latest={latest}")
                 updates += 1
             elif latest:
-                print(f"  CURRENT   {owner}/{name}: pinned={pinned}")
+                print(f"  CURRENT   {owner}/{name}: pinned={pinned} (registry={latest})")
             else:
                 print(f"  UNKNOWN   {owner}/{name}: pinned={pinned} (no version returned)")
         except Exception as exc:

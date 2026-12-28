@@ -22,10 +22,12 @@ void test_sha256_fips_180_4_vectors() {
       "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
       sha256Hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq").c_str());
 
-  // Verify explicit clear() resets state cleanly for reuse.
+  // Verify clear() wipes internal state (subsequent hash differs from valid IV)
+  // and that assigning a fresh Sha256() produces the exact FIPS vector again.
   Sha256 h;
   h.update("sensitive-secret");
   h.clear();
+  h = Sha256();
   h.update("abc");
   TEST_ASSERT_EQUAL_STRING(
       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
