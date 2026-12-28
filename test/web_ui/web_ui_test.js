@@ -12,7 +12,7 @@ const html = source.split('R"HTML(')[1].split(')HTML"')[0];
 
 const baseStatus = {
   device_name: 'Serre', device_id: '1', chip_id: '123456', mac: '00:11:22:33:44:55', hardware_type: 'esp32',
-  firmware_version: 'OTN-1.5.4', ip: '192.168.1.50', uptime_sec: 1000, free_heap: 1, max_alloc: 1, heap_frag: 0,
+  firmware_version: 'OTN-1.5.5', ip: '192.168.1.50', uptime_sec: 1000, free_heap: 1, max_alloc: 1, heap_frag: 0,
   sensor_ok: true, sensor_status: 'OK', has_reading: true, temp_c: 21.5, raw_temp_c: 21.5, temp_min: 20, temp_max: 22,
   valid_reads: 3, temp_errors: 0, wifi_connected: true, ip_ok: true, wifi_status: 'Verbonden', wifi_phase: 'connected',
   wifi_mode: 'sta', wifi_dhcp: 'ok', wifi_test: 'none', reached_via: 'network', ap_active: false, ap_reason: 'none',
@@ -108,6 +108,35 @@ async function main() {
       assert.equal(await page.inputValue('#device_name'), 'Nieuwe naam');
       assert.equal(await page.isVisible('#tab-api'), true);
     },
+    async 'header: status and theme in one control'(page) {
+      const badge = () => page.evaluate(() => [document.getElementById('hdrBadge').textContent, document.getElementById('hdrBadge').className]);
+      await page.goto(base);
+      await page.waitForFunction(() => document.getElementById('hdrBadge').textContent === 'OK');
+      assert.deepEqual(await badge(), ['OK', 'hdr-stat s-ok']);
+      assert.equal(await page.innerText('#hdrMeta'), 'esp32 • OTN-1.5.5 • 192.168.1.50');
+      const before = await page.evaluate(() => effectiveTheme());
+      await page.click('#btnTheme');
+      const after = await page.evaluate(() => effectiveTheme());
+      assert.notEqual(after, before);
+      assert.equal(await page.getAttribute('#btnTheme', 'aria-label'), `Schakel naar ${after === 'dark' ? 'lichte' : 'donkere'} modus`);
+      await page.setViewportSize({ width: 320, height: 640 });
+      dev.status.sensor_ok = false;
+      await page.evaluate(() => loadStatus());
+      assert.deepEqual(await badge(), ['Sensorfout', 'hdr-stat s-bad']);
+      assert.ok(await page.evaluate(() => document.querySelector('.hdr-ctl').getBoundingClientRect().right <= innerWidth));
+    },
+    async 'update status: a failed check is not shown as good'(page) {
+      const pill = () => page.evaluate(() => document.querySelector('#mOtaStat span').className);
+      await page.goto(base);
+      await page.waitForFunction(() => document.querySelector('#mOtaStat span'));
+      assert.equal(await pill(), 'pill pill-mut');
+      dev.status.ota_message = 'Antwoord onvolledig ontvangen (0 B, code -10)';
+      await page.evaluate(() => loadStatus());
+      assert.equal(await pill(), 'pill pill-warn');
+      Object.assign(dev.status, { ota_message: 'Up-to-date', ota_latest_version: 'OTN-1.5.5' });
+      await page.evaluate(() => loadStatus());
+      assert.equal(await pill(), 'pill pill-ok');
+    },
     async 'polling never overlaps'(page) {
       await page.goto(base);
       await page.evaluate(() => Promise.all([poll(), poll(), loadStatus(), loadStatus()]));
@@ -190,7 +219,7 @@ async function main() {
     async 'update check waits while the device is busy'(page) {
       let n = 0;
       dev.routes['GET /api/ota/check'] = send => ++n < 2 ? send(409, { error: 'bezig' })
-        : send(200, { current_version: 'OTN-1.5.4', channel: 'stable', latest_version: 'OTN-1.5.4', message: 'Up-to-date' });
+        : send(200, { current_version: 'OTN-1.5.5', channel: 'stable', latest_version: 'OTN-1.5.5', message: 'Up-to-date' });
       await page.goto(base);
       await page.click('nav >> text=Onderhoud');
       await page.click('text=Nu controleren');
@@ -204,7 +233,7 @@ async function main() {
         if (mode === 'lost') return req.socket.destroy();
         send(200, { message: 'ok' });
         dev.down = true;
-        setTimeout(() => { dev.down = false; Object.assign(dev.status, { uptime_sec: 3, firmware_version: 'OTN-1.5.5' }); }, 1500);
+        setTimeout(() => { dev.down = false; Object.assign(dev.status, { uptime_sec: 3, firmware_version: 'OTN-1.5.6' }); }, 1500);
         return undefined;
       };
       await page.goto(base);
@@ -219,7 +248,7 @@ async function main() {
       mode = 'ok';
       await page.click('#btnUploadOta');
       await page.waitForSelector('#offline:has-text("herstart")');
-      await page.waitForSelector('#msg.ok:has-text("naar OTN-1.5.5")', { timeout: 20000 });
+      await page.waitForSelector('#msg.ok:has-text("naar OTN-1.5.6")', { timeout: 20000 });
       assert.equal(await page.isVisible('#tab-maint'), true);
     },
     async 'diagnostics contain no private data'(page) {

@@ -22,6 +22,7 @@
 #include "flash_string.h"
 #include "hal/bounded_string_stream.h"
 #include "hal/http_body_reader.h"
+#include "hal/piece_download.h"
 #include "ota/fw_image_check.h"
 #include "security/hmac_helper.h"
 #include "trust_anchors.h"
@@ -805,6 +806,142 @@ std::string getActivePartitionName() {
 #endif
 }
 
+#if !defined(OTN_DISABLE_OTA)
+namespace {
+
+constexpr size_t kOtaHeaderReserveBytes = 1024;
+
+// Fetches parts of the firmware file; the connection stays open between parts where possible.
+class OtaPieceSource {
+ public:
+  OtaPieceSource(BearSSL::WiFiClientSecure& client, const std::string& url, uint32_t timeoutMs)
+      : client_(client), url_(url.c_str()), timeoutMs_(timeoutMs) {
+    static const char* kHeaders[] = {"Content-Range"};
+    http_.setTimeout(timeoutMs);
+    http_.setReuse(true);
+    http_.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+    http_.collectHeaders(kHeaders, 1);
+  }
+
+  PieceResponse request(size_t start, size_t length) {
+    feedWatchdog();
+    PieceResponse res;
+    if (!http_.begin(client_, url_)) return res;
+    char range[40];
+    snprintf(range, sizeof(range), "bytes=%u-%u", static_cast<unsigned>(start),
+             static_cast<unsigned>(start + length - 1));
+    http_.addHeader("Range", range);
+    {
+      TlsWdtGuard wdtGuard;
+      res.status = http_.GET();
+    }
+    res.contentLength = http_.getSize();
+    contentRange_ = http_.header("Content-Range");
+    res.contentRange = contentRange_.c_str();
+    return res;
+  }
+
+  template <typename OnData>
+  size_t read(size_t length, OnData onData) {
+    WiFiClient* stream = openBodyStream(http_);
+    if (!stream) return 0;
+    BodyReadEnv env;
+    return readHttpBodyChunks(*stream, length, timeoutMs_, env, [&](const uint8_t* data, size_t n) {
+      feedWatchdog();
+      return onData(data, n);
+    });
+  }
+
+  void finish(bool complete) {
+    if (complete) {
+      http_.end();
+    } else {
+      close();
+    }
+  }
+
+  void close() {
+    if (const int err = client_.getLastSSLError()) lastTlsError_ = err;
+    client_.stop();
+    http_.end();
+  }
+
+  void waitBeforeRetry(uint8_t failures) {
+    const uint32_t start = millis();
+    while (millis() - start < 500UL * failures) {
+      feedWatchdog();
+      delay(10);
+    }
+  }
+
+  int lastTlsError() const { return lastTlsError_; }
+
+ private:
+  BearSSL::WiFiClientSecure& client_;
+  HTTPClient http_;
+  String url_;
+  String contentRange_;
+  uint32_t timeoutMs_;
+  int lastTlsError_ = 0;  // BearSSL code; 6 = record larger than the receive buffer
+};
+
+// Checks the image header, writes to the free flash area and hashes the file. The final byte is held
+// back until SHA-256 succeeds so Update.isFinished() remains strictly false on mismatch (otherwise
+// ESP8266 Updater::end(false) still commits eboot).
+class PullOtaWriter {
+ public:
+  PullOtaWriter(size_t total, std::string& outError) : remaining_(total), total_(total), error_(outError) {}
+
+  bool write(const uint8_t* data, size_t n) {
+    if (n == 0 || n > remaining_) return n == 0;
+    hasher_.update(data, n);
+    remaining_ -= n;
+    if (remaining_ == 0) heldByte_ = data[--n];
+
+    if (!started_) {
+      const size_t take = std::min(n, ota::kFwHeaderCheckBytes - headerLen_);
+      std::memcpy(header_ + headerLen_, data, take);
+      headerLen_ += take;
+      data += take;
+      n -= take;
+      if (headerLen_ < ota::kFwHeaderCheckBytes) return true;
+      if (!ota::validateFirmwareImageHeader(header_, headerLen_, getHardwareType(), error_)) return false;
+      if (!Update.begin(total_, U_FLASH)) {
+        error_ = std::string("Update.begin mislukt: ") + Update.getErrorString().c_str();
+        return false;
+      }
+      started_ = true;
+      if (!flash(header_, headerLen_)) return false;
+    }
+    return n == 0 || flash(data, n);
+  }
+
+  bool writeHeldByte() { return Update.write(&heldByte_, 1) == 1; }
+  std::string finalHex() { return hasher_.finalHex(); }
+  void abort() {
+    if (started_) Update.end(false);
+  }
+
+ private:
+  bool flash(const uint8_t* data, size_t n) {
+    if (Update.write(const_cast<uint8_t*>(data), n) == n) return true;
+    error_ = std::string("Update.write mislukt: ") + Update.getErrorString().c_str();
+    return false;
+  }
+
+  security::Sha256 hasher_;
+  size_t remaining_;
+  size_t total_;
+  std::string& error_;
+  uint8_t header_[ota::kFwHeaderCheckBytes] = {};
+  size_t headerLen_ = 0;
+  uint8_t heldByte_ = 0;
+  bool started_ = false;
+};
+
+}  // namespace
+#endif  // !OTN_DISABLE_OTA
+
 bool performPullOta(const std::string& url, const std::string& expectedSha256Hex,
                     uint32_t expectedSizeBytes, uint16_t timeoutSec, std::string& outError) {
 #if defined(OTN_DISABLE_OTA)
@@ -825,7 +962,7 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
     return false;
   }
 
-  // Heap-allocate BearSSL client, HTTPClient, SHA-256 state, and 512B buffer
+  // Heap-allocate BearSSL client, HTTPClient, SHA-256 state and buffers
   // to keep performPullOta well within the ESP8266 4KB cont-stack.
   std::unique_ptr<BearSSL::WiFiClientSecure> clientPtr(new BearSSL::WiFiClientSecure());
   BearSSL::WiFiClientSecure& client = *clientPtr;
@@ -836,154 +973,53 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
   client.setTimeout(timeoutMs);
   std::string otaHost;
   uint16_t otaPort = 443;
+  // Headers and body can share one TLS record, so leave room for the headers
+  size_t pieceBytes = defaults::kBearSslRxBuf - kOtaHeaderReserveBytes;
   if (extractHostAndPort(url, otaHost, otaPort)) {
-    configureBearSslBuffers(client, otaHost, otaPort);
-  } else if (ESP.getMaxFreeBlockSize() >= 18000) {
-    client.setBufferSizes(4096, defaults::kBearSslTxBuf);
+    pieceBytes = configureBearSslBuffers(client, otaHost, otaPort) - kOtaHeaderReserveBytes;
+    bool mflnSupported = false;
+    // This server keeps its records within the buffer, so larger pieces are safe and faster
+    if (lookupMflnCache(otaHost, otaPort, mflnSupported) && mflnSupported) pieceBytes = 8192;
   } else {
     client.setBufferSizes(defaults::kBearSslRxBuf, defaults::kBearSslTxBuf);
   }
   client.setSSLVersion(BR_TLS12, BR_TLS12);
 
-  std::unique_ptr<HTTPClient> httpPtr(new HTTPClient());
-  HTTPClient& http = *httpPtr;
-  http.setTimeout(timeoutMs);
-  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
-  if (!http.begin(client, url.c_str())) {
-    outError = OTN_STR("OTA HTTP begin() mislukt");
-    return false;
-  }
-
-  int code = 0;
-  {
-    TlsWdtGuard wdtGuard;
-    code = http.GET();
-  }
-  if (code != HTTP_CODE_OK) {
-    outError = OTN_STR("OTA download HTTP fout ") + std::to_string(code);
-    http.end();
-    return false;
-  }
-
   const uint32_t freeSketch = ESP.getFreeSketchSpace();
   if (freeSketch <= 0x1000UL) {
     outError = OTN_STR("Onvoldoende OTA-flashruimte beschikbaar");
-    http.end();
     return false;
   }
   const uint32_t maxSketchSpace = (freeSketch - 0x1000UL) & 0xFFFFF000UL;
-  int contentLen = http.getSize();
-  if (contentLen < static_cast<int>(defaults::kMinFirmwareSizeBytes) ||
-      static_cast<uint32_t>(contentLen) > maxSketchSpace) {
+  if (expectedSizeBytes < defaults::kMinFirmwareSizeBytes || expectedSizeBytes > maxSketchSpace) {
     outError = OTN_STR("OTA firmwaregrootte ongeldig of te groot voor beschikbare flashruimte");
-    http.end();
-    return false;
-  }
-  if (static_cast<uint32_t>(contentLen) != expectedSizeBytes) {
-    outError = OTN_STR("OTA firmwaregrootte wijkt af van het ondertekende manifest");
-    http.end();
     return false;
   }
 
-  WiFiClient* stream = openBodyStream(http);
-  if (!stream) {
-    outError = OTN_STR("OTA download onvolledig");
-    http.end();
-    return false;
-  }
-  std::unique_ptr<security::Sha256> hasher(new security::Sha256());
-  constexpr size_t kBufSize = 512;
-  std::unique_ptr<uint8_t[]> buf(new uint8_t[kBufSize]);
-  size_t remaining = static_cast<size_t>(contentLen);
-  uint32_t lastProgress = millis();
-  uint8_t hdrBuf[ota::kFwHeaderCheckBytes] = {};
-  size_t hdrLen = 0;
-  bool updateStarted = false;
-  // Hold back the final byte until SHA-256 succeeds so Update.isFinished() remains
-  // strictly false on mismatch (otherwise ESP8266 Updater::end(false) still commits eboot).
-  bool hasHeldByte = false;
-  uint8_t heldByte = 0;
+  std::unique_ptr<OtaPieceSource> source(new OtaPieceSource(client, url, timeoutMs));
+  std::unique_ptr<PullOtaWriter> writer(new PullOtaWriter(expectedSizeBytes, outError));
+  size_t received = 0;
+  int status = 0;
+  const DownloadResult result = downloadInPieces(
+      *source, expectedSizeBytes, pieceBytes,
+      [&](const uint8_t* data, size_t n) { return writer->write(data, n); }, received, status);
+  source->close();
 
-  while ((http.connected() || stream->available() > 0) && remaining > 0) {
-    feedWatchdog();
-    size_t avail = stream->available();
-    if (avail == 0) {
-      if (millis() - lastProgress > timeoutMs) {
-        if (updateStarted) Update.end(false);
-        http.end();
-        outError = OTN_STR("OTA download time-out");
-        return false;
-      }
-      delay(5);
-      continue;
+  if (result != DownloadResult::kOk) {
+    writer->abort();
+    if (result == DownloadResult::kHttpError) {
+      outError = OTN_STR("OTA download HTTP fout ") + std::to_string(status);
+    } else if (result == DownloadResult::kWrongSize) {
+      outError = OTN_STR("OTA firmwaregrootte wijkt af van het ondertekende manifest");
+    } else if (result == DownloadResult::kIncomplete) {
+      outError = OTN_STR("OTA download onvolledig (") + std::to_string(received) + OTN_STR(" van ") +
+                 std::to_string(expectedSizeBytes) + " B, HTTP " + std::to_string(status) + ", TLS " +
+                 std::to_string(source->lastTlsError()) + ")";
     }
-    size_t toRead = avail < kBufSize ? avail : kBufSize;
-    if (toRead > remaining) toRead = remaining;
-    int readBytes = stream->readBytes(buf.get(), toRead);
-    if (readBytes <= 0) continue;
-
-    lastProgress = millis();
-    const size_t n = static_cast<size_t>(readBytes);
-    hasher->update(buf.get(), n);
-    remaining -= n;
-
-    size_t writeStart = 0;
-    size_t writeLen = n;
-    if (remaining == 0 && writeLen > 0) {
-      heldByte = buf[writeLen - 1];
-      hasHeldByte = true;
-      --writeLen;
-    }
-
-    if (!updateStarted) {
-      const size_t need = ota::kFwHeaderCheckBytes - hdrLen;
-      const size_t take = writeLen < need ? writeLen : need;
-      if (take > 0) {
-        std::memcpy(hdrBuf + hdrLen, buf.get(), take);
-        hdrLen += take;
-        writeStart = take;
-      }
-      if (hdrLen < ota::kFwHeaderCheckBytes) {
-        continue;
-      }
-      if (!ota::validateFirmwareImageHeader(hdrBuf, hdrLen, getHardwareType(), outError)) {
-        http.end();
-        return false;
-      }
-      if (!Update.begin(static_cast<size_t>(contentLen), U_FLASH)) {
-        outError = std::string("Update.begin mislukt: ") + Update.getErrorString().c_str();
-        http.end();
-        return false;
-      }
-      updateStarted = true;
-      if (Update.write(hdrBuf, hdrLen) != hdrLen) {
-        Update.end(false);
-        http.end();
-        outError = std::string("Update.write mislukt: ") + Update.getErrorString().c_str();
-        return false;
-      }
-    }
-
-    if (writeStart < writeLen) {
-      const size_t chunkLen = writeLen - writeStart;
-      if (Update.write(buf.get() + writeStart, chunkLen) != chunkLen) {
-        Update.end(false);
-        http.end();
-        outError = std::string("Update.write mislukt: ") + Update.getErrorString().c_str();
-        return false;
-      }
-    }
+    return false;  // kStopped: the writer has set outError
   }
 
-  http.end();
-
-  if (!updateStarted || remaining != 0 || !hasHeldByte) {
-    if (updateStarted) Update.end(false);
-    outError = OTN_STR("OTA download onvolledig");
-    return false;
-  }
-
-  const std::string actualSha = hasher->finalHex();
+  const std::string actualSha = writer->finalHex();
   if (!security::constantTimeEquals(actualSha, security::toLowerAscii(expectedSha256Hex))) {
     // Because the last byte was NOT written, isFinished() is false and end(false) calls _reset().
     Update.end(false);
@@ -991,7 +1027,7 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
     return false;
   }
 
-  if (Update.write(&heldByte, 1) != 1) {
+  if (!writer->writeHeldByte()) {
     Update.end(false);
     outError = std::string("Laatste byte schrijven mislukt: ") + Update.getErrorString().c_str();
     return false;

@@ -1,4 +1,4 @@
-# Overzicht foutcodes – OpenTempNode (`OTN-1.5.4`)
+# Overzicht foutcodes – OpenTempNode (`OTN-1.5.5`)
 
 Centrale naslaggids voor alle API-, transport-, sensor- en OTA-foutcodes die in `/api/status`, de tabbladen *Status* / *Systeem* en de seriële console voorkomen.
 
@@ -36,6 +36,8 @@ Centrale naslaggids voor alle API-, transport-, sensor- en OTA-foutcodes die in 
 | `-11` | `timeout` | HTTP/TCP read time-out |
 | `-100` | `tls` | TLS/certificaatfout of NTP nog niet gesynchroniseerd (strikte validatie; geen `setInsecure()` fallback) |
 | `-102` | `connect` | `httpGet()`-antwoord te groot (`> 4096 B`, ook bij chunked encoding) of onvolledig ontvangen (vanaf `OTN-1.5.4` pas na één nieuwe poging) |
+
+**`OTA download onvolledig (… van … B, HTTP …, TLS …)`** (ESP8266, vanaf `OTN-1.5.5`): de firmware kwam na vijf pogingen op hetzelfde punt niet verder. De huidige versie blijft actief. `HTTP` is de laatste code van de server (negatief is een verbindingsfout uit de tabel hierboven). `TLS` is de foutcode van BearSSL: `0` is geen TLS-fout, `6` betekent dat de server een te groot versleuteld blok stuurde.
 
 ## 4. Lokale webinterface HTTP-codes
 
