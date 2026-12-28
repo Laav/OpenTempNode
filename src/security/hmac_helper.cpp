@@ -260,6 +260,11 @@ std::string toLowerAscii(const std::string& in) {
   return out;
 }
 
+void wipeString(std::string& secret) {
+  if (!secret.empty()) secureWipe(&secret[0], secret.size());
+  secret.clear();
+}
+
 bool constantTimeEquals(const std::string& a, const std::string& b) {
   if (a.size() != b.size()) return false;
   uint8_t diff = 0;

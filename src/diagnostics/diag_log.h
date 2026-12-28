@@ -17,11 +17,13 @@ enum class LogLevel : uint8_t {
 struct LogEntry {
   uint32_t uptimeSec = 0;
   uint32_t epochSec = 0;  // 0 if NTP not synced
+  uint16_t repeats = 0;   // How often the same message came before
   LogLevel level = LogLevel::Info;
   char message[defaults::kDiagLogLineMaxLen] = {};
 };
 
-// Fixed-size ring buffer: zero heap allocations during logging.
+// Fixed-size ring buffer: zero heap allocations during logging. A message that is still in the buffer
+// moves to the end with a counter, so that a fault that keeps returning cannot push out the rest.
 class DiagLog {
  public:
   void add(LogLevel level, const char* msg);
@@ -32,6 +34,12 @@ class DiagLog {
   const LogEntry* lastError() const;
 
  private:
+  LogEntry& at(size_t index) { return entries_[(oldest() + index) % defaults::kDiagLogCapacity]; }
+  size_t oldest() const {
+    return (head_ + defaults::kDiagLogCapacity - count_) % defaults::kDiagLogCapacity;
+  }
+  uint16_t takeRepeats(LogLevel level, const char* message);
+
   LogEntry entries_[defaults::kDiagLogCapacity] = {};
   size_t head_ = 0;
   size_t count_ = 0;

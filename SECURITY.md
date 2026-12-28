@@ -4,7 +4,7 @@
 
 | Versie | Beveiligingsupdates |
 | :--- | :--- |
-| **`OTN-1.5.x`** | Actief ondersteund (huidige release: `OTN-1.5.3`) |
+| **`OTN-1.5.x`** | Actief ondersteund (huidige release: `OTN-1.5.4`) |
 | `OTN-1.4.x` en ouder | Niet meer actief ondersteund — upgrade naar `OTN-1.5.x` |
 
 ## Kwetsbaarheden melden
@@ -32,11 +32,19 @@ Heb je een beveiligingsprobleem ontdekt in OpenTempNode? Meld dit **niet** in ee
   - ESP8266: een TLS-server heeft per verbinding circa 6–22 KB aaneengesloten RAM nodig naast de uitgaande TLS-verbinding. Dat is niet betrouwbaar beschikbaar.
   - ESP32: de gebruikte `WebServer` ondersteunt geen TLS. Een tweede webserver vergroot de firmware, terwijl het OTA-slot al voor circa 86% vol is.
   - Op alle borden geeft een zelfondertekend certificaat een browserwaarschuwing. Die leert gebruikers waarschuwingen weg te klikken en stopt een actieve aanvaller niet.
-- **Overige maatregelen:** verplicht beheerwachtwoord afgedwongen in de API (`HTTP 428`), brute-forceblokkade (`HTTP 429` + `Retry-After`), strikte `Origin`/`Referer` CSRF-controle, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` en `Cache-Control: no-store`. Inloggen werkt ook zonder internet en zonder juiste tijd.
+- **Overige maatregelen:** verplicht beheerwachtwoord afgedwongen in de API (`HTTP 428`), inlogblokkade per IP-adres (`HTTP 429` + `Retry-After`) met daarnaast een grens voor alle onbekende adressen samen, zodat één apparaat niet alle beheerders kan buitensluiten, strikte `Origin`/`Referer` CSRF-controle, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` en `Cache-Control: no-store`. Inloggen werkt ook zonder internet en zonder juiste tijd.
+
+- **Eerste installatie:** zolang er geen beheerwachtwoord is, werkt de webinterface alleen via het IP-adres of de eigen naam van het apparaat. Zo kan een website het apparaat niet via DNS-rebinding instellen.
+- **Wachtwoordregels:** een nieuw beheerwachtwoord heeft 8 tot 64 tekens. Een bestaand korter wachtwoord blijft werken tot je het wijzigt.
 
 ### 3. Setup-hotspot & USB
 - Het noodnetwerk gebruikt WPA2 met een willekeurig 10-teken wachtwoord uit de hardware-TRNG (`os_get_random` / `esp_fill_random`).
-- Dit wachtwoord staat uitsluitend op flash en wordt nooit via HTTP-API of web-diagnoselog blootgesteld — alleen lokaal over USB (`OTN?AP`).
+- Dit wachtwoord staat uitsluitend op flash en wordt nooit via HTTP-API of web-diagnoselog blootgesteld — alleen lokaal over USB (`OTN?AP`). USB toont altijd het wachtwoord van de hotspot die nu actief is, ook als opslaan op flash mislukt.
+- De hotspot is nooit open: zonder geldig WPA2-wachtwoord start hij niet.
+- Het diagnosebestand (*Systeem → Diagnose downloaden*) bevat alleen vooraf aangewezen velden, zonder wachtwoorden, sleutels, netwerknamen of adressen.
+
+### DNS
+- Met **Alleen externe DNS-servers gebruiken** (standaard uit, Quad9 ingevuld) bepaalt de router niet meer welke DNS-server antwoordt. De vragen zelf zijn **niet versleuteld** en dus leesbaar en vervalsbaar op het netwerk. De bescherming tegen een verkeerd adres blijft de TLS-certificaatcontrole; gebruik daarom HTTPS.
 
 ### 4. Firmware-updates (OTA) & digitale ondertekening
 - Sinds `OTN-1.5.3` worden manifesten en geüploade firmware alleen geaccepteerd met een geldige **ECDSA P-256**-handtekening van een sleutel in `include/ota_trusted_keys.h`. Zie [docs/ota-ondertekening.md](docs/ota-ondertekening.md) voor formaat, sleutelbeheer, rotatie en herstel.

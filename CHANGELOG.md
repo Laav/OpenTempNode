@@ -2,6 +2,45 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-1.5.4` (stable)
+
+**Connectivity, Stability & Recovery Update.** Het apparaat blijft werken en bereikbaar bij lange WiFi- of serverstoringen en herstelt zelf. Bestaande instellingen, de API-payload en de partitie-indeling blijven gelijk.
+
+### Nieuw
+- **Nieuwe WiFi-gegevens worden eerst getest.** Werken ze niet, dan komt het vorige netwerk terug. *Toch opslaan* kan voor een netwerk dat nu niet in de buurt is.
+- **Alleen externe DNS-servers gebruiken** (vinkje onder *Netwerk*, standaard uit, Quad9 ingevuld). Namen die alleen de router kent, werken dan niet meer. DNS-vragen blijven onversleuteld.
+- **Netwerkdiagnose** onder *Systeem*, met een downloadbaar diagnosebestand zonder wachtwoorden, netwerknamen of adressen.
+
+### Gewijzigd gedrag
+- **Webinterface:** elke actie eindigt met een duidelijk resultaat. Bij een wegvallende verbinding blijven tabblad en invoer staan en gaat de pagina vanzelf verder.
+- **`/api/ota/check` en `/api/ota/install`** antwoorden met `409` en `Retry-After: 3` terwijl het apparaat een meting verstuurt. De webinterface probeert het zelf opnieuw; eigen scripts moeten dat ook doen.
+- **`/api/wifi/scan`** geeft `202` met een lege lijst zolang het zoeken loopt. Met `?v=2` staat de toestand in het antwoord.
+- **`POST /api/config`** met nieuwe WiFi-gegevens slaat die pas op als ze werken. Met `?wifi_force=1` worden ze direct opgeslagen.
+- **Strengere controle bij wijzigen:** WiFi-naam maximaal 32 bytes, WiFi-wachtwoord 8 tot 63 tekens (of leeg), beheerwachtwoord 8 tot 64 tekens. Bestaande waarden blijven werken.
+
+### Fixed
+- **WiFi en nood-hotspot:** één nieuwe, volledig geteste besturing vervangt de losse regels. Een telefoon die alleen verbonden is, houdt het herstel niet meer minutenlang op. Een instabiel netwerk schakelt de hotspot niet meer steeds aan en uit. Een mislukte hotspotstart wordt opgemerkt en herhaald.
+- **Instellingen:** worden pas actief als ze echt zijn opgeslagen. Bij stroomuitval blijft altijd een volledige oude of nieuwe versie over.
+- **USB (`OTN?AP`)** toont altijd het wachtwoord van de actieve hotspot, ook bij problemen met het flashgeheugen.
+- **Inlogvenster van telefoons en Windows:** geen omleidingen of inlogvragen meer op vreemde hostnamen; de pagina legt uit hoe je de gewone browser gebruikt.
+- **WiFi-scan** blokkeert het apparaat niet meer en maakt onderscheid tussen bezig, mislukt en niets gevonden.
+- **"Antwoord onvolledig ontvangen (0 B, code -10)" op ESP8266:** als het antwoord en het afsluiten van de verbinding tegelijk binnenkwamen, gaf de ESP8266-core het antwoord niet door. Een onderbroken updatecontrole wordt één keer herhaald.
+- **Tijdserver:** de namen van de tijdservers konden na een wijziging naar vrijgegeven geheugen wijzen.
+- **Verzenden:** `Retry-After` wordt gevolgd (maximaal 1 uur), een antwoord op oude API-instellingen telt niet meer mee en een testverzending verandert de gewone tellers niet.
+- **Meetbuffer:** metingen die door een herstart zonder kloktijd vervallen, worden geteld en gemeld.
+- **BMP280/BME280:** na een leesfout wordt de sensor opnieuw herkend, zodat een vervangende sensor zijn eigen kalibratie krijgt.
+- **Flasherpagina:** toont niet langer het wachtwoord van de vorige sensor als het uitlezen van de volgende mislukt.
+
+### Beveiliging
+- **Inlogblokkade per IP-adres:** één apparaat kan niet langer alle beheerders buitensluiten.
+- **Eerste installatie** werkt alleen via het eigen adres van het apparaat (bescherming tegen DNS-rebinding).
+- Ondertekende updates, TLS-controle, Digest en Basic voor bestaande scripts zijn ongewijzigd.
+
+### CI & tests
+- Nieuw: tests voor WiFi-besturing, stroomuitval bij opslaan, inlogblokkade en de webinterface in een echte browser. De simulatie van 90 dagen gebruikt nu de echte WiFi-besturing.
+- Beta-releases laten voortaan alle bestanden van de stabiele flasherpagina staan.
+- **Niet uitgevoerd:** tests op fysieke hardware. Zie [`docs/hardwaretestplan.md`](docs/hardwaretestplan.md).
+
 ## `OTN-1.5.3` (stable)
 
 **Advanced Reliability, Architecture & OTA Security Update.** Bestaande instellingen, de API-payload en de partitie-indeling blijven gelijk.

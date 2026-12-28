@@ -1,4 +1,4 @@
-# Overzicht foutcodes – OpenTempNode (`OTN-1.5.3`)
+# Overzicht foutcodes – OpenTempNode (`OTN-1.5.4`)
 
 Centrale naslaggids voor alle API-, transport-, sensor- en OTA-foutcodes die in `/api/status`, de tabbladen *Status* / *Systeem* en de seriële console voorkomen.
 
@@ -14,6 +14,7 @@ Centrale naslaggids voor alle API-, transport-, sensor- en OTA-foutcodes die in 
 | `408` | `timeout` | Nee | `5→15→30→60→300 s` (+ jitter) | Server time-out |
 | `422` | `endpoint` | Ja | Regulier interval (min. 300 s) | Meting niet verwerkt door server (controleer sensorregistratie/data) |
 | `429` | `rate_limit` | Nee | `60→120→300 s` (+ jitter) | Te veel verzoeken (rate limit) |
+| `429` / `503` met `Retry-After` | – | Nee | De gevraagde wachttijd, maximaal 1 uur | Alleen een aantal seconden wordt herkend, geen datum |
 | `500` / `502` / `503` | `server` | Nee | `5→15→30→60→300 s` (+ jitter) | Tijdelijke server-/gatewayfout |
 | `504` | `timeout` | Nee | `5→15→30→60→300 s` (+ jitter) | Gateway time-out |
 
@@ -34,7 +35,7 @@ Centrale naslaggids voor alle API-, transport-, sensor- en OTA-foutcodes die in 
 | `-1` .. `-10` | `dns` / `connect` | Verbindings-, socket- of DNS-fout (zie fouttekst) |
 | `-11` | `timeout` | HTTP/TCP read time-out |
 | `-100` | `tls` | TLS/certificaatfout of NTP nog niet gesynchroniseerd (strikte validatie; geen `setInsecure()` fallback) |
-| `-102` | `connect` | `httpGet()`-antwoord te groot (`> 4096 B`, ook bij chunked encoding) of onvolledig ontvangen |
+| `-102` | `connect` | `httpGet()`-antwoord te groot (`> 4096 B`, ook bij chunked encoding) of onvolledig ontvangen (vanaf `OTN-1.5.4` pas na één nieuwe poging) |
 
 ## 4. Lokale webinterface HTTP-codes
 
@@ -42,11 +43,12 @@ Centrale naslaggids voor alle API-, transport-, sensor- en OTA-foutcodes die in 
 | :--- | :--- |
 | `400` | Ongeldige invoer, te groot JSON-bestand (`> 512 B` setup / `> 2048 B` config/import) of geen update beschikbaar voor dit bordje |
 | `401` | Inloggen vereist (HTTP Digest) |
-| `403` | Onjuiste `Origin`/`Referer` (CSRF-beveiliging), setup al voltooid, of ontbrekend admin-wachtwoord |
-| `409` | Er loopt al een asynchrone testverzending |
+| `403` | Onjuiste `Origin`/`Referer` (CSRF-beveiliging), setup al voltooid, ontbrekend admin-wachtwoord, of tijdens de eerste installatie geopend via een vreemde hostnaam (gebruik het IP-adres) |
+| `409` | Er loopt al een testverzending of WiFi-test, of het apparaat verstuurt net een meting. De webinterface probeert het zelf opnieuw (`Retry-After: 3`) |
 | `428` | Eerste installatie nog niet afgerond — stel eerst een beheerwachtwoord in op `/api/setup` |
-| `429` | Brute-forceblokkade na 5 mislukte loginpogingen (`Retry-After`: `15→30→60→300 s`) |
+| `429` | Inlogblokkade na 5 mislukte pogingen vanaf hetzelfde IP-adres (`Retry-After`: `15→30→60→300 s`). Andere beheerders kunnen blijven inloggen |
 | `500` | Opslag-/OTA-fout (bijv. LittleFS schrijffout, mislukte factory reset, geweigerde `.bin`-header of handtekening) |
+| `503` | WiFi-scan mislukt, of het apparaat staat op het punt te herstarten |
 | `502` | Updatemanifest niet opgehaald of geweigerd, of pull-OTA-download, headervalidatie of SHA-256-verificatie mislukt |
 
 ### Meldingen over ondertekening
@@ -58,7 +60,24 @@ Centrale naslaggids voor alle API-, transport-, sensor- en OTA-foutcodes die in 
 | `Laatste update startte niet goed en is teruggedraaid naar deze versie` | Automatische rollback op ESP32. Zie [ota-ondertekening.md](ota-ondertekening.md#automatisch-terugdraaien-esp32-en-esp32-s3). |
 | `Meetbuffer vol; oudste metingen vervallen` | De storing duurde langer dan de buffer kan opvangen. |
 
-## 5. Sensorstatussen
+## 5. WiFi (`wifi_last_fail`, `wifi_test_fail`)
+
+| Waarde | Betekenis / actie |
+| :--- | :--- |
+| `not_found` | Netwerk niet gevonden: naam, afstand of 5 GHz-netwerk (alleen 2,4 GHz wordt ondersteund) |
+| `auth_failed` | Router weigert het wachtwoord |
+| `no_ip` | Wel gekoppeld, geen adres van de DHCP-server van de router |
+| `timeout` | Geen antwoord van de router binnen de tijd |
+| `lost` | Bestaande verbinding viel weg |
+
+| Melding | Betekenis / actie |
+| :--- | :--- |
+| `Hotspot starten mislukt; nieuwe poging volgt` | Het apparaat probeert het zelf opnieuw, met oplopende pauzes. Zie `ap_start_failures`. |
+| `Hotspot-wachtwoord niet opgeslagen; …` | Probleem met het flashgeheugen. `OTN?AP` via USB geeft altijd het wachtwoord van de actieve hotspot. |
+| `Nieuwe WiFi-instellingen werken niet; vorige worden hersteld` | De wijziging is niet opgeslagen. |
+| `Geen geheugen voor de verzendtaak; …` | De ESP32 verzendt vanuit de hoofdlus; de webinterface kan tijdens een verzending even wachten. |
+
+## 6. Sensorstatussen
 
 | Status | Betekenis / actie |
 | :--- | :--- |

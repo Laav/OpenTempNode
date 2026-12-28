@@ -46,6 +46,10 @@ ApiClassification classifyApiResponse(int statusCode, bool tlsUsed, const std::s
 uint32_t computeRetryDelayMs(ApiErrorKind kind, uint8_t consecutiveFailures,
                              uint32_t intervalSec, uint32_t jitterSeed);
 
+// Seconds from a Retry-After header, limited to an hour so that a wrong value cannot silence the
+// device. 0 when absent or not a plain number (the HTTP date form is not supported).
+uint32_t parseRetryAfterSec(const char* value);
+
 const char* apiErrorKindToString(ApiErrorKind kind);
 const char* apiReachabilityToString(ApiReachability reach);
 

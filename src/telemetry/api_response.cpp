@@ -223,6 +223,19 @@ uint32_t computeRetryDelayMs(ApiErrorKind kind, uint8_t consecutiveFailures,
   return baseMs + jitterMs;
 }
 
+uint32_t parseRetryAfterSec(const char* value) {
+  constexpr uint32_t kMaxSec = 3600;
+  if (!value) return 0;
+  while (*value == ' ') ++value;
+  uint32_t sec = 0;
+  const char* p = value;
+  for (; *p >= '0' && *p <= '9'; ++p) {
+    sec = std::min<uint32_t>(sec * 10 + static_cast<uint32_t>(*p - '0'), kMaxSec);
+  }
+  while (*p == ' ') ++p;
+  return *p == '\0' ? sec : 0;
+}
+
 const char* apiErrorKindToString(ApiErrorKind kind) {
   switch (kind) {
     case ApiErrorKind::None: return "none";

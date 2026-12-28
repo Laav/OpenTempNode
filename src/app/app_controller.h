@@ -35,10 +35,14 @@ class AppController {
   void pollTransfer();
   void finishTransfer(HttpResponse& res);
   void finishTestSend(const SendAttemptResult& result);
+  void finishObsoleteTransfer(const HttpResponse& res);
   void requeueInFlightSample();
   void keepForLater(const TelemetrySample& sample);
 
   // Offline buffer
+  bool radioReserved() const;
+  void onWifiAccepted(const std::string& ssid, const std::string& password);
+  void ensureApPassword();
   void applyBufferConfig();
   void restoreBuffer();
   void persistBuffer();
@@ -91,6 +95,9 @@ class AppController {
   uint32_t txHeapBefore_ = 0;
   bool txSampleObsolete_ = false;  // Device id changed while the request was running
 
+  bool txSettingsObsolete_ = false;  // Server or credentials changed while the request was running
+
+  std::string apiFingerprint_;
   std::string activeDeviceId_;
   bool wifiMissingLogged_ = false;
 

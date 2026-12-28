@@ -5,6 +5,13 @@ on:
     branches: [ main, master ]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test-native:
     runs-on: ubuntu-latest
@@ -106,7 +113,10 @@ jobs:
             src/security/base64.cpp \
             src/security/ecdsa_p256.cpp \
             src/security/hmac_helper.cpp \
+            src/network/wifi_machine.cpp \
+            src/network/wifi_util.cpp \
             src/security/http_auth.cpp \
+            src/security/login_guard.cpp \
             src/sensors/temp_filter.cpp \
             src/telemetry/api_response.cpp \
             src/telemetry/payload_builder.cpp \
@@ -129,11 +139,24 @@ jobs:
             src/ota/fw_image_check.cpp \
             src/ota/ota_signature.cpp \
             src/ota/semver.cpp \
+            src/network/wifi_machine.cpp \
+            src/network/wifi_util.cpp \
             src/security/http_auth.cpp \
+            src/security/login_guard.cpp \
             src/sensors/temp_filter.cpp \
             src/telemetry/api_response.cpp \
             src/telemetry/telemetry_buffer.cpp \
             -- -std=c++17 -DOTN_NATIVE_TEST=1 -DFW_VERSION=\"OTN-CI\" -Iinclude -Isrc ${EXTRA_INC}
+
+  test-web-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the web interface in Chrome against a simulated device
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "${RUNNER_TEMP}/ui" playwright-core@1.56.1
+          export NODE_PATH="${RUNNER_TEMP}/ui/node_modules" CHROME_PATH="$(command -v google-chrome)"
+          timeout 300 node test/web_ui/web_ui_test.js
 
   build-firmware:
     runs-on: ubuntu-latest

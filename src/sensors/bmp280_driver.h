@@ -23,6 +23,7 @@ class Bmp280Driver {
   bool initialized() const { return initialized_; }
 
  private:
+  Bmp280Reading measure();
   bool readBytes(uint8_t reg, uint8_t* buf, uint8_t len);
   bool writeByte(uint8_t reg, uint8_t val);
   bool readCalibration();

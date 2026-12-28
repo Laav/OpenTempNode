@@ -39,11 +39,13 @@ struct TelemetryStatus {
   bool lastTlsUsed = false;
   bool lastMflnNegotiated = false;
   bool lastErrorPermanent = false;
+  uint32_t retryAfterSec = 0;  // Asked for by the last response
   ApiErrorKind lastErrorKind = ApiErrorKind::None;
   ApiReachability apiReachability = ApiReachability::Unknown;
   bool tlsEverChecked = false;
   bool lastTlsOk = false;
   std::string lastTlsError;
+  bool reached = false;  // The server accepted something since boot or since its settings changed
   uint32_t successCount = 0;
   uint32_t failureCount = 0;
   uint8_t consecutiveFailures = 0;
@@ -61,8 +63,11 @@ class TelemetryClient {
   bool prepareRequest(const DeviceConfig& cfg, const CompatMeasurement& m, bool isTestSend,
                       const std::string& updateAvailableVersion, HttpRequest& req,
                       HttpResponse& failure);
-  // Classifies the response of a prepared request and updates status().
+  // Classifies the response of a prepared request and updates status(). A test request only tells
+  // whether the server can be reached; it never changes the counters, the last error or the retries.
   void completeRequest(HttpResponse& res, bool isTestSend);
+  // The server, path or credentials changed: errors of the old settings no longer count.
+  void onApiSettingsChanged();
   const TelemetryStatus& status() const { return status_; }
   uint32_t nextRetryDelayMs(uint32_t intervalSec = defaults::kDefaultIntervalSec,
                             uint32_t jitterSeed = 0) const;

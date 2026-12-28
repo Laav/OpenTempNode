@@ -78,6 +78,7 @@ bool ConfigStore::begin(const std::string& chipId) {
   initDefaultConfig(cfg_, chipId);
   loadedFromFlash_ = false;
   restoredFromBackup_ = false;
+  mainFileValid_ = false;
   lastLoadWarning_.clear();
 
   if (!storageBeginOp(ops_)) {
@@ -99,6 +100,7 @@ bool ConfigStore::begin(const std::string& chipId) {
       cfg_.otaManifestUrl = defaults::kDefaultOtaManifestUrl;
     }
     loadedFromFlash_ = true;
+    mainFileValid_ = true;
     lastLoadWarning_ = warn;
     return true;
   }
@@ -131,6 +133,8 @@ bool ConfigStore::begin(const std::string& chipId) {
         !storageWriteAtomicOp(ops_, defaults::kConfigFilePath, nullptr, restoreJson)) {
       appendWarning(lastLoadWarning_,
                     OTN_STR("terugschrijven naar /config.json mislukt (back-up behouden)"));
+    } else {
+      mainFileValid_ = true;
     }
     return true;
   }
@@ -153,10 +157,16 @@ bool ConfigStore::begin(const std::string& chipId) {
   return true;
 }
 
-bool ConfigStore::save(std::string& outError) {
-  sanitizeConfig(cfg_);
+bool ConfigStore::commit(DeviceConfig& candidate, std::string& outError) {
+  if (!write(candidate, outError)) return false;
+  cfg_ = candidate;
+  return true;
+}
+
+bool ConfigStore::write(DeviceConfig& cfg, std::string& outError) {
+  sanitizeConfig(cfg);
   std::string json;
-  if (!serializeConfigJson(cfg_, json, true)) {
+  if (!serializeConfigJson(cfg, json, true)) {
     outError = OTN_STR("Configuratie serialiseren mislukt");
     return false;
   }
@@ -164,10 +174,20 @@ bool ConfigStore::save(std::string& outError) {
     outError = OTN_STR("Configuratie te groot om veilig op te slaan");
     return false;
   }
-  if (!storageWriteAtomicOp(ops_, defaults::kConfigFilePath, defaults::kConfigBackupPath, json)) {
-    outError = OTN_STR("Schrijven naar LittleFS mislukt");
+  if (mainFileValid_) {
+    // Nothing changed: spare the flash, and keep the backup one real change behind.
+    std::string stored;
+    if (readConfigFile(ops_, defaults::kConfigFilePath, stored) && stored == json) {
+      outError.clear();
+      return true;
+    }
+  }
+  if (!storageWriteAtomicOp(ops_, defaults::kConfigFilePath,
+                            mainFileValid_ ? defaults::kConfigBackupPath : nullptr, json)) {
+    outError = OTN_STR("Opslaan in het flashgeheugen mislukt; de vorige instellingen blijven actief");
     return false;
   }
+  mainFileValid_ = true;
   loadedFromFlash_ = true;
   outError.clear();
   return true;
@@ -180,29 +200,22 @@ bool ConfigStore::factoryReset(const std::string& chipId, std::string& outError)
     return false;
   }
 
-  bool ok = true;
-  auto removeChecked = [&](const char* path) {
-    if (!storageExistsOp(ops_, path)) return;
+  // The main file goes last. In any other order, an interruption would leave a backup behind that
+  // the next boot restores, including the passwords that the user wanted to erase.
+  // /config.tmp is a leftover of OTN-1.4.0 and earlier.
+  for (const char* path : {defaults::kConfigBackupPath, defaults::kConfigTmpPath, "/config.tmp",
+                           defaults::kConfigFilePath}) {
+    if (!storageExistsOp(ops_, path)) continue;
     if (!storageRemoveOp(ops_, path) || storageExistsOp(ops_, path)) {
-      if (!outError.empty()) outError += "; ";
-      outError += std::string("verwijderen van ") + path + " mislukt";
-      ok = false;
+      outError = OTN_STR("Fabrieksreset niet voltooid: verwijderen van ") + path + " mislukt";
+      return false;
     }
-  };
-
-  removeChecked(defaults::kConfigFilePath);
-  removeChecked(defaults::kConfigBackupPath);
-  removeChecked(defaults::kConfigTmpPath);
-  // Also clean up any legacy temporary file left by OTN-1.4.0 or earlier.
-  removeChecked("/config.tmp");
-
-  if (!ok) {
-    return false;
   }
 
   initDefaultConfig(cfg_, chipId);
   loadedFromFlash_ = false;
   restoredFromBackup_ = false;
+  mainFileValid_ = false;
   lastLoadWarning_.clear();
   return true;
 }

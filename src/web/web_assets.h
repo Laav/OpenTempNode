@@ -185,6 +185,8 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
   </nav>
 </div>
 <main>
+  <div id="offline" class="msg bad hide" role="alert"></div>
+  <div id="netInfo" class="msg info hide"><span id="netInfoTxt"></span><button id="btnForceWifi" class="btn sec hide" type="button" onclick="forceWifi()">Toch opslaan</button><button id="btnCloseTest" class="btn sec hide" type="button" onclick="closeTest(_last.wifi_test_id);renderNet(_last)">Sluiten</button></div>
   <div id="msg" class="msg hide"></div>
   <section id="tab-setup" class="hide">
     <div class="card">
@@ -217,15 +219,16 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
           </div>
           <div>
             <label class="f" for="setup_wifi_pwd">WiFi-wachtwoord</label>
-            <input id="setup_wifi_pwd" type="password" maxlength="64" placeholder="Leeg bij open WiFi">
+            <input id="setup_wifi_pwd" type="password" maxlength="64" autocomplete="off" placeholder="Leeg bij open WiFi">
           </div>
         </div>
       </div>
 
       <div class="btn-bar">
-        <button class="btn ok" type="button" onclick="submitSetup()">Opslaan &amp; starten</button>
+        <button id="btnSetup" class="btn ok" type="button" onclick="submitSetup()">Opslaan &amp; starten</button>
         <button id="btnSetupReload" class="btn hide" type="button" onclick="location.reload()">Doorgaan naar inloggen</button>
       </div>
+      <div id="setupDone" class="note-box hide"></div>
     </div>
   </section>
 
@@ -301,7 +304,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         </div>
         <div>
           <label class="f" for="wifi_password">WiFi-wachtwoord</label>
-          <input id="wifi_password" type="password" maxlength="64" placeholder="Leeg laten om huidige te behouden">
+          <input id="wifi_password" type="password" maxlength="64" autocomplete="off" placeholder="Leeg laten om huidige te behouden">
           <div class="hint" id="wifiPwdHint"></div>
         </div>
       </div>
@@ -323,9 +326,20 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         </div>
       </div>
       <div class="btn-bar">
-        <button class="btn" onclick="saveWifi()">WiFi opslaan</button>
+        <button class="btn" onclick="saveWifi()">Testen en opslaan</button>
         <button class="btn bad" onclick="if(confirm('WiFi-wachtwoord wissen (bijv. voor een open netwerk)?'))saveCfg({clear_wifi_password:true})">WiFi-wachtwoord wissen</button>
       </div>
+      <div class="hint">Nieuwe WiFi-gegevens worden eerst geprobeerd. Werken ze niet, dan gaat het apparaat terug naar het huidige netwerk.</div>
+    </div>
+    <div class="card">
+      <h3>DNS-servers</h3>
+      <label class="chk"><input type="checkbox" id="dns_external" onchange="toggleDns()"> Alleen externe DNS-servers gebruiken (niet die van de router)</label>
+      <div id="dnsRow" class="row">
+        <div><label class="f" for="dns_server_1">DNS-server 1</label><input id="dns_server_1" maxlength="15" inputmode="decimal" placeholder="9.9.9.9"></div>
+        <div><label class="f" for="dns_server_2">DNS-server 2 (optioneel)</label><input id="dns_server_2" maxlength="15" inputmode="decimal" placeholder="149.112.112.112"></div>
+      </div>
+      <div class="hint">Standaard ingevuld: Quad9. Namen die alleen je router kent (zoals <code>server.lan</code>) werken dan niet meer; gebruik daarvoor een IP-adres. Blokkeert je netwerk externe DNS, dan zijn de API en de tijdserver onbereikbaar. Deze webinterface blijft altijd werken.</div>
+      <div class="btn-bar"><button class="btn" onclick="saveDns()">DNS opslaan</button></div>
     </div>
   </section>
 
@@ -457,11 +471,26 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         <tr><td>NTP gesynchroniseerd</td><td id="yNtp">-</td></tr>
       </table>
     </div>
+    <div class="card tbl-card">
+      <h3>Netwerkdiagnose</h3>
+      <table>
+        <tr><td>Toestand</td><td id="nPhase">-</td></tr>
+        <tr><td>Radio / kanaal</td><td id="nRadio">-</td></tr>
+        <tr><td>IP-adres via DHCP</td><td id="nDhcp">-</td></tr>
+        <tr><td>Verbindingspogingen</td><td id="nTries">-</td></tr>
+        <tr><td>Reden laatste onderbreking</td><td id="nReason">-</td></tr>
+        <tr><td>Duur huidige storing</td><td id="nOut">-</td></tr>
+        <tr><td>Hotspot</td><td id="nAp">-</td></tr>
+        <tr class="no-bdr"><td>DNS / verzenden</td><td id="nTx">-</td></tr>
+      </table>
+      <div class="btn-bar"><button class="btn sec" type="button" onclick="exportDiag()">Diagnose downloaden</button></div>
+      <div class="hint">Het bestand bevat geen wachtwoorden, sleutels, netwerknamen of adressen.</div>
+    </div>
     <div class="card">
       <h3>Recente meldingen</h3>
       <div id="yDebugNote" class="note-box hide" style="margin:0 0 10px"><strong>BETA DEBUG actief:</strong> uitgebreide sensor-, netwerk- en heap-logging (24 regels + RTC/flash snapshot).</div>
       <pre id="yLog">Laden...</pre>
-      <div class="hint" style="margin-top:6px">Toont maximaal de laatste 10 meldingen met bordtijd (<code>HH:MM:SS</code>) zodra NTP actief is; daarvóór uptime in seconden.</div>
+      <div class="hint" style="margin-top:6px">Toont maximaal de laatste 10 meldingen met bordtijd (<code>HH:MM:SS</code>) zodra NTP actief is; daarvóór uptime in seconden. <code>(3x)</code>: dezelfde melding kwam drie keer voor.</div>
       <div id="yPrevLogWrap" class="hide" style="margin-top:12px">
         <div class="hint" style="margin-bottom:5px"><strong>Opgeslagen log vóór laatste TX/herstart:</strong></div>
         <pre id="yPrevLog"></pre>
@@ -693,6 +722,50 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
 <div id="toast" class="hide" role="status" aria-live="polite"></div>
 <script>
 const $=id=>document.getElementById(id),val=id=>$(id).value;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const _busy={};
+let _last=null,_statusReq=null,_pollTimer=null,_fails=0,_waiting=false,_usedAt=Date.now(),_savedSsid='',_msgTimer=null,_testing=false;
+['pointerdown','keydown'].forEach(e=>addEventListener(e,()=>{_usedAt=Date.now();},{passive:true}));
+// Every request ends: with an answer or with a clear error
+async function api(url,opt={},ms=15000){
+  const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),ms);
+  try{
+    const r=await fetch(url,{credentials:'same-origin',...opt,signal:ctl.signal});
+    const txt=await r.text();
+    let d={};try{d=JSON.parse(txt);}catch{if(r.ok)throw new Error('kapot');}
+    return {ok:r.ok,status:r.status,d};
+  }catch(e){
+    throw new Error(e.name==='AbortError'?'Het apparaat antwoordt niet op tijd. Probeer het zo opnieuw.'
+      :e.message==='kapot'?'Het antwoord van het apparaat is niet compleet ontvangen. Probeer het opnieuw.'
+      :'Geen verbinding met het apparaat. Controleer of je op hetzelfde netwerk zit.');
+  }finally{clearTimeout(t);}
+}
+const post=(url,obj,ms)=>api(url,obj===undefined?{method:'POST'}:{method:'POST',headers:{'Content-Type':'application/json'},body:typeof obj==='string'?obj:JSON.stringify(obj)},ms);
+// Runs one action at a time per key: a double click does nothing
+async function once(key,fn){
+  if(_busy[key])return;
+  const ev=window.event,b=ev&&(ev.submitter||ev.currentTarget),btn=b&&b.tagName==='BUTTON'?b:null;
+  _busy[key]=true;if(btn)btn.disabled=true;
+  try{await fn();}catch(e){msg(e.message||'Actie mislukt','bad');}
+  finally{_busy[key]=false;if(btn)btn.disabled=false;updateOtaAdminUi();}
+}
+// 409: the device is sending a measurement. Try again for a while instead of failing.
+async function whenIdle(call,note){
+  for(let i=0;;i++){
+    const r=await call();
+    if(r.status!==409||i>=12)return r;
+    if(note)note(r.d.error||'Even wachten...');
+    await sleep(3000);
+  }
+}
+const utf8Len=t=>new TextEncoder().encode(t).length;
+function wifiError(ssid,pwd){
+  if(utf8Len(ssid)>32)return 'De WiFi-naam is te lang (maximaal 32 bytes; é of een emoji telt voor meer).';
+  const n=utf8Len(pwd);
+  if(pwd&&!(n>=8&&n<=63)&&!/^[0-9a-f]{64}$/i.test(pwd))return 'Een WiFi-wachtwoord heeft 8 tot 63 tekens. Laat het leeg bij een open netwerk.';
+  return '';
+}
+function toggleDns(){$('dnsRow').classList.toggle('hide',!$('dns_external').checked);}
 let _toastTimer=null,_curTab='status',_curFav='',_pageLoadedAt='';
 function setFavicon(hex){
   if(_curFav===hex)return;_curFav=hex;
@@ -709,7 +782,7 @@ function showToast(t,cls='ok',ms=4500){
   if(_toastTimer)clearTimeout(_toastTimer);
   _toastTimer=setTimeout(()=>el.classList.add('hide'),ms);
 }
-function msg(t,cls='ok'){const m=$('msg');m.textContent=t;m.className='msg '+cls;showToast(t,cls,5000);setTimeout(()=>m.classList.add('hide'),7000);}
+function msg(t,cls='ok'){const m=$('msg');m.textContent=t;m.className='msg '+cls;showToast(t,cls,5000);clearTimeout(_msgTimer);_msgTimer=setTimeout(()=>m.classList.add('hide'),cls==='bad'?15000:7000);}
 function selectTab(t){
   const btn=document.querySelector(`#tabs button[data-t="${t}"]`);
   const sec=$('tab-'+t);
@@ -785,9 +858,69 @@ function toggleSensorPins(){
   if($('calHumWrap'))$('calHumWrap').classList.toggle('hide',st!=='dht22');
   if($('calPresWrap'))$('calPresWrap').classList.toggle('hide',st!=='bmp280');
 }
-async function loadStatus(){
-  let r;try{r=await fetch('/api/status',{credentials:'same-origin'});}catch{return;}
-  if(!r.ok)return;const d=await r.json();
+function showOffline(txt){$('offline').textContent=txt;$('offline').classList.toggle('hide',!txt);}
+// At most one status request at a time; every caller gets the running one
+function loadStatus(){
+  return _statusReq||(_statusReq=fetchStatus().finally(()=>{_statusReq=null;}));
+}
+async function fetchStatus(){
+  let r;
+  try{r=await api('/api/status'+(Date.now()-_usedAt<60000?'?active=1':''),{},12000);}
+  catch(e){
+    if(++_fails>=2&&!_waiting)showOffline(_testing
+      ?'Het apparaat probeert het andere WiFi-netwerk en is daar misschien al. Het nieuwe adres staat in je router. Lukt het niet, dan komt het apparaat hier vanzelf terug.'
+      :e.message+' Deze pagina blijft het proberen; je invoer blijft staan.');
+    return false;
+  }
+  if(!r.ok){
+    if(!_waiting)showOffline(r.status===401?'Je bent niet meer ingelogd. Herlaad de pagina om opnieuw in te loggen.':(r.d.error||'Status ophalen mislukt'));
+    return false;
+  }
+  if(_fails>=2&&!_waiting)showToast('Verbinding met het apparaat is hersteld','ok');
+  _fails=0;showOffline('');
+  _last=r.d;
+  renderStatus(r.d);
+  return true;
+}
+async function poll(){
+  clearTimeout(_pollTimer);
+  if(!_waiting&&!document.hidden)await loadStatus();
+  clearTimeout(_pollTimer);
+  _pollTimer=setTimeout(poll,(_fails||_testing)?3000:10000);
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&_last)poll();});
+const _reasons={2:'aanmelding verlopen',4:'te lang stil',6:'niet aangemeld',7:'niet verbonden',15:'wachtwoord geweigerd',200:'signaal van router kwijt',201:'netwerk niet gevonden',202:'aanmelden mislukt',203:'router weigert verbinding',204:'wachtwoord geweigerd',205:'verbinden mislukt'};
+const _failTxt={none:'-',not_found:'netwerk niet gevonden',auth_failed:'wachtwoord geweigerd',no_ip:'geen IP-adres gekregen (DHCP)',timeout:'geen antwoord van de router',lost:'verbinding verbroken'};
+const _phases={not_configured:'Geen WiFi ingesteld',connecting:'Verbinden',waiting_ip:'Wacht op IP-adres',connected:'Verbonden',lost:'Verbinding verbroken; opnieuw verbinden',setup_ap:'Setup-hotspot actief',fallback_ap:'Nood-hotspot actief',ap_session:'Beheer via hotspot; WiFi-pogingen wachten even',reconnecting:'Nieuwe WiFi-poging, hotspot blijft aan',testing:'Nieuwe WiFi-instellingen testen',restoring:'Vorige WiFi-instellingen herstellen'};
+// Remembers which failed test the user has seen; a new test shows its own result
+function closeTest(id){sessionStorage.setItem('otn_closed',id);}
+function renderNet(d){
+  const hot=d.reached_via==='hotspot',ip=`http://${d.ip}/`;
+  let t='',cls='info',force=false;
+  const wasTesting=_testing;
+  _testing=d.wifi_test==='running';if(_testing)closeTest('');
+  if(_testing)t='De nieuwe WiFi-instellingen worden geprobeerd. Dit duurt hooguit een halve minuut...';
+  else if(d.wifi_test==='failed'&&String(d.wifi_test_id)!==sessionStorage.getItem('otn_closed')&&(d.wifi_test_restored||!d.wifi_connected)){
+    cls='bad';force=!!d.wifi_test_restored&&!!val('wifi_ssid')&&(val('wifi_ssid')!==_savedSsid||!!val('wifi_password'));
+    t=`De nieuwe WiFi-instellingen werken niet: ${_failTxt[d.wifi_test_fail]||'onbekende reden'}. `+(d.wifi_test_restored?'De vorige instellingen zijn weer actief.':'Controleer naam en wachtwoord; de hotspot blijft beschikbaar.');
+  }else if(d.wifi_test==='ok'&&!d.wifi_test_stored){cls='bad';t='De nieuwe WiFi-instellingen werken, maar konden niet worden opgeslagen. Na een herstart gelden de oude weer.';}
+  else if(hot&&d.wifi_connected){cls='ok';t=`WiFi werkt. Verbind je telefoon of computer weer met je eigen netwerk en open ${ip}`+(d.ap_closing_sec?` De hotspot sluit over ongeveer ${d.ap_closing_sec} s.`:'');}
+  else if(hot)t=d.ap_reason==='setup'?'Je beheert dit apparaat via de setup-hotspot. Stel op Netwerk je WiFi in.'
+    :`Je beheert dit apparaat via de nood-hotspot, want de WiFi is onbereikbaar (${_failTxt[d.wifi_last_fail]||'-'}).`+(d.wifi_next_retry_sec?` Volgende poging over ${d.wifi_next_retry_sec} s.`:'');
+  if(wasTesting&&d.wifi_test==='ok'){msg(`WiFi werkt en is opgeslagen. Adres: ${ip}`,'ok');loadCfg(['wifi_ssid','wifi_password']);}
+  $('netInfoTxt').textContent=t;$('netInfo').className='msg '+cls+(t?'':' hide');
+  $('btnForceWifi').classList.toggle('hide',!force);$('btnCloseTest').classList.toggle('hide',cls!=='bad'||!d.wifi_test_restored);
+  $('nPhase').textContent=_phases[d.wifi_phase]||d.wifi_phase||'-';
+  $('nRadio').textContent=`${({sta:'WiFi',ap:'hotspot',ap_sta:'WiFi + hotspot',off:'uit'})[d.wifi_mode]||'-'} • kanaal ${d.wifi_channel||'-'}`;
+  $('nDhcp').textContent=({ok:'Ontvangen',waiting:'Wacht op router',none:'-'})[d.wifi_dhcp]||'-';
+  $('nTries').textContent=`${d.wifi_attempts||0} • laatste fout: ${_failTxt[d.wifi_last_fail]||'-'}`+(d.wifi_next_retry_sec?` • volgende over ${d.wifi_next_retry_sec} s`:'');
+  $('nReason').textContent=d.wifi_disconnect_reason?`${_reasons[d.wifi_disconnect_reason]||'overig'} (code ${d.wifi_disconnect_reason})`:'-';
+  $('nOut').textContent=d.wifi_outage_sec?fmtUp(d.wifi_outage_sec):'Geen storing';
+  $('nAp').textContent=(d.ap_active?`${d.ap_reason==='setup'?'Setup':'Nood'}-hotspot, ${fmtUp(d.ap_uptime_sec||0)} aan, ${d.ap_clients||0} verbonden`:'Uit')+(d.ap_start_failures?` • ${d.ap_start_failures} mislukte starts`:'');
+  $('nTx').textContent=`DNS: ${d.dns_external?'extern':'router'} • ${d.tx_busy?'verzendt nu':(d.tx_background?'op de achtergrond':'om de beurt met de webinterface')}`;
+}
+function renderStatus(d){
+  renderNet(d);
   const devName=d.device_name||'OpenTempNode';
   $('hdrName').textContent=devName;
   setPageTitle(devName);
@@ -834,7 +967,7 @@ async function loadStatus(){
   if(hasFail)$('sLastFail').textContent=fmtTime(d.last_fail_epoch,d.last_fail_uptime);
   const nMap={synced:['Gesynchroniseerd','pill-ok'],failed:['Synchronisatie mislukt','pill-bad'],not_synced:['Nog niet gesynchroniseerd','pill-warn']};
   const nInfo=nMap[d.ntp_status]||(d.ntp_synced?nMap.synced:nMap.not_synced);
-  setPill($('cmWifi'),d.wifi_connected?'Verbonden':(d.ap_active?'Verbinden...':'Niet verbonden'),d.wifi_connected?'pill-ok':'pill-warn');
+  setPill($('cmWifi'),d.wifi_connected?'Verbonden':(d.wifi_phase==='setup_ap'?'Niet ingesteld':(d.wifi_status||'Niet verbonden')),d.wifi_connected?'pill-ok':'pill-warn');
   setPill($('cmIp'),d.ip_ok?d.ip:'Niet beschikbaar',d.ip_ok?'pill-ok':'pill-mut');
   setPill($('cmNtp'),nInfo[0],nInfo[1]);
   const aMap={reachable:['Bereikbaar','pill-ok'],auth_error:['Authenticatiefout','pill-bad'],endpoint_error:['Endpointfout','pill-bad'],unreachable:['Niet bereikbaar','pill-bad'],unknown:['Nog niet gecontroleerd','pill-mut']};
@@ -849,7 +982,7 @@ async function loadStatus(){
   }else{$('sHttp').textContent='-';}
   $('sTxStats').textContent=`${d.tx_ok} / ${d.tx_fail}`;
   $('rowBuf').classList.toggle('hide',!d.buffer_enabled);
-  $('sBuf').textContent=`${d.buffer_count||0} van ${d.buffer_capacity||0} wachtend • ${d.buffer_dropped||0} vervallen`;
+  $('sBuf').textContent=`${d.buffer_count||0} van ${d.buffer_capacity||0} wachtend • ${d.buffer_dropped||0} vervallen`+(d.buffer_without_time?` • ${d.buffer_without_time} nog zonder kloktijd`:'');
   if(d.ota_update_available){
     setPill($('sOta'),`Update beschikbaar: ${d.ota_latest_version} (${d.ota_channel})`,'pill-warn');
   }else{$('sOta').textContent=d.ota_message||'Geen controle uitgevoerd';}
@@ -878,7 +1011,7 @@ async function loadStatus(){
   $('wLastConn').textContent=fmtTime(d.last_wifi_connect_epoch||0,d.last_wifi_connect_uptime||0);
   $('wLastDisc').textContent=fmtTime(d.last_wifi_disconnect_epoch||0,d.last_wifi_disconnect_uptime||0);
   setPill($('wNtp'),nInfo[0],nInfo[1]);
-  $('wAp').textContent=d.ap_active?`${d.ap_ssid} (${d.ap_ip})`:'Uit';
+  $('wAp').textContent=d.ap_active?`${d.ap_ssid} (${d.ap_ip})`+(d.ap_closing_sec?` • sluit over ${d.ap_closing_sec} s`:''):'Uit';
   $('yFw').textContent=d.firmware_version;$('yHw').textContent=d.hardware_type;
   $('yId').textContent=`${d.chip_id} / ${d.mac}`;
   $('yPart').textContent=`${d.partition} (rollback: ${d.hw_rollback?'ja':'nee'})${d.ota_pending_verify?' • update wordt gecontroleerd':''}${d.ota_rolled_back?' • laatste update teruggedraaid':''}`;
@@ -918,38 +1051,48 @@ async function loadStatus(){
     dl.append(s1,a1,s2,a2);
   }
 }
-async function loadCfg(){
-  let r;try{r=await fetch('/api/config',{credentials:'same-origin'});}catch{return;}
-  if(!r.ok)return;const c=await r.json();
-  ['device_name','device_id','sensor_type','onewire_pin','i2c_sda_pin','i2c_scl_pin','temp_offset_c','hum_offset_pct','pres_offset_hpa','interval_sec','api_host','api_path','api_port','timeout_sec','auth_mode','wifi_ssid','wifi_tx_power','admin_user','ota_manifest_url','ota_check_days','ota_channel'].forEach(k=>{if($(k))$(k).value=c[k]??'';});
-  $('api_enabled').checked=!!c.api_enabled;$('buffer_enabled').checked=!!c.buffer_enabled;$('api_hmac').checked=!!c.api_hmac;
-  $('api_https').value=c.api_https?'true':'false';
-  $('ota_check_enabled').checked=!!c.ota_check_enabled;
-  $('ota_report_header').checked=!!c.ota_report_header;
-  toggleOtaDays();toggleSensorPins();toggleAuthMode();
+// With `only`, just the fields that were saved are refreshed: input elsewhere on the page stays
+async function loadCfg(only){
+  let r;try{r=await api('/api/config');}catch{return false;}
+  if(!r.ok)return false;const c=r.d,want=k=>!only||only.includes(k);
+  ['device_name','device_id','sensor_type','onewire_pin','i2c_sda_pin','i2c_scl_pin','temp_offset_c','hum_offset_pct','pres_offset_hpa','interval_sec','api_host','api_path','api_port','timeout_sec','auth_mode','wifi_ssid','wifi_tx_power','admin_user','ota_manifest_url','ota_check_days','ota_channel','dns_server_1','dns_server_2'].forEach(k=>{if($(k)&&want(k))$(k).value=c[k]??'';});
+  ['api_enabled','buffer_enabled','api_hmac','ota_check_enabled','ota_report_header','dns_external'].forEach(k=>{if(want(k))$(k).checked=!!c[k];});
+  if(want('api_https'))$('api_https').value=c.api_https?'true':'false';
+  ['wifi_password','api_key','hmac_secret','admin_password'].forEach(k=>{if(want(k))$(k).value='';});
+  _savedSsid=c.wifi_ssid||'';
+  toggleOtaDays();toggleSensorPins();toggleAuthMode();toggleDns();
   $('wifiPwdHint').textContent=c.wifi_password_set?'Status: wachtwoord ingesteld (verborgen).':'Status: geen wachtwoord ingesteld.';
   $('apiKeyHint').textContent=c.api_key_set?'Status: API-key ingesteld (verborgen).':'Status: geen API-key ingesteld.';
   $('hmacSecretHint').textContent=c.hmac_secret_set?'Status: HMAC-secret ingesteld (verborgen).':'Status: geen apart HMAC-secret ingesteld (verplicht voor modus Alleen HMAC-SHA256).';
   $('admHint').textContent=c.admin_password_set?'Status: admin-wachtwoord actief.':'Status: geen admin-wachtwoord ingesteld (open lokale toegang).';
   window._admSet=!!c.admin_password_set;
   updateOtaAdminUi();
-  $('wifi_password').value='';$('api_key').value='';$('hmac_secret').value='';$('admin_password').value='';
+  return true;
 }
-async function saveCfg(obj){
-  const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)});
-  const d=await r.json().catch(()=>({}));
-  if(r.ok){
-    const txt=d.message||'Instellingen opgeslagen';
-    showToast(txt,'ok',5000);
-    try{sessionStorage.setItem('otn_toast',JSON.stringify({t:txt,cls:'ok'}));sessionStorage.setItem('otn_tab',_curTab);}catch{}
-    setTimeout(()=>location.reload(),1200);
-  }else showToast(d.error||'Opslaan mislukt','bad',6000);
-}
+function saveCfg(obj,force){return once('save',async()=>{
+  const r=await post('/api/config'+(force?'?wifi_force=1':''),obj);
+  if(!r.ok){msg(r.d.error||'Opslaan mislukt; de vorige instellingen blijven actief','bad');return;}
+  msg(r.d.message||'Instellingen opgeslagen','ok');
+  // Keep the new WiFi fields on screen until the test has shown whether they work
+  await loadCfg(Object.keys(obj).filter(k=>!r.d.wifi_test||!k.startsWith('wifi_')));
+  if(r.d.wifi_test){_testing=true;closeTest('');}
+  setTimeout(poll,600);
+});}
 function saveWifi(){
-  const p={wifi_ssid:val('wifi_ssid'),wifi_password:val('wifi_password')};
+  const ssid=val('wifi_ssid'),pwd=val('wifi_password'),err=wifiError(ssid,pwd);
+  if(err){msg(err,'bad');return;}
+  if(!ssid&&_savedSsid&&!confirm('WiFi uitschakelen? Het apparaat is daarna alleen via de eigen hotspot bereikbaar.'))return;
+  if(ssid&&ssid!==_savedSsid&&!pwd&&!confirm(`"${ssid}" zonder wachtwoord gebruiken? Dat kan alleen bij een open netwerk.`))return;
+  const p={wifi_ssid:ssid,wifi_password:pwd};
   if(window._txPowSupported)p.wifi_tx_power=Number(val('wifi_tx_power')||0);
   saveCfg(p);
 }
+function forceWifi(){
+  const ssid=val('wifi_ssid'),pwd=val('wifi_password');
+  if(!confirm(`"${ssid}" opslaan zonder werkende test? Doe dit alleen als het netwerk nu niet in de buurt is. Zonder verbinding opent het apparaat na een halve minuut de nood-hotspot.`))return;
+  saveCfg({wifi_ssid:ssid,wifi_password:pwd},true);
+}
+function saveDns(){saveCfg({dns_external:$('dns_external').checked,dns_server_1:val('dns_server_1').trim()||'9.9.9.9',dns_server_2:val('dns_server_2').trim()});}
 function saveApi(){saveCfg({
   device_name:val('device_name'),device_id:val('device_id'),sensor_type:val('sensor_type'),
   onewire_pin:Number(val('onewire_pin')),i2c_sda_pin:Number(val('i2c_sda_pin')),i2c_scl_pin:Number(val('i2c_scl_pin')),
@@ -960,41 +1103,42 @@ function saveApi(){saveCfg({
   api_key:val('api_key'),hmac_secret:val('hmac_secret'),auth_mode:val('auth_mode'),api_hmac:$('api_hmac').checked,
   buffer_enabled:$('buffer_enabled').checked
 });}
-async function exportConfig(){
-  try{
-    const r=await fetch('/api/config/export');
-    if(!r.ok){showToast('Exporteren mislukt','bad',5000);return;}
-    const blob=await r.blob();
-    const a=document.createElement('a');
-    a.href=URL.createObjectURL(blob);
-    a.download='opentempnode-config.json';
-    document.body.appendChild(a);a.click();a.remove();
-    setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-    showToast('Configuratie gedownload (zonder wachtwoorden/sleutels)','ok',4500);
-  }catch{showToast('Exporteren mislukt','bad',5000);}
+function download(name,text){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+  a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
-async function importConfig(){
-  const inp=$('cfgFile');
-  const out=$('cfgImpOut');
-  if(!inp||!inp.files||!inp.files[0]){showToast('Kies eerst een .json-bestand','bad',4500);return;}
+function exportConfig(){return once('export',async()=>{
+  const r=await api('/api/config/export');
+  if(!r.ok)throw new Error(r.d.error||'Exporteren mislukt');
+  download('opentempnode-config.json',JSON.stringify(r.d,null,2));
+  showToast('Configuratie gedownload (zonder wachtwoorden/sleutels)','ok',4500);
+});}
+function exportDiag(){return once('diag',async()=>{
+  if(!await loadStatus())throw new Error('Diagnose ophalen mislukt');
+  const d=_last,out={};
+  // Only named fields leave the device, so a new status field cannot leak by accident
+  ('hardware_type firmware_version uptime_sec reset_reason config_warning partition free_heap max_alloc min_free_heap min_max_alloc heap_frag ntp_status wifi_connected wifi_phase wifi_mode wifi_channel wifi_dhcp wifi_attempts wifi_last_fail wifi_disconnect_reason wifi_disconnects wifi_outage_sec wifi_next_retry_sec wifi_test wifi_test_fail rssi reached_via ap_active ap_reason ap_clients ap_uptime_sec ap_start_failures dns_external sensor_type sensor_ok sensor_status valid_reads temp_errors reading_age_sec next_measurement_sec missed_measurements tx_busy tx_background tx_ok tx_fail last_http_status last_error_kind last_error_permanent retry_delay_sec api_reachability tls_status last_mfln buffer_enabled buffer_count buffer_capacity buffer_dropped buffer_without_time ota_update_available ota_channel ota_message ota_pending_verify ota_rolled_back').split(' ').forEach(k=>{if(k in d)out[k]=d[k];});
+  const hide=[d.device_name,d.device_id,d.chip_id,d.ap_ssid,_savedSsid,val('api_host')].filter(x=>x&&x.length>2);
+  const clean=t=>hide.reduce((x,h)=>x.split(h).join('***'),String(t)).replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g,'x.x.x.x').replace(/\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi,'xx:xx');
+  ['config_warning','ota_message'].forEach(k=>{if(out[k])out[k]=clean(out[k]);});
+  out.log=(d.logs||[]).map(l=>`${l.up}s ${l.lvl} ${clean(l.msg)}`);
+  download('opentempnode-diagnose.json',JSON.stringify(out,null,2));
+});}
+function importConfig(){return once('import',async()=>{
+  const f=$('cfgFile').files[0],out=$('cfgImpOut');
+  if(!f)throw new Error('Kies eerst een .json-bestand');
+  if(f.size>2048)throw new Error('Dit bestand is te groot voor een configuratie (max 2048 bytes)');
   if(!confirm('Huidige instellingen overschrijven met dit bestand? Wachtwoorden, API-keys en HMAC-secrets blijven behouden.'))return;
-  try{
-    const txt=await inp.files[0].text();
-    const r=await fetch('/api/config/import',{method:'POST',headers:{'Content-Type':'application/json'},body:txt});
-    const d=await r.json().catch(()=>({}));
-    if(r.ok){
-      const m=d.message||'Configuratie geïmporteerd';
-      if(out)out.textContent=m;
-      showToast(m,'ok',5000);
-      try{sessionStorage.setItem('otn_toast',JSON.stringify({t:m,cls:'ok'}));sessionStorage.setItem('otn_tab','maint');}catch{}
-      setTimeout(()=>location.reload(),1400);
-    }else{
-      const e=d.error||'Import mislukt';
-      if(out)out.textContent=e;
-      showToast(e,'bad',6000);
-    }
-  }catch{showToast('Importbestand kon niet worden gelezen','bad',5000);}
-}
+  const r=await post('/api/config/import',await f.text());
+  out.textContent=r.ok?r.d.message:(r.d.error||'Import mislukt');
+  msg(out.textContent,r.ok?'ok':'bad');
+  if(!r.ok)return;
+  await loadCfg();
+  if(r.d.wifi_test){_testing=true;closeTest('');}
+  setTimeout(poll,600);
+});}
 function saveOta(){saveCfg({
   ota_check_enabled:$('ota_check_enabled').checked,
   ota_check_days:Number(val('ota_check_days')),
@@ -1002,50 +1146,99 @@ function saveOta(){saveCfg({
   ota_manifest_url:val('ota_manifest_url'),
   ota_report_header:$('ota_report_header').checked
 });}
-async function doPost(url,okMsg){
-  const r=await fetch(url,{method:'POST'});const d=await r.json().catch(()=>({}));
-  msg(r.ok?(d.message||okMsg):(d.error||'Actie mislukt'),r.ok?'ok':'bad');loadStatus();
-}
-async function runTestSend(){
-  const r=await fetch('/api/test-send',{method:'POST'});
-  const d=await r.json().catch(()=>({}));
-  if(!r.ok){msg(d.error||'Testverzending starten mislukt','bad');return;}
-  showToast('Testverzending gestart...','info',120000);
-  for(let i=0;i<150;i++){
-    await new Promise(res=>setTimeout(res,800));
-    try{
-      const sr=await fetch('/api/test-send/status');
-      if(!sr.ok)continue;
-      const s=await sr.json();
-      if(!s.pending&&s.done){
-        msg(s.message||(s.ok?'Testverzending geslaagd':'Testverzending mislukt'),s.ok?'ok':'bad');
-        loadStatus();
-        return;
-      }
-    }catch{}
+function doPost(url,okMsg){return once(url,async()=>{
+  const r=await post(url);
+  msg(r.ok?(r.d.message||okMsg):(r.d.error||'Actie mislukt'),r.ok?'ok':'bad');
+  if(r.ok&&url==='/api/reboot'){await waitForRestart(false);return;}
+  if(r.ok&&url==='/api/factory-reset'){
+    _waiting=true;
+    showOffline(`Alles is gewist. Verbind over een halve minuut met het WiFi-netwerk ${_last?_last.ap_ssid:'van het apparaat'} en open http://192.168.4.1/`);
+    return;
   }
-  showToast('Geen resultaat ontvangen; controleer de log op Systeem.','bad',6000);
-  loadStatus();
+  await loadStatus();
+});}
+// Success is only reported once the restarted device answers again
+async function waitForRestart(update){
+  const oldUp=_last?_last.uptime_sec:0,oldFw=_last?_last.firmware_version:'',start=Date.now();
+  _waiting=true;
+  try{
+    while(Date.now()-start<240000){
+      showOffline('Het apparaat herstart. Deze pagina gaat vanzelf verder...');
+      await sleep(3000);
+      let r;try{r=await api('/api/status',{},8000);}catch{continue;}
+      if(!r.ok||r.d.uptime_sec>=oldUp+(Date.now()-start)/1000-5)continue;
+      const fw=r.d.firmware_version;
+      if(!update){showOffline('');_last=r.d;renderStatus(r.d);msg('Het apparaat is weer bereikbaar','ok');return;}
+      const bad=r.d.ota_rolled_back||fw===oldFw;
+      const t=r.d.ota_rolled_back?`De update startte niet goed en is teruggedraaid naar ${fw}`:(fw===oldFw?`Het apparaat is terug met dezelfde versie (${fw})`:`Bijgewerkt van ${oldFw} naar ${fw}`);
+      try{sessionStorage.setItem('otn_toast',JSON.stringify({t,cls:bad?'bad':'ok'}));sessionStorage.setItem('otn_tab',_curTab);}catch{}
+      location.reload();
+      return;
+    }
+    msg('Het apparaat is na vier minuten nog niet terug op dit adres. Kijk in je router of het een ander adres heeft, of zoek de hotspot van het apparaat.','bad');
+  }finally{_waiting=false;_fails=0;poll();}
 }
-async function scanWifi(){
-  $('scanList').innerHTML='<div class="hint">Scannen...</div>';
-  const r=await fetch('/api/wifi/scan');if(!r.ok){$('scanList').textContent='Scan mislukt';return;}
-  const arr=await r.json();const box=$('scanList');box.innerHTML='';
-  arr.forEach(n=>{const b=document.createElement('button');b.className='btn sec';b.style.fontSize='.8rem';
-    b.textContent=`${n.ssid} (${n.rssi} dBm)`;b.onclick=()=>{$('wifi_ssid').value=n.ssid;};box.appendChild(b);});
-}
-async function checkUpdate(){
-  $('updOut').textContent='Controleren...';
-  const r=await fetch('/api/ota/check');const d=await r.json().catch(()=>({}));
-  if(!r.ok){$('updOut').textContent=d.error||'Controle mislukt';return;}
-  $('updOut').textContent=`Huidig: ${d.current_version} • Laatste (${d.channel}): ${d.latest_version||'-'} — ${d.message||''}`;
-  loadStatus();
-}
-async function installOta(){
+function runTestSend(){return once('test',async()=>{
+  const r=await post('/api/test-send');
+  if(!r.ok)throw new Error(r.d.error||'Testverzending starten mislukt');
+  showToast('Testverzending gestart...','info',120000);
+  const end=Date.now()+150000;
+  while(Date.now()<end){
+    await sleep(1000);
+    let s;try{s=await api('/api/test-send/status');}catch{continue;}
+    if(s.ok&&!s.d.pending&&s.d.done){
+      msg(s.d.message||(s.d.ok?'Testverzending geslaagd':'Testverzending mislukt'),s.d.ok?'ok':'bad');
+      await loadStatus();
+      return;
+    }
+  }
+  throw new Error('Geen resultaat ontvangen; bekijk de meldingen op Systeem.');
+});}
+function scanInto(boxId,ssidId,pwdId){return once('scan',async()=>{
+  const box=$(boxId),note=t=>{box.textContent='';const n=document.createElement('div');n.className='hint';n.textContent=t;box.appendChild(n);};
+  note('Netwerken zoeken... Dit duurt een paar seconden.');
+  try{
+    let r=await api('/api/wifi/scan?v=2&refresh=1');
+    // The radio leaves its channel during a scan, so a request may fail in between
+    for(const end=Date.now()+45000;r.ok&&r.d.status==='running'&&Date.now()<end;){
+      await sleep(1500);
+      try{r=await api('/api/wifi/scan?v=2',{},6000);}catch{}
+    }
+    if(!r.ok){note(r.d.error||'Zoeken mislukt');return;}
+    if(r.d.status!=='done'){note('Zoeken naar netwerken is mislukt. Probeer het nog eens.');return;}
+    if(!r.d.networks.length){note('Geen netwerken gevonden. Staat het apparaat te ver van de router? Het ondersteunt alleen 2,4 GHz. Een verborgen netwerk kun je zelf intypen.');return;}
+    box.textContent='';
+    r.d.networks.forEach(n=>{
+      const b=document.createElement('button');b.className='btn sec';b.type='button';
+      b.textContent=`${n.ssid} (${rssiPct(n.rssi)}%${n.encrypted?'':', open'})`;
+      b.title=`${n.rssi} dBm • ${n.security} • kanaal ${n.channel}`;
+      b.onclick=()=>{$(ssidId).value=n.ssid;$(pwdId).value='';$(pwdId).focus();};
+      box.appendChild(b);
+    });
+  }catch(e){note(e.message);}
+});}
+function scanWifi(){return scanInto('scanList','wifi_ssid','wifi_password');}
+function scanSetupWifi(){return scanInto('setupScanList','setup_ssid','setup_wifi_pwd');}
+function checkUpdate(){return once('ota',async()=>{
+  const out=$('updOut');out.textContent='Controleren...';
+  try{
+    const r=await whenIdle(()=>api('/api/ota/check',{},180000),t=>{out.textContent=t;});
+    out.textContent=r.ok?`Huidig: ${r.d.current_version} • Laatste (${r.d.channel}): ${r.d.latest_version||'-'} — ${r.d.message||''}`:(r.d.error||'Controle mislukt');
+  }catch(e){out.textContent=e.message;}
+  await loadStatus();
+});}
+function installOta(){
   if(!confirm('Nieuwe firmware downloaden (digitale handtekening wordt gecontroleerd) en installeren? Het apparaat herstart daarna automatisch.'))return;
-  msg('Firmware wordt gedownload en geïnstalleerd, even geduld...','info');
-  const r=await fetch('/api/ota/install',{method:'POST'});const d=await r.json().catch(()=>({}));
-  msg(r.ok?(d.message||'Update voltooid; herstart...'):(d.error||'Installatie mislukt'),r.ok?'ok':'bad');
+  return once('ota',async()=>{
+    if(!_last)await loadStatus();
+    msg('Firmware wordt gedownload en geïnstalleerd. Laat het apparaat aan staan...','info');
+    _waiting=true;
+    let r;
+    try{r=await whenIdle(()=>post('/api/ota/install',undefined,900000));}
+    finally{_waiting=false;}
+    if(!r.ok)throw new Error('Installatie mislukt: '+(r.d.error||'onbekende fout')+'. De huidige versie blijft actief.');
+    await waitForRestart(true);
+  });
 }
 function uploadOta(e){
   e.preventDefault();const f=$('otaFile').files[0];if(!f)return false;
@@ -1054,63 +1247,71 @@ function uploadOta(e){
   if(fn.includes('merged')||((bn.includes('esp32s3')&&!fn.includes('esp32s3'))||(bn.includes('esp32dev')&&!fn.includes('esp32dev'))||(bn.includes('esp8266')&&!fn.includes('esp8266')))){
     if(bn&&bn!=='-'&&!confirm(`Let op: "${f.name}" lijkt niet het juiste bestand voor dit bordje (verwacht: ${bn}). Toch uploaden?`))return false;
   }
-  const fd=new FormData();fd.append('firmware',f);const xhr=new XMLHttpRequest();
-  xhr.open('POST','/api/ota/upload',true);
-  xhr.upload.onprogress=p=>{if(p.lengthComputable)$('otaPct').textContent='Upload: '+Math.round(p.loaded/p.total*100)+'%';};
-  xhr.onload=()=>{if(xhr.status===200){msg('OTA gelukt! Apparaat herstart...','ok');}else{let e=xhr.responseText;try{e=JSON.parse(e).error||e;}catch{}msg('OTA mislukt: '+e,'bad');}};
-  xhr.send(fd);return false;
+  once('ota',async()=>{
+    // Also refreshes the login, so that a large upload is not refused at the end
+    if(!await loadStatus())throw new Error('Geen verbinding met het apparaat; upload niet gestart.');
+    _waiting=true;
+    try{await sendFirmware(f);}finally{_waiting=false;$('otaPct').textContent='';}
+    await waitForRestart(true);
+  });
+  return false;
 }
+function sendFirmware(f){return new Promise((ok,fail)=>{
+  const keep=' De huidige versie blijft actief.',fd=new FormData();fd.append('firmware',f);
+  const xhr=new XMLHttpRequest();
+  xhr.open('POST','/api/ota/upload',true);xhr.timeout=900000;
+  xhr.upload.onprogress=p=>{if(p.lengthComputable)$('otaPct').textContent=p.loaded<p.total?'Upload: '+Math.round(p.loaded/p.total*100)+'%':'Handtekening controleren...';};
+  xhr.onload=()=>{let d={};try{d=JSON.parse(xhr.responseText);}catch{}xhr.status===200?ok():fail(new Error('Update mislukt: '+(d.error||'HTTP '+xhr.status)+'.'+keep));};
+  xhr.onerror=()=>fail(new Error('De verbinding viel weg tijdens het uploaden.'+keep));
+  xhr.ontimeout=()=>fail(new Error('Het uploaden duurde te lang.'+keep));
+  xhr.onabort=()=>fail(new Error('Het uploaden is afgebroken.'+keep));
+  xhr.send(fd);
+});}
 function toggleSetupPwd(){
   const t=$('setup_show_pwd').checked?'text':'password';
   $('setup_pwd').type=t;$('setup_pwd2').type=t;
 }
-async function scanSetupWifi(){
-  $('setupScanList').innerHTML='<div class="hint">Scannen...</div>';
-  const r=await fetch('/api/wifi/scan');if(!r.ok){$('setupScanList').textContent='Scan mislukt';return;}
-  const arr=await r.json();const box=$('setupScanList');box.innerHTML='';
-  arr.forEach(n=>{const b=document.createElement('button');b.className='btn sec';b.style.fontSize='.8rem';
-    b.type='button';b.textContent=`${n.ssid} (${n.rssi} dBm)`;b.onclick=()=>{$('setup_ssid').value=n.ssid;};box.appendChild(b);});
-}
-async function submitSetup(){
-  const p1=val('setup_pwd'),p2=val('setup_pwd2');
-  if(p1.length<8){msg('Kies een beheerwachtwoord van minimaal 8 tekens.','bad');return;}
-  if(p1!==p2){msg('De twee wachtwoorden zijn niet gelijk.','bad');return;}
+function submitSetup(){return once('setup',async()=>{
+  const p1=val('setup_pwd'),p2=val('setup_pwd2'),ssid=val('setup_ssid'),wp=val('setup_wifi_pwd');
+  if(p1.length<8||utf8Len(p1)>64)throw new Error('Kies een beheerwachtwoord van 8 tot 64 tekens.');
+  if(p1!==p2)throw new Error('De twee wachtwoorden zijn niet gelijk.');
+  const err=ssid?wifiError(ssid,wp):'';
+  if(err)throw new Error(err);
   const body={admin_password:p1};
-  const ssid=val('setup_ssid').trim();
-  if(ssid){body.wifi_ssid=ssid;body.wifi_password=val('setup_wifi_pwd');}
-  const r=await fetch('/api/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const d=await r.json().catch(()=>({}));
-  if(r.ok){
-    msg(d.message||'Opgeslagen! Log nu in als admin.','ok');
-    $('btnSetupReload').classList.remove('hide');
-  }else{
-    msg(d.error||'Opslaan mislukt','bad');
-  }
-}
+  if(ssid){body.wifi_ssid=ssid;body.wifi_password=wp;}
+  const r=await post('/api/setup',body);
+  if(!r.ok)throw new Error(r.d.error||'Opslaan mislukt');
+  $('btnSetup').classList.add('hide');
+  $('btnSetupReload').classList.remove('hide');
+  $('setupDone').textContent=(ssid?'Opgeslagen. Het apparaat probeert nu je WiFi. ':'Opgeslagen. ')+`Klik op de knop en log in als admin${ssid?' om te zien of het werkt en welk adres het apparaat heeft':''}. Verschijnt er geen inlogvenster? Open dan je gewone browser en ga naar ${location.origin}/`;
+  $('setupDone').classList.remove('hide');
+});}
 async function initApp(){
-  try{
-    const r=await fetch('/api/setup/status');
-    if(r.ok){
-      const s=await r.json();
-      const sn=s.device_name||'OpenTempNode';
-      $('hdrName').textContent=sn;
-      setPageTitle(sn);
-      $('hdrMeta').textContent=`${s.hardware_type||''} • ${s.firmware_version||''}`;
-      if($('ftrVer'))$('ftrVer').textContent=`OpenTempNode ${s.firmware_version||''}`.trim();
-      if(s.needs_admin_password){
-        $('hdrBadge').textContent='Instellen';
-        $('hdrBadge').className='badge b-warn';
-        setFavicon('b45309');
-        $('tabs').classList.add('hide');
-        document.querySelectorAll('main section').forEach(sec=>sec.classList.add('hide'));
-        $('tab-setup').classList.remove('hide');
-        $('setupWifiHint').textContent=s.needs_wifi
-          ?'Kies hier meteen jouw lokale WiFi-netwerk (dan hoef je dat maar één keer in te vullen).'
-          :`Jouw huidige WiFi-netwerk (${s.wifi_ssid||'ingesteld'}) blijft behouden. Vul alleen iets in als je wilt wisselen.`;
-        return;
-      }
-    }
-  }catch{}
+  let s;
+  for(;;){
+    try{
+      const r=await api('/api/setup/status',{},8000);
+      if(!r.ok){showOffline(r.d.error||'Laden mislukt');return;}
+      s=r.d;showOffline('');break;
+    }catch(e){showOffline(e.message+' Deze pagina blijft het proberen.');await sleep(3000);}
+  }
+  const sn=s.device_name||'OpenTempNode';
+  $('hdrName').textContent=sn;
+  setPageTitle(sn);
+  $('hdrMeta').textContent=`${s.hardware_type||''} • ${s.firmware_version||''}`;
+  $('ftrVer').textContent=`OpenTempNode ${s.firmware_version||''}`.trim();
+  if(s.needs_admin_password){
+    $('hdrBadge').textContent='Instellen';
+    $('hdrBadge').className='badge b-warn';
+    setFavicon('b45309');
+    $('tabs').classList.add('hide');
+    document.querySelectorAll('main section').forEach(sec=>sec.classList.add('hide'));
+    $('tab-setup').classList.remove('hide');
+    $('setupWifiHint').textContent=s.needs_wifi
+      ?'Kies hier meteen jouw lokale WiFi-netwerk (dan hoef je dat maar één keer in te vullen).'
+      :`Jouw huidige WiFi-netwerk (${s.wifi_ssid||'ingesteld'}) blijft behouden. Vul alleen iets in als je wilt wisselen.`;
+    return;
+  }
   try{
     const savedTab=(location.hash||'').replace('#','')||sessionStorage.getItem('otn_tab')||'';
     if(savedTab){selectTab(savedTab);sessionStorage.removeItem('otn_tab');}
@@ -1118,10 +1319,11 @@ async function initApp(){
     if(pendingToast){
       sessionStorage.removeItem('otn_toast');
       const pt=JSON.parse(pendingToast);
-      if(pt&&pt.t)showToast(pt.t,pt.cls||'ok',4500);
+      if(pt&&pt.t)msg(pt.t,pt.cls||'ok');
     }
   }catch{}
-  await loadCfg();await loadStatus();setInterval(loadStatus,10000);
+  while(!await loadCfg()){await loadStatus();await sleep(3000);}
+  poll();
 }
 initApp();syncThemeBtn();updateHelpBoard();
 if(window.matchMedia){const mq=window.matchMedia('(prefers-color-scheme:dark)');if(mq.addEventListener)mq.addEventListener('change',syncThemeBtn);}

@@ -21,7 +21,11 @@ class ConfigStore {
   explicit ConfigStore(const ConfigStorageOps& ops);
 
   bool begin(const std::string& chipId);
-  bool save(std::string& outError);
+  // Stores `candidate` and only then makes it the active configuration. After an error both the
+  // active configuration and the files are unchanged.
+  bool commit(DeviceConfig& candidate, std::string& outError);
+  // Stores the active configuration (boot-time corrections).
+  bool save(std::string& outError) { return write(cfg_, outError); }
   bool factoryReset(const std::string& chipId, std::string& outError);
 
   DeviceConfig& mutableConfig() { return cfg_; }
@@ -31,10 +35,13 @@ class ConfigStore {
   const std::string& lastLoadWarning() const { return lastLoadWarning_; }
 
  private:
+  bool write(DeviceConfig& cfg, std::string& outError);
+
   ConfigStorageOps ops_;
   DeviceConfig cfg_;
   bool loadedFromFlash_ = false;
   bool restoredFromBackup_ = false;
+  bool mainFileValid_ = false;  // Only a readable main file may replace the backup
   std::string lastLoadWarning_;
 };
 

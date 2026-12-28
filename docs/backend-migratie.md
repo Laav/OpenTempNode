@@ -112,7 +112,7 @@ Met de meetbuffer uit (standaard) is de payload gelijk aan die van `OTN-1.5.2`. 
 - **`200` / `201` / `204`**: verzending succesvol opgeslagen.
 - **`403`**: authenticatie geweigerd (permanent; geen snelle retry-loop).
 - **`422`**: meting niet verwerkt door server (bijv. sensor niet geregistreerd of databasefout; permanent).
-- **`429`**: rate limiting (tijdelijk; backoff vanaf `60 s`).
+- **`429`**: rate limiting (tijdelijk; backoff vanaf `60 s`). Vanaf `OTN-1.5.4` volgt de sensor `Retry-After` in seconden, ook bij `503`, tot maximaal 1 uur.
 - **`500` / `502` / `503`**: tijdelijke serverfout (backoff `5 → 15 → 30 → 60 → 300 s` + jitter).
 
 ## Authenticatiemodi (`OTN-1.5.0`)

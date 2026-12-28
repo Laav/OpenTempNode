@@ -13,6 +13,8 @@ constexpr char kMagic[] = "OTNBUF1";  // 7 characters
 constexpr size_t kMagicLen = 7;
 constexpr size_t kRecordBytes = 13;
 constexpr size_t kChecksumLen = 64;
+// Sensor type of a record that holds the number of lost measurements. Older versions skip it.
+constexpr uint8_t kLostRecord = 0xFF;
 
 void putLe(std::string& out, uint32_t v, size_t bytes) {
   for (size_t i = 0; i < bytes; ++i) out.push_back(static_cast<char>((v >> (8 * i)) & 0xFF));
@@ -91,6 +93,12 @@ void TelemetryBuffer::resolveEpochs(uint32_t nowEpoch, uint32_t nowUptimeSec) {
   for (size_t i = 0; i < count_; ++i) resolveEpoch(at(i), nowEpoch, nowUptimeSec);
 }
 
+size_t TelemetryBuffer::countWithoutTime() const {
+  size_t n = 0;
+  for (size_t i = 0; i < count_; ++i) n += at(i).epoch == 0 ? 1 : 0;
+  return n;
+}
+
 std::string TelemetryBuffer::serialize(const std::string& deviceId) const {
   std::string body;
   for (size_t i = 0; i < count_; ++i) {
@@ -101,6 +109,13 @@ std::string TelemetryBuffer::serialize(const std::string& deviceId) const {
     putLe(body, static_cast<uint16_t>(s.temperatureCenti), 2);
     putLe(body, s.humidityDeci, 2);
     putLe(body, static_cast<uint8_t>(s.sensorType), 1);
+  }
+  const uint32_t lost = static_cast<uint32_t>(countWithoutTime());
+  if (lost > 0) {
+    putLe(body, lost, 4);
+    putLe(body, 0, 4);
+    putLe(body, 0, 4);
+    putLe(body, kLostRecord, 1);
   }
   if (body.empty()) return "";
   return std::string(kMagic) + security::sha256Hex(deviceId + "\n" + body) + body;
@@ -116,6 +131,10 @@ bool TelemetryBuffer::restore(const std::string& data, const std::string& device
   }
   for (size_t off = 0; off < body.size(); off += kRecordBytes) {
     const char* p = body.data() + off;
+    if (getLe(p + 12, 1) == kLostRecord) {
+      dropped_ += getLe(p, 4);
+      continue;
+    }
     if (getLe(p + 12, 1) > static_cast<uint32_t>(SensorType::Bmp280)) continue;
     TelemetrySample s;
     s.epoch = getLe(p, 4);
