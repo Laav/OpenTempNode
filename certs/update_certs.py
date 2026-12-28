@@ -15,6 +15,7 @@ import base64
 import hashlib
 import pathlib
 import sys
+import time
 import urllib.request
 
 # (label, url, optional expected DER SHA-256 hex fingerprint)
@@ -57,8 +58,17 @@ def pem_to_der(pem_text: str) -> bytes:
 
 def fetch_pem(url: str, expected_der_sha256: str | None) -> tuple[str, str]:
     req = urllib.request.Request(url, headers={"User-Agent": "open-temp-node-cert-updater/1.1"})
-    with urllib.request.urlopen(req, timeout=25) as resp:
-        raw = resp.read()
+    # A short network failure on a CI runner must not stop a release
+    for attempt in range(1, 5):
+        try:
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                raw = resp.read()
+            break
+        except OSError as err:  # Includes URLError and time-outs
+            if attempt == 4:
+                raise
+            print(f"[certs] {url}: {err}; retry {attempt} of 3")
+            time.sleep(5 * attempt)
     if b"-----BEGIN CERTIFICATE-----" in raw:
         data = raw.decode("ascii").strip()
         der = pem_to_der(data)
