@@ -4,7 +4,9 @@ on:
   push:
     tags:
       - 'OTN-*'
-      - 'v*'
+    # Merging a release pull request, which only changes the version in RELEASE
+    branches: [ main ]
+    paths: [ RELEASE ]
 
 permissions:
   contents: read
@@ -14,8 +16,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decide which version to publish
+        id: plan
+        run: |
+          set -euo pipefail
+          git ls-remote --tags --refs origin | sed 's#.*refs/tags/##' > "${RUNNER_TEMP}/tags.txt"
+          python3 tools/release_plan.py --ref "${GITHUB_REF}" --existing-tags "${RUNNER_TEMP}/tags.txt" | tee -a "${GITHUB_OUTPUT}"
+
   # Stops before any work is done when the signing key is missing or not trusted by the firmware.
   check-signing-key:
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,40 +43,30 @@ jobs:
         run: python3 tools/ota_sign.py check-key
 
   build:
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ needs.plan.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
-      - name: Validate tag matches platformio.ini fw_version
+      - name: Check the debug logging policy
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF}" != refs/tags/* ]]; then
-            echo "::error::Release workflow requires a git tag ref (got: ${GITHUB_REF})."
-            exit 1
-          fi
-          INI_VER=$(sed -nE 's/^fw_version[[:space:]]*=[[:space:]]*([^[:space:]]+).*$/\1/p' platformio.ini | head -n1)
-          if [[ -z "${INI_VER}" ]]; then
-            echo "::error::Could not read fw_version from platformio.ini."
-            exit 1
-          fi
-          if [[ "${GITHUB_REF_NAME}" != "${INI_VER}" ]]; then
-            echo "::error::Tag (${GITHUB_REF_NAME}) does not match platformio.ini fw_version (${INI_VER})."
-            exit 1
-          fi
           # Permanent policy: EVERY beta/alpha/rc release MUST enable OTN_DEBUG_LOG=1;
           # stable releases must keep it off.
           HAS_DEBUG=$(grep -Eq '^[[:space:]]*-D[[:space:]]+OTN_DEBUG_LOG=1' platformio.ini && echo true || echo false)
-          if echo "${GITHUB_REF_NAME}" | grep -Eq -- '-(alpha|beta|rc)'; then
+          if echo "${RELEASE_TAG}" | grep -Eq -- '-(alpha|beta|rc)'; then
             if [[ "${HAS_DEBUG}" != "true" ]]; then
-              echo "::error::Prerelease (${GITHUB_REF_NAME}) MUST enable -D OTN_DEBUG_LOG=1 in platformio.ini for extended debug logging."
+              echo "::error::Prerelease (${RELEASE_TAG}) MUST enable -D OTN_DEBUG_LOG=1 in platformio.ini for extended debug logging."
               exit 1
             fi
           else
             if [[ "${HAS_DEBUG}" == "true" ]]; then
-              echo "::error::Stable release (${GITHUB_REF_NAME}) must NOT enable -D OTN_DEBUG_LOG=1 in platformio.ini."
+              echo "::error::Stable release (${RELEASE_TAG}) must NOT enable -D OTN_DEBUG_LOG=1 in platformio.ini."
               exit 1
             fi
           fi
-          echo "Verified tag == fw_version: ${INI_VER} (OTN_DEBUG_LOG=${HAS_DEBUG})"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -70,6 +78,8 @@ jobs:
         run: python tools/check_ca_expiry.py
       - name: Verify web asset generation (lossless gzip & markers)
         run: python tools/test_web_assets.py
+      - name: Test the release plan
+        run: python tools/test_release_plan.py
       - name: Test the OTA signing tool with throw-away keys
         run: python tools/test_ota_sign.py
       - name: Install mbedTLS for native tests
@@ -96,8 +106,10 @@ jobs:
 
   # Signs in a job of its own: build tools and downloaded packages never run next to the key.
   release:
-    needs: [ check-signing-key, build ]
+    needs: [ plan, check-signing-key, build ]
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ needs.plan.outputs.tag }}
     permissions:
       contents: write
     steps:
@@ -112,7 +124,7 @@ jobs:
         run: |
           set -euo pipefail
           sign() {  # <hardware type> <file>
-            python3 tools/ota_sign.py firmware --hw "$1" --version "${GITHUB_REF_NAME}" "dist/$2" "dist/$2.signed"
+            python3 tools/ota_sign.py firmware --hw "$1" --version "${RELEASE_TAG}" "dist/$2" "dist/$2.signed"
             mv "dist/$2.signed" "dist/$2"
           }
           sign esp8266-nodemcu opentempnode-esp8266-nodemcu.bin
@@ -126,7 +138,7 @@ jobs:
           mkdir -p dist pages/ota pages/stable pages/beta
 
           cp flasher/manifest.json dist/manifest.json
-          sed -i "s/\"version\": \".*\"/\"version\": \"${GITHUB_REF_NAME}\"/" dist/manifest.json
+          sed -i "s/\"version\": \".*\"/\"version\": \"${RELEASE_TAG}\"/" dist/manifest.json
           (cd dist && sha256sum *.bin > SHA256SUMS.txt)
           python3 tools/ota_sign.py file dist/SHA256SUMS.txt
           ISSUED_AT=$(date +%s)
@@ -134,7 +146,7 @@ jobs:
           # Detect channel from tag (e.g. OTN-1.2.0-beta.1 -> beta, OTN-1.1.0 -> stable)
           CHANNEL="stable"
           IS_PRERELEASE="false"
-          if echo "${GITHUB_REF_NAME}" | grep -Eq -- '-(alpha|beta|rc)'; then
+          if echo "${RELEASE_TAG}" | grep -Eq -- '-(alpha|beta|rc)'; then
             CHANNEL="beta"
             IS_PRERELEASE="true"
           fi
@@ -197,7 +209,7 @@ jobs:
           # Signed v2 manifest, required by OTN-1.5.3 and newer
           sign_manifest() {  # <release channel> <Pages directory> <output>
             local base="${BASE_PAGES_URL}/$2"
-            python3 tools/ota_sign.py manifest --version "${GITHUB_REF_NAME}" --channel "$1" \
+            python3 tools/ota_sign.py manifest --version "${RELEASE_TAG}" --channel "$1" \
               --issued-at "${ISSUED_AT}" --out "$3" \
               --build "esp8266-nodemcu=dist/opentempnode-esp8266-nodemcu.bin=${base}/opentempnode-esp8266-nodemcu.bin" \
               --build "esp32=dist/opentempnode-esp32dev.bin=${base}/opentempnode-esp32dev.bin" \
@@ -210,7 +222,7 @@ jobs:
           python3 - <<EOF
           import hashlib, json, os, pathlib
           channel = os.environ["CHANNEL"]
-          version = os.environ["GITHUB_REF_NAME"]
+          version = os.environ["RELEASE_TAG"]
           base = f"${BASE_PAGES_URL}/{channel}"
           def sha(p): return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
           manifest = {
@@ -233,8 +245,8 @@ jobs:
             PROMOTE_TO_BETA=false
             if fetch_if_exists "${BASE_PAGES_URL}/ota/beta.json" pages/ota/beta.json; then
               EXISTING_BETA_VER=$(python -c 'import json; print(json.load(open("pages/ota/beta.json"))["version"])')
-              if is_newer_semver "${GITHUB_REF_NAME}" "${EXISTING_BETA_VER}"; then
-                echo "New stable ${GITHUB_REF_NAME} is newer than beta ${EXISTING_BETA_VER}; updating beta channel."
+              if is_newer_semver "${RELEASE_TAG}" "${EXISTING_BETA_VER}"; then
+                echo "New stable ${RELEASE_TAG} is newer than beta ${EXISTING_BETA_VER}; updating beta channel."
                 PROMOTE_TO_BETA=true
               else
                 echo "Preserving newer beta channel (${EXISTING_BETA_VER})."
@@ -244,7 +256,7 @@ jobs:
                 fetch_if_exists "${BASE_PAGES_URL}/ota/beta-v2.json" pages/ota/beta-v2.json || true
               fi
             else
-              echo "No existing beta channel found; seeding beta.json with stable ${GITHUB_REF_NAME}."
+              echo "No existing beta channel found; seeding beta.json with stable ${RELEASE_TAG}."
               PROMOTE_TO_BETA=true
             fi
 
@@ -254,7 +266,7 @@ jobs:
                  dist/opentempnode-esp32s3.bin pages/beta/
               python3 - <<EOF
           import hashlib, json, os, pathlib
-          version = os.environ["GITHUB_REF_NAME"]
+          version = os.environ["RELEASE_TAG"]
           base = "${BASE_PAGES_URL}/beta"
           def sha(p): return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
           manifest = {
@@ -311,7 +323,7 @@ jobs:
         run: |
           python3 - <<'PYEOF'
           import os, pathlib, re
-          tag = os.environ["GITHUB_REF_NAME"]
+          tag = os.environ["RELEASE_TAG"]
           cl = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8") if pathlib.Path("CHANGELOG.md").exists() else ""
           pattern = rf"(?ms)^## `{re.escape(tag)}`[^\n]*\n(.*?)(?=^## `|\Z)"
           m = re.search(pattern, cl)
@@ -327,9 +339,11 @@ jobs:
         with:
           path: pages
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          # Creates the tag on exactly the commit that was built, unless it exists already
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
           prerelease: ${{ env.IS_PRERELEASE == 'true' }}
           body_path: dist/RELEASE_NOTES.md
           files: dist/*
