@@ -141,6 +141,16 @@ jobs:
             src/telemetry/telemetry_buffer.cpp \
             -- -std=c++17 -DOTN_NATIVE_TEST=1 -DFW_VERSION=\"OTN-CI\" -Iinclude -Isrc ${EXTRA_INC}
 
+  test-web-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the web interface in Chrome against a simulated device
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "${RUNNER_TEMP}/ui" playwright-core@1.56.1
+          export NODE_PATH="${RUNNER_TEMP}/ui/node_modules" CHROME_PATH="$(command -v google-chrome)"
+          timeout 300 node test/web_ui/web_ui_test.js
+
   build-firmware:
     runs-on: ubuntu-latest
     needs: test-native

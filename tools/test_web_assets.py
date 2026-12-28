@@ -18,12 +18,14 @@ REQUIRED_IDS = [
     "hdrName", "hdrMeta", "hdrBadge", "favicon", "tabs",
     "tab-setup", "tab-status", "tab-wifi", "tab-api", "tab-sys", "tab-maint", "tab-help",
     "sTemp", "sTempLbl", "sTempCal", "sSensor", "yLog", "otaUploadCard", "wifiTxPowerWrap",
+    "offline", "netInfo", "dns_external", "nPhase",
 ]
 
 REQUIRED_FUNCTIONS = [
     "loadStatus", "loadCfg", "saveCfg", "saveWifi", "saveApi", "saveOta",
     "exportConfig", "importConfig", "runTestSend", "checkUpdate", "installOta",
     "uploadOta", "submitSetup", "updateHelpBoard", "setFavicon",
+    "scanWifi", "scanSetupWifi", "saveDns", "exportDiag", "waitForRestart",
 ]
 
 
