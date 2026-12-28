@@ -13,12 +13,96 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install PlatformIO
-        run: pip install platformio==6.2.0
+      - name: Install PlatformIO and coverage tools
+        run: pip install platformio==6.2.0 gcovr
+      - name: Refresh Root CA bundle for expiration check
+        run: python certs/update_certs.py
+      - name: Verify Root CA certificate expiration dates
+        run: python tools/check_ca_expiry.py
       - name: Verify web asset generation (lossless gzip & markers)
         run: python tools/test_web_assets.py
+      - name: Generate CycloneDX SBOM
+        run: python tools/generate_sbom.py --output sbom.cdx.json
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cdx.json
+      - name: Check outdated dependencies (report only)
+        continue-on-error: true
+        run: python tools/check_deps.py
       - name: Run native unit tests
         run: pio test -e native
+      - name: Run native unit tests (ASan + UBSan)
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: pio test -e native_san
+      - name: Run native unit tests with code coverage
+        run: |
+          set -euo pipefail
+          pio test -e native_cov
+          mkdir -p coverage
+          gcovr --root . --filter 'src/' --txt coverage/coverage.txt --xml coverage/coverage.xml --print-summary
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage/
+
+  static-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install cppcheck & clang-tidy
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cppcheck clang-tidy
+      - name: Run Cppcheck
+        run: |
+          set -euo pipefail
+          cppcheck --std=c++17 --language=c++ \
+            --enable=warning,performance,portability \
+            --suppress=missingIncludeSystem \
+            --suppress=missingInclude \
+            --suppress=unmatchedSuppression \
+            --suppress=unusedFunction \
+            --suppress=knownConditionTrueFalse \
+            --error-exitcode=1 \
+            -I include -I src \
+            src/app/serial_cmd.cpp \
+            src/app/uptime_clock.h \
+            src/config/config_schema.cpp \
+            src/config/config_store.cpp \
+            src/ota/fw_image_check.cpp \
+            src/ota/ota_signature.cpp \
+            src/ota/semver.cpp \
+            src/security/hmac_helper.cpp \
+            src/sensors/temp_filter.cpp \
+            src/telemetry/api_response.cpp \
+            src/telemetry/payload_builder.cpp \
+            src/telemetry/telemetry_client.cpp
+      - name: Run clang-tidy on pure C++ modules
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          pip install platformio==6.2.0
+          pio pkg install -e native
+          JSON_INC=$(find .pio/libdeps/native -maxdepth 3 -name src -type d | head -n1 || true)
+          EXTRA_INC=""
+          if [ -n "${JSON_INC}" ]; then EXTRA_INC="-I${JSON_INC}"; fi
+          clang-tidy \
+            -checks='-*,bugprone-*,clang-analyzer-*,cert-err58-cpp,performance-unnecessary-copy-initialization' \
+            --header-filter='^src/' \
+            src/security/hmac_helper.cpp \
+            src/ota/fw_image_check.cpp \
+            src/ota/semver.cpp \
+            src/sensors/temp_filter.cpp \
+            src/telemetry/api_response.cpp \
+            -- -std=c++17 -DOTN_NATIVE_TEST=1 -DFW_VERSION=\"OTN-1.5.1\" -Iinclude -Isrc ${EXTRA_INC}
 
   build-firmware:
     runs-on: ubuntu-latest
@@ -34,6 +118,8 @@ jobs:
           python-version: '3.12'
       - name: Refresh Let's Encrypt root trust anchors (ISRG X1/X2/YR/YE)
         run: python certs/update_certs.py
+      - name: Verify Root CA certificate expiration dates
+        run: python tools/check_ca_expiry.py
       - name: Install PlatformIO
         run: pip install platformio==6.2.0
       - name: Build ${{ matrix.env }}

@@ -154,6 +154,11 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
         auth.hmacOnly ? "hmac_only" : "bearer", req.timestampHeader, normalizedChipId, req.payload);
     req.signatureHeader = security::hmacSha256Hex(auth.hmacKey, signingInput);
   }
+  // Overwrite transient key copy before exiting scope (defense-in-depth).
+  if (!auth.hmacKey.empty()) {
+    volatile char* kp = const_cast<volatile char*>(auth.hmacKey.data());
+    for (size_t i = 0; i < auth.hmacKey.size(); ++i) kp[i] = '\0';
+  }
 
   res = hal::httpPost(req);
   const ApiClassification cls = classifyApiResponse(res.statusCode, res.tlsUsed, res.error);

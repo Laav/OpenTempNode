@@ -16,6 +16,7 @@ class Sha256 {
   void update(const std::string& data);
   void final(uint8_t outDigest[32]);
   std::string finalHex();
+  void clear();
 
  private:
   void transform(const uint8_t block[64]);

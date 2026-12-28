@@ -395,6 +395,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         </div>
         <div><label class="f" for="api_port">Poort</label><input id="api_port" type="number" min="1" max="65535"></div>
       </div>
+      <div id="httpCredWarn" class="note-box hide">Let op: HTTP verstuurt API-key/tokens onversleuteld. Gebruik bij voorkeur HTTPS of alleen <code>hmac_only</code> op een vertrouwd lokaal netwerk.</div>
       <div class="row">
         <div><label class="f" for="api_host">Serveradres (domein of IP)</label><input id="api_host" maxlength="128" placeholder="bijv. domein.nl"></div>
         <div><label class="f" for="api_path">API-pad</label><input id="api_path" maxlength="128" placeholder="/includes/public/meting.inc.php"></div>
@@ -874,7 +875,10 @@ async function loadStatus(){
   $('yId').textContent=`${d.chip_id} / ${d.mac}`;
   $('yPart').textContent=`${d.partition} (rollback: ${d.hw_rollback?'ja':'nee'})`;
   $('yUp').textContent=fmtUp(d.uptime_sec);
-  $('yHeap').textContent=`${d.free_heap} B (max blok ${d.max_alloc} B)`;
+  const minFh=(d.min_free_heap!==undefined)?d.min_free_heap:d.free_heap;
+  const minMb=(d.min_max_alloc!==undefined)?d.min_max_alloc:d.max_alloc;
+  $('yHeap').textContent=`${d.free_heap} B (min ${minFh} B • max blok ${d.max_alloc} B / min ${minMb} B)`;
+  if($('httpCredWarn'))$('httpCredWarn').classList.toggle('hide',!d.warn_plaintext_api_creds);
   $('yFrag').textContent=d.heap_frag+'%';
   $('yReset').textContent=d.reset_reason;
   const dbg=!!d.debug_mode;

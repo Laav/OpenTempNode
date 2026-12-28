@@ -394,6 +394,11 @@ void test_strict_validation_is_atomic_and_checks_port_interval_timeout() {
   TEST_ASSERT_EQUAL_UINT16(443, cfg.apiPort);
   TEST_ASSERT_EQUAL_UINT32(900, cfg.intervalSec);
   TEST_ASSERT_EQUAL_UINT16(15, cfg.timeoutSec);
+
+  // Import must reject fractional floats for integer fields.
+  TEST_ASSERT_FALSE(deserializeConfigImportJson(R"({"config_version":1,"onewire_pin":13.5})", cfg, err));
+  TEST_ASSERT_FALSE(deserializeConfigImportJson(R"({"config_version":1,"api_port":443.2})", cfg, err));
+  TEST_ASSERT_FALSE(deserializeConfigJson(R"({"ota_check_days":"abc"})", cfg, true, err));
 }
 
 int main() {

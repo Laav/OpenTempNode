@@ -10,6 +10,7 @@
 #include <StackThunk.h>
 #include <WiFiClientSecureBearSSL.h>
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <time.h>
@@ -210,16 +211,91 @@ bool extractHostAndPort(const std::string& url, std::string& outHost, uint16_t& 
                                     ? url.substr(hostStart)
                                     : url.substr(hostStart, pathStart - hostStart);
   if (authority.empty()) return false;
+  if (authority[0] == '[') {
+    const size_t closeBracket = authority.find(']');
+    if (closeBracket == std::string::npos) return false;
+    outHost = authority.substr(1, closeBracket - 1);
+    if (closeBracket + 1 < authority.size() && authority[closeBracket + 1] == ':') {
+      char* endPtr = nullptr;
+      const long parsed = std::strtol(authority.c_str() + closeBracket + 2, &endPtr, 10);
+      outPort = (endPtr != authority.c_str() + closeBracket + 2 && *endPtr == '\0' &&
+                 parsed > 0 && parsed <= 65535)
+                    ? static_cast<uint16_t>(parsed)
+                    : 443;
+    } else {
+      outPort = 443;
+    }
+    return !outHost.empty();
+  }
   const size_t colon = authority.rfind(':');
-  if (colon != std::string::npos && authority.find(']') == std::string::npos) {
+  if (colon != std::string::npos) {
     outHost = authority.substr(0, colon);
-    int parsedPort = atoi(authority.substr(colon + 1).c_str());
-    outPort = (parsedPort > 0 && parsedPort <= 65535) ? static_cast<uint16_t>(parsedPort) : 443;
+    char* endPtr = nullptr;
+    const long parsed = std::strtol(authority.c_str() + colon + 1, &endPtr, 10);
+    outPort = (endPtr != authority.c_str() + colon + 1 && *endPtr == '\0' &&
+               parsed > 0 && parsed <= 65535)
+                  ? static_cast<uint16_t>(parsed)
+                  : 443;
   } else {
     outHost = authority;
     outPort = 443;
   }
   return !outHost.empty();
+}
+
+class BoundedStringPrint : public Print {
+ public:
+  BoundedStringPrint(std::string& target, size_t maxBytes, bool failOnOverflow)
+      : target_(target), maxBytes_(maxBytes), failOnOverflow_(failOnOverflow) {}
+
+  size_t write(uint8_t b) override { return write(&b, 1); }
+
+  size_t write(const uint8_t* data, size_t len) override {
+    if (!data || len == 0) return 0;
+    if (target_.size() + len > maxBytes_) {
+      overflowed_ = true;
+      if (failOnOverflow_) {
+        target_.clear();
+        return 0;
+      }
+      const size_t take = maxBytes_ - target_.size();
+      if (take > 0) target_.append(reinterpret_cast<const char*>(data), take);
+      // Accept remaining bytes silently when truncating preview bodies (httpPost).
+      return len;
+    }
+    target_.append(reinterpret_cast<const char*>(data), len);
+    return len;
+  }
+
+  bool overflowed() const { return overflowed_; }
+
+ private:
+  std::string& target_;
+  size_t maxBytes_;
+  bool failOnOverflow_;
+  bool overflowed_ = false;
+};
+
+bool readBoundedHttpBody(HTTPClient& http, uint32_t timeoutMs, size_t maxBytes,
+                         bool failIfOversized, std::string& outBody) {
+  (void)timeoutMs;
+  outBody.clear();
+  const int contentLen = http.getSize();
+  if (contentLen == 0) return true;
+  if (failIfOversized && contentLen > static_cast<int>(maxBytes)) {
+    return false;
+  }
+  if (contentLen > 0) {
+    outBody.reserve(std::min(static_cast<size_t>(contentLen), maxBytes));
+  }
+  BoundedStringPrint sink(outBody, maxBytes, failIfOversized);
+  http.writeToStream(&sink);
+  feedWatchdog();
+  if (failIfOversized && sink.overflowed()) {
+    outBody.clear();
+    return false;
+  }
+  return true;
 }
 
 struct MflnCacheEntry {
@@ -587,11 +663,7 @@ HttpResponse httpPost(const HttpRequest& req) {
     res.mflnNegotiated = client.getMFLNStatus();
     if (res.statusCode > 0) {
       storeMflnCache(req.host, (req.port == 0) ? 443 : req.port, res.mflnNegotiated);
-      String respBody = http.getString();
-      if (respBody.length() > 512) {
-        respBody = respBody.substring(0, 512);
-      }
-      res.body = respBody.c_str();
+      readBoundedHttpBody(http, timeoutMs, 512, false, res.body);
       res.ok = (res.statusCode >= 200 && res.statusCode < 300);
     } else {
       std::unique_ptr<char[]> sslErr(new char[96]);
@@ -624,11 +696,7 @@ HttpResponse httpPost(const HttpRequest& req) {
   res.statusCode = http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(req.payload.data())),
                              req.payload.size());
   if (res.statusCode > 0) {
-    String respBody = http.getString();
-    if (respBody.length() > 512) {
-      respBody = respBody.substring(0, 512);
-    }
-    res.body = respBody.c_str();
+    readBoundedHttpBody(http, timeoutMs, 512, false, res.body);
     res.ok = (res.statusCode >= 200 && res.statusCode < 300);
   } else {
     res.error = std::string(http.errorToString(res.statusCode).c_str());
@@ -683,20 +751,12 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
       if (!probeHost.empty()) {
         storeMflnCache(probeHost, probePort, res.mflnNegotiated);
       }
-      constexpr int kMaxHttpGetBodyBytes = 4096;
-      const int contentLen = http.getSize();
-      if (contentLen > kMaxHttpGetBodyBytes) {
+      constexpr size_t kMaxHttpGetBodyBytes = 4096;
+      if (!readBoundedHttpBody(http, timeoutMs, kMaxHttpGetBodyBytes, true, res.body)) {
         res.statusCode = -102;
         res.error = "Antwoord te groot (max 4096 B)";
       } else {
-        String body = http.getString();
-        if (static_cast<int>(body.length()) > kMaxHttpGetBodyBytes) {
-          res.statusCode = -102;
-          res.error = "Antwoord te groot (max 4096 B)";
-        } else {
-          res.body = body.c_str();
-          res.ok = (res.statusCode >= 200 && res.statusCode < 300);
-        }
+        res.ok = (res.statusCode >= 200 && res.statusCode < 300);
       }
     } else {
       std::unique_ptr<char[]> sslErr(new char[96]);
@@ -722,20 +782,12 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
   }
   res.statusCode = http.GET();
   if (res.statusCode > 0) {
-    constexpr int kMaxHttpGetBodyBytes = 4096;
-    const int contentLen = http.getSize();
-    if (contentLen > kMaxHttpGetBodyBytes) {
+    constexpr size_t kMaxHttpGetBodyBytes = 4096;
+    if (!readBoundedHttpBody(http, timeoutMs, kMaxHttpGetBodyBytes, true, res.body)) {
       res.statusCode = -102;
       res.error = "Antwoord te groot (max 4096 B)";
     } else {
-      String body = http.getString();
-      if (static_cast<int>(body.length()) > kMaxHttpGetBodyBytes) {
-        res.statusCode = -102;
-        res.error = "Antwoord te groot (max 4096 B)";
-      } else {
-        res.body = body.c_str();
-        res.ok = (res.statusCode >= 200 && res.statusCode < 300);
-      }
+      res.ok = (res.statusCode >= 200 && res.statusCode < 300);
     }
   } else {
     res.error = std::string(http.errorToString(res.statusCode).c_str());
@@ -848,7 +900,7 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
   bool hasHeldByte = false;
   uint8_t heldByte = 0;
 
-  while (http.connected() && remaining > 0) {
+  while ((http.connected() || stream->available() > 0) && remaining > 0) {
     feedWatchdog();
     size_t avail = stream->available();
     if (avail == 0) {

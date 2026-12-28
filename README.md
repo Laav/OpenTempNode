@@ -1,6 +1,6 @@
 # OpenTempNode
 
-**OpenTempNode** (`OTN-1.5.0`) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**-, **DHT22/AM2302**- en **BMP280**-sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
+**OpenTempNode** (`OTN-1.5.1`) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**-, **DHT22/AM2302**- en **BMP280**-sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
 
 Direct installeren via de browser: **[OpenTempNode Firmware Flasher](https://laav.github.io/OpenTempNode/)** *(getest op Microsoft Edge)*.
 
@@ -28,6 +28,8 @@ Direct installeren via de browser: **[OpenTempNode Firmware Flasher](https://laa
 
 - **[Flashen met Microsoft Edge & inloggen](docs/flashen-en-ingebruikname.md)**
 - **[Changelog / release-notes](CHANGELOG.md)**
+- **[Beveiligingsbeleid & restrisico's](SECURITY.md)**
+- [Foutcodes](docs/foutcodes.md)
 - [Architectuur](docs/architectuur.md)
 - [Backend-aansluiting & migratie](docs/backend-migratie.md)
 - [Hardwaretestplan](docs/hardwaretestplan.md)

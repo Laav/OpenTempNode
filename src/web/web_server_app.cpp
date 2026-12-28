@@ -193,6 +193,7 @@ void WebServerApp::sendJson(int code, const std::string& json) {
   server_.sendHeader("Cache-Control", "no-store");
   server_.sendHeader("X-Content-Type-Options", "nosniff");
   server_.sendHeader("X-Frame-Options", "DENY");
+  server_.sendHeader("Referrer-Policy", "no-referrer");
   server_.send(code, "application/json; charset=utf-8", json.c_str());
 }
 
@@ -241,6 +242,7 @@ void WebServerApp::handleIndex() {
   server_.sendHeader("Cache-Control", "no-store");
   server_.sendHeader("X-Content-Type-Options", "nosniff");
   server_.sendHeader("X-Frame-Options", "DENY");
+  server_.sendHeader("Referrer-Policy", "no-referrer");
   server_.sendHeader("Content-Encoding", "gzip");
   server_.sendHeader("Vary", "Accept-Encoding");
   server_.send_P(200, "text/html; charset=utf-8",
@@ -370,9 +372,20 @@ void WebServerApp::handleGetStatus() {
   const uint64_t upSec64 = uptime::nowSeconds64();
   const uint32_t upSec32 = static_cast<uint32_t>(upSec64);
   doc["uptime_sec"] = upSec64;
-  doc["free_heap"] = hal::getFreeHeap();
-  doc["max_alloc"] = hal::getMaxAllocBlock();
+  const uint32_t curFreeHeap = hal::getFreeHeap();
+  const uint32_t curMaxAlloc = hal::getMaxAllocBlock();
+  uint32_t minFreeHeap = curFreeHeap;
+  uint32_t minMaxAlloc = curMaxAlloc;
+  if (heapWatermarkProvider_) {
+    heapWatermarkProvider_(minFreeHeap, minMaxAlloc);
+  }
+  doc["free_heap"] = curFreeHeap;
+  doc["max_alloc"] = curMaxAlloc;
+  doc["min_free_heap"] = minFreeHeap;
+  doc["min_max_alloc"] = minMaxAlloc;
   doc["heap_frag"] = hal::getHeapFragmentation();
+  doc["warn_plaintext_api_creds"] =
+      (cfg.apiEnabled && !cfg.apiUseHttps && (!cfg.apiKey.empty() || !cfg.hmacSecret.empty()));
   doc["reset_reason"] = hal::getResetReason();
   doc["config_warning"] = configStore_.lastLoadWarning();
 #if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
@@ -520,11 +533,12 @@ void WebServerApp::handlePostConfig() {
   }
   hal::resetFreeContStack();
 
-  const std::string body = server_.arg("plain").c_str();
-  if (body.empty() || body.size() > defaults::kMaxImportBodyBytes) {
+  const String rawBody = server_.arg("plain");
+  if (rawBody.length() == 0 || static_cast<size_t>(rawBody.length()) > defaults::kMaxImportBodyBytes) {
     sendMessage(400, false, "Ongeldige configuratiegrootte (max 2048 bytes)");
     return;
   }
+  const std::string body = rawBody.c_str();
   const std::string prevManifestUrl = configStore_.config().otaManifestUrl;
   std::unique_ptr<DeviceConfig> candPtr(new DeviceConfig(configStore_.config()));
   DeviceConfig& candidate = *candPtr;
@@ -575,6 +589,7 @@ void WebServerApp::handleExportConfig() {
   server_.sendHeader("Cache-Control", "no-store");
   server_.sendHeader("X-Content-Type-Options", "nosniff");
   server_.sendHeader("X-Frame-Options", "DENY");
+  server_.sendHeader("Referrer-Policy", "no-referrer");
   server_.sendHeader("Content-Disposition", "attachment; filename=\"opentempnode-config.json\"");
   server_.send(200, "application/json; charset=utf-8", out.c_str());
 }
@@ -585,11 +600,12 @@ void WebServerApp::handleImportConfig() {
     sendMessage(403, false, "Origin niet toegestaan");
     return;
   }
-  const std::string body = server_.arg("plain").c_str();
-  if (body.empty() || body.size() > 2048) {
+  const String rawBody = server_.arg("plain");
+  if (rawBody.length() == 0 || static_cast<size_t>(rawBody.length()) > defaults::kMaxImportBodyBytes) {
     sendMessage(400, false, "Ongeldige bestandsgrootte (max 2048 bytes)");
     return;
   }
+  const std::string body = rawBody.c_str();
 
   std::unique_ptr<DeviceConfig> candPtr(new DeviceConfig(configStore_.config()));
   DeviceConfig& candidate = *candPtr;

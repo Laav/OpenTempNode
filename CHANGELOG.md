@@ -2,6 +2,32 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-1.5.1` (stable)
+
+**Security, Code Quality & Stability Update** zonder nieuwe gebruikersfunctionaliteit, brekende configuratiewijzigingen of hardwarewijzigingen.
+
+### Fixed & Hardened
+- **Veilig back-upherstel bij stroomuitval (`src/config/config_store.cpp`):** bij een beschadigde `/config.json` en geldige `/config.bak` wordt de herstelde config voortaan met `backupPath = nullptr` teruggeschreven, zodat een corrupte hoofdconfiguratie de goede `/config.bak` **nooit** kan overschrijven.
+- **Volledige cryptografische wipe (`src/security/hmac_helper.*`, `src/telemetry/telemetry_client.cpp`):** `Sha256::clear()` wist na afloop `state_`, `buffer_`, `bitLen_` en `bufferLen_`; `finalHex()` wist de lokale digest; `TelemetryClient` wist de tijdelijke `auth.hmacKey`-kopie.
+- **Overflow-veilige SemVer prerelease-vergelijking (`src/ota/semver.cpp`):** `std::strtol()` vervangen door `compareNumericStrings()` zodat prerelease-nummers groter dan `LONG_MAX` correct vergeleken worden.
+- **Strenge integer-validatie in config-import (`src/config/config_schema.cpp`):** `requireInt()` weigert fractionele floats voor gehele velden (`onewire_pin`, `api_port`, `interval_sec`, `timeout_sec`, `ota_check_days`, `wifi_tx_power`); `ota_check_days` controleert nu ook `null`/ongeldige types; `sanitizeConfig()` hervalideert `apiHost`.
+- **Stream-begrensde HTTP-responses (`hal_esp8266.cpp`, `hal_esp32.cpp`):** `BoundedStringPrint` + `http.writeToStream()` vervangt onbegrensde `http.getString()`-aanroepen (ook voor chunked encoding!), inclusief veilige `strtol`-poortparsing + IPv6 in `extractHostAndPort()` en het uitlezen van resterende bytes na TCP-close in `performPullOta()`.
+- **Pre-copy lengtecontrole & security headers (`src/web/web_server_app.cpp`):** `POST /api/config` en `/api/config/import` controleren `rawBody.length()` vóór kopie naar `std::string` (via `defaults::kMaxImportBodyBytes`); `Referrer-Policy: no-referrer` toegevoegd op HTML-, JSON- en export-responses.
+
+### Diagnostiek & OTA-voorbereiding
+- **Heap-watermarks (`AppController`, `/api/status`, *Systeem*):** registreert en toont `min_free_heap` en `min_max_alloc` sinds opstarten (slechts 8 B extra RAM).
+- **Waarschuwing bij HTTP-credentials (`warn_plaintext_api_creds`):** niet-blokkerende melding onder *Sensor & API* wanneer API-key of HMAC-secret over onversleuteld HTTP wordt verzonden.
+- **Voorbereiding ECDSA P-256 OTA-ondertekening (`src/ota/ota_signature.*`):** pure C++ module (canoniek v2-manifest, strikte Base64-decoder, ASN.1 DER structuurcontrole, key-lookup/revocation). In `OTN-1.5.1` bewust **nog niet geactiveerd** (`isSignatureEnforcementEnabled() == false`, nul impact op `esp8266_1m`).
+
+### CI, Security Tooling & Tests
+- **Sanitizers & coverage (`platformio.ini`, `.github/workflows/ci.yml`):** `[env:native_san]` (ASan + UBSan) en `[env:native_cov]` (`gcovr` dekkingsrapportage als artifact).
+- **Statische analyse:** **Cppcheck** (verplichte gate) en **clang-tidy** op pure C++-modules.
+- **CA-vervalcontrole (`tools/check_ca_expiry.py`):** faalt bij verlopen of `< 180` dagen geldige Root CA's (waarschuwing `< 365` dagen).
+- **CycloneDX 1.5 SBOM (`tools/generate_sbom.py`):** automatisch als CI-artifact én release-asset (`sbom.cdx.json`).
+- **Dependency-controle (`tools/check_deps.py`):** read-only melding van verouderde dependencies zonder automatische upgrades.
+- **Uitgebreide regressietests:** officiële FIPS 180-4 & RFC 4231 vectoren (`test_hmac`), stroomuitval-invariant bij back-upherstel (`test_config_store`), SemVer overflow (`test_semver`), strikte importtypes (`test_config`) en nieuwe suite `test_ota_signature`.
+- **Documentatie:** nieuw [`SECURITY.md`](SECURITY.md) en [`docs/foutcodes.md`](docs/foutcodes.md); `README.md`, `docs/architectuur.md` en `docs/hardwaretestplan.md` bijgewerkt naar `OTN-1.5.1`.
+
 ## `OTN-1.5.0` (stable)
 
 Grote **Security, Reliability & Stability Update** zonder brekende configuratie- of hardwarewijzigingen (behoudens de gedocumenteerde fail-closed HMAC-wijziging in `bearer`-modus).

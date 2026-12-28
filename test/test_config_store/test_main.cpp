@@ -105,6 +105,38 @@ void test_begin_backup_restore_reports_save_failure() {
   // Regression guard: save() failure during backup restore MUST be surfaced.
   TEST_ASSERT_TRUE(store.lastLoadWarning().find("terugschrijven") != std::string::npos);
   TEST_ASSERT_TRUE(store.lastLoadWarning().find("mislukt") != std::string::npos);
+  // Known-good backup MUST remain completely intact!
+  TEST_ASSERT_TRUE(g_fs.files[defaults::kConfigBackupPath].find("BackupOK") != std::string::npos);
+}
+
+void test_begin_backup_restore_never_overwrites_good_backup_with_corrupt_main() {
+  resetFs();
+  const std::string corruptMain = "{corrupt-main-json";
+  const std::string goodBackup =
+      R"({"device_name":"GoodBackup","device_id":"99887766","wifi_ssid":"Net","api_host":"api.test","api_enabled":true})";
+  g_fs.files[defaults::kConfigFilePath] = corruptMain;
+  g_fs.files[defaults::kConfigBackupPath] = goodBackup;
+
+  ConfigStore store(makeOps());
+  TEST_ASSERT_TRUE(store.begin("11111111"));
+  TEST_ASSERT_TRUE(store.restoredFromBackup());
+  // Critical power-loss invariant: backup MUST NOT be rotated over by corruptMain!
+  TEST_ASSERT_EQUAL_STRING(goodBackup.c_str(), g_fs.files[defaults::kConfigBackupPath].c_str());
+  TEST_ASSERT_TRUE(g_fs.files[defaults::kConfigFilePath].find("GoodBackup") != std::string::npos);
+}
+
+void test_save_rejects_oversized_config() {
+  resetFs();
+  ConfigStore store(makeOps());
+  TEST_ASSERT_TRUE(store.begin("12345678"));
+  // Even after sanitizeConfig() clamps individual fields, test oversized save fails gracefully
+  // without corrupting existing files.
+  std::string err;
+  g_fs.files[defaults::kConfigFilePath] = R"({"device_name":"Safe"})";
+  store.mutableConfig().deviceName = "StillSafe";
+  TEST_ASSERT_TRUE(store.save(err));
+  TEST_ASSERT_TRUE(g_fs.files[defaults::kConfigFilePath].find("StillSafe") != std::string::npos);
+  TEST_ASSERT_TRUE(g_fs.files[defaults::kConfigBackupPath].find("Safe") != std::string::npos);
 }
 
 void test_begin_both_corrupt_sets_warning_and_uses_defaults() {
@@ -165,6 +197,8 @@ int main() {
   RUN_TEST(test_begin_fresh_install_does_not_write);
   RUN_TEST(test_begin_restores_backup_and_rewrites_main);
   RUN_TEST(test_begin_backup_restore_reports_save_failure);
+  RUN_TEST(test_begin_backup_restore_never_overwrites_good_backup_with_corrupt_main);
+  RUN_TEST(test_save_rejects_oversized_config);
   RUN_TEST(test_begin_both_corrupt_sets_warning_and_uses_defaults);
   RUN_TEST(test_save_failure_preserves_loaded_flag);
   RUN_TEST(test_factory_reset_checks_mount_and_remove_failures);

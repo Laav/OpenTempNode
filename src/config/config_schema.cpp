@@ -199,6 +199,9 @@ void sanitizeConfig(DeviceConfig& cfg) {
   }
   if (cfg.ntpServer2.empty()) cfg.ntpServer2 = defaults::kDefaultNtp2;
 
+  if (!cfg.apiHost.empty() && !isValidHost(cfg.apiHost)) {
+    cfg.apiHost.clear();
+  }
   if (cfg.apiHost.empty()) {
     cfg.apiEnabled = false;
   }
@@ -361,6 +364,14 @@ bool deserializeConfigImportJson(const std::string& json, DeviceConfig& cfg,
     }
     return true;
   };
+  auto requireInt = [&](const char* k) -> bool {
+    if (doc[k].isNull()) return true;
+    if (!doc[k].is<long>() && !doc[k].is<uint32_t>() && !doc[k].is<int>()) {
+      outError = std::string("Ongeldig datatype (geheel getal verwacht) voor ") + k;
+      return false;
+    }
+    return true;
+  };
 
   if (!requireStr("device_name") || !requireStr("device_id") || !requireStr("sensor_type") ||
       !requireStr("wifi_ssid") || !requireStr("api_host") || !requireStr("api_path") ||
@@ -368,11 +379,11 @@ bool deserializeConfigImportJson(const std::string& json, DeviceConfig& cfg,
       !requireStr("ota_channel") || !requireStr("ntp_server_1") || !requireStr("ntp_server_2") ||
       !requireBool("api_enabled") || !requireBool("api_https") || !requireBool("api_hmac") ||
       !requireBool("ota_check_enabled") || !requireBool("ota_report_header") ||
-      !requireNum("onewire_pin") || !requireNum("i2c_sda_pin") || !requireNum("i2c_scl_pin") ||
-      !requireNum("api_port") || !requireNum("interval_sec") || !requireNum("timeout_sec") ||
-      !requireNum("ota_check_days") || !requireNum("temp_offset_c") ||
+      !requireInt("onewire_pin") || !requireInt("i2c_sda_pin") || !requireInt("i2c_scl_pin") ||
+      !requireInt("api_port") || !requireInt("interval_sec") || !requireInt("timeout_sec") ||
+      !requireInt("ota_check_days") || !requireNum("temp_offset_c") ||
       !requireNum("hum_offset_pct") || !requireNum("pres_offset_hpa") ||
-      !requireNum("wifi_tx_power")) {
+      !requireInt("wifi_tx_power")) {
     return false;
   }
 
@@ -688,20 +699,29 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   }
 
   if (doc["ota_check_enabled"].is<bool>()) next.otaCheckEnabled = doc["ota_check_enabled"].as<bool>();
-  if (doc["ota_check_days"].is<int>()) {
-    const int d = doc["ota_check_days"].as<int>();
-    if (d < static_cast<int>(defaults::kMinOtaCheckDays) ||
-        d > static_cast<int>(defaults::kMaxOtaCheckDays)) {
+  if (!doc["ota_check_days"].isNull()) {
+    if (!doc["ota_check_days"].is<int>()) {
       if (strictValidation) {
-        outError = "Controle-interval moet tussen 1 en 93 dagen liggen";
+        outError = "Controle-interval moet een geheel getal tussen 1 en 93 dagen zijn";
         return false;
       }
-      appendWarn("ota_check_days begrensd op 1-93");
-      next.otaCheckDays = (d < static_cast<int>(defaults::kMinOtaCheckDays))
-                              ? defaults::kMinOtaCheckDays
-                              : defaults::kMaxOtaCheckDays;
+      appendWarn("ongeldige ota_check_days teruggezet naar standaard");
+      next.otaCheckDays = defaults::kDefaultOtaCheckDays;
     } else {
-      next.otaCheckDays = static_cast<uint8_t>(d);
+      const int d = doc["ota_check_days"].as<int>();
+      if (d < static_cast<int>(defaults::kMinOtaCheckDays) ||
+          d > static_cast<int>(defaults::kMaxOtaCheckDays)) {
+        if (strictValidation) {
+          outError = "Controle-interval moet tussen 1 en 93 dagen liggen";
+          return false;
+        }
+        appendWarn("ota_check_days begrensd op 1-93");
+        next.otaCheckDays = (d < static_cast<int>(defaults::kMinOtaCheckDays))
+                                ? defaults::kMinOtaCheckDays
+                                : defaults::kMaxOtaCheckDays;
+      } else {
+        next.otaCheckDays = static_cast<uint8_t>(d);
+      }
     }
   }
   if (doc["ota_channel"].is<const char*>()) next.otaChannel = doc["ota_channel"].as<const char*>();

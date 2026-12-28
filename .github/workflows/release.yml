@@ -58,10 +58,17 @@ jobs:
         run: pip install platformio==6.2.0 esptool
       - name: Fetch Root CAs (Let's Encrypt X1/X2/YR/YE + DigiCert/USERTrust/Sectigo)
         run: python certs/update_certs.py
+      - name: Verify Root CA certificate expiration dates
+        run: python tools/check_ca_expiry.py
       - name: Verify web asset generation (lossless gzip & markers)
         run: python tools/test_web_assets.py
       - name: Run native unit tests
         run: pio test -e native
+      - name: Run native unit tests (ASan + UBSan)
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: pio test -e native_san
       - name: Build all targets & collect binaries
         run: |
           set -euo pipefail
@@ -103,6 +110,7 @@ jobs:
 
           cp flasher/manifest.json dist/manifest.json
           sed -i "s/\"version\": \".*\"/\"version\": \"${GITHUB_REF_NAME}\"/" dist/manifest.json
+          python tools/generate_sbom.py --output dist/sbom.cdx.json
           (cd dist && sha256sum *.bin > SHA256SUMS.txt)
 
           # Detect channel from tag (e.g. OTN-1.2.0-beta.1 -> beta, OTN-1.1.0 -> stable)

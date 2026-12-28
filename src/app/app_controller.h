@@ -29,6 +29,7 @@ class AppController {
   void applyRuntimeConfig();
   void checkEsp32OtaHealth();
   void resetLoopStats();
+  void sampleHeapWatermarks();
   void maybeCheckForUpdate();
   void pollSerialCommands();
   OtaUpdateInfo runUpdateCheck();
@@ -61,6 +62,9 @@ class AppController {
   bool initialReadDone_ = false;
   bool otaPendingVerify_ = false;
   uint32_t bootMs_ = 0;
+  uint32_t lastHeapSampleMs_ = 0;
+  uint32_t minFreeHeap_ = 0xFFFFFFFFUL;
+  uint32_t minMaxAlloc_ = 0xFFFFFFFFUL;
 };
 
 }  // namespace otn

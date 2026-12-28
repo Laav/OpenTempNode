@@ -115,7 +115,13 @@ void AppController::begin() {
   });
   web_.setOnOtaCheck([this]() { return runUpdateCheck(); });
   web_.setOtaInfoProvider([this]() { return otaInfo_; });
+  web_.setHeapWatermarkProvider([this](uint32_t& outMinFree, uint32_t& outMinMaxBlock) {
+    sampleHeapWatermarks();
+    outMinFree = (minFreeHeap_ == 0xFFFFFFFFUL) ? hal::getFreeHeap() : minFreeHeap_;
+    outMinMaxBlock = (minMaxAlloc_ == 0xFFFFFFFFUL) ? hal::getMaxAllocBlock() : minMaxAlloc_;
+  });
   web_.begin();
+  sampleHeapWatermarks();
 
   resetLoopStats();
   lastIntervalStartMs_ = millis();
@@ -155,6 +161,13 @@ void AppController::resetLoopStats() {
   lastIntervalStartMs_ = millis();
 }
 
+void AppController::sampleHeapWatermarks() {
+  const uint32_t fh = hal::getFreeHeap();
+  const uint32_t mb = hal::getMaxAllocBlock();
+  if (fh < minFreeHeap_) minFreeHeap_ = fh;
+  if (mb < minMaxAlloc_) minMaxAlloc_ = mb;
+}
+
 OtaUpdateInfo AppController::runUpdateCheck() {
   const auto& cfg = configStore_.config();
   OtaUpdateInfo info;
@@ -181,6 +194,7 @@ OtaUpdateInfo AppController::runUpdateCheck() {
   std::unique_ptr<HttpResponse> resPtr(
       new HttpResponse(hal::httpGet(true, manifestUrl, cfg.timeoutSec)));
   HttpResponse& res = *resPtr;
+  sampleHeapWatermarks();
   hal::setCrashBreadcrumb("IDLE");
 #if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
   {
@@ -411,6 +425,7 @@ SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) 
   std::unique_ptr<HttpResponse> resPtr(
       new HttpResponse(telemetry_.sendMeasurement(cfg, m, forceSend, updHeader, forceSend)));
   const uint32_t minContFree = hal::getFreeContStack();
+  sampleHeapWatermarks();
   hal::setCrashBreadcrumb("IDLE");
 
   HttpResponse& res = *resPtr;
@@ -497,6 +512,11 @@ void AppController::loop() {
   if (loopDurUs > maxLoopMicros_) maxLoopMicros_ = loopDurUs;
 
   hal::feedWatchdog();
+  const uint32_t heapSampleNow = millis();
+  if (static_cast<uint32_t>(heapSampleNow - lastHeapSampleMs_) >= 5000UL) {
+    lastHeapSampleMs_ = heapSampleNow;
+    sampleHeapWatermarks();
+  }
   pollSerialCommands();
   network_.loop();
   web_.loop();

@@ -105,6 +105,8 @@ bool ConfigStore::begin(const std::string& chipId) {
   const std::string mainErr = err;
 
   // Try backup file if main config is corrupt/missing.
+  // Reset cfg_ first so nothing from a failed main parse can linger.
+  initDefaultConfig(cfg_, chipId);
   raw.clear();
   err.clear();
   warn.clear();
@@ -120,10 +122,14 @@ bool ConfigStore::begin(const std::string& chipId) {
                              : "hoofdconfiguratie ontbrak, hersteld vanuit back-up");
     appendWarning(lastLoadWarning_, warn);
 
-    std::string restoreErr;
-    if (!save(restoreErr)) {
+    // Rewrite /config.json WITHOUT rotating the corrupt main file onto the verified /config.bak.
+    sanitizeConfig(cfg_);
+    std::string restoreJson;
+    if (!serializeConfigJson(cfg_, restoreJson, true) ||
+        restoreJson.size() > defaults::kMaxConfigFileBytes ||
+        !storageWriteAtomicOp(ops_, defaults::kConfigFilePath, nullptr, restoreJson)) {
       appendWarning(lastLoadWarning_,
-                    "terugschrijven naar /config.json mislukt: " + restoreErr);
+                    "terugschrijven naar /config.json mislukt (back-up behouden)");
     }
     return true;
   }

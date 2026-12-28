@@ -43,6 +43,18 @@ int parseUint(const std::string& s, size_t& pos) {
   return static_cast<int>(val);
 }
 
+int compareNumericStrings(const std::string& a, const std::string& b) {
+  size_t ia = 0;
+  while (ia + 1 < a.size() && a[ia] == '0') ++ia;
+  size_t ib = 0;
+  while (ib + 1 < b.size() && b[ib] == '0') ++ib;
+  const size_t la = a.size() - ia;
+  const size_t lb = b.size() - ib;
+  if (la != lb) return (la < lb) ? -1 : 1;
+  const int cmp = a.compare(ia, la, b, ib, lb);
+  return (cmp < 0) ? -1 : (cmp > 0 ? 1 : 0);
+}
+
 int comparePrerelease(const std::string& a, const std::string& b) {
   if (a.empty() && b.empty()) return 0;
   if (a.empty()) return 1;   // Stable > prerelease
@@ -56,9 +68,9 @@ int comparePrerelease(const std::string& a, const std::string& b) {
     const bool numA = isAllDigits(pa[i]);
     const bool numB = isAllDigits(pb[i]);
     if (numA && numB) {
-      const long va = std::strtol(pa[i].c_str(), nullptr, 10);
-      const long vb = std::strtol(pb[i].c_str(), nullptr, 10);
-      return (va < vb) ? -1 : 1;
+      const int ncmp = compareNumericStrings(pa[i], pb[i]);
+      if (ncmp != 0) return ncmp;
+      continue;
     }
     if (numA != numB) return numA ? -1 : 1;  // Numeric < alphanumeric
     return (pa[i] < pb[i]) ? -1 : 1;

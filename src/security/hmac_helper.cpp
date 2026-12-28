@@ -156,13 +156,24 @@ void Sha256::final(uint8_t outDigest[32]) {
 std::string Sha256::finalHex() {
   uint8_t digest[32];
   final(digest);
-  return bytesToHex(digest, sizeof(digest));
+  std::string hex = bytesToHex(digest, sizeof(digest));
+  secureWipe(digest, sizeof(digest));
+  return hex;
+}
+
+void Sha256::clear() {
+  secureWipe(state_, sizeof(state_));
+  secureWipe(buffer_, sizeof(buffer_));
+  bitLen_ = 0;
+  bufferLen_ = 0;
 }
 
 std::string sha256Hex(const std::string& input) {
   Sha256 h;
   h.update(input);
-  return h.finalHex();
+  std::string hex = h.finalHex();
+  h.clear();
+  return hex;
 }
 
 std::string hmacSha256Hex(const std::string& key, const std::string& message) {
@@ -193,6 +204,7 @@ std::string hmacSha256Hex(const std::string& key, const std::string& message) {
   s->hash.update(s->pad, sizeof(s->pad));
   s->hash.update(s->innerDigest, sizeof(s->innerDigest));
   std::string result = s->hash.finalHex();
+  s->hash.clear();
   secureWipe(s->pad, sizeof(s->pad));
   secureWipe(s->innerDigest, sizeof(s->innerDigest));
   return result;

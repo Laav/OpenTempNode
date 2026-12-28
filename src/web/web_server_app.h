@@ -50,6 +50,7 @@ class WebServerApp {
   using TestSendStatusProvider = std::function<TestSendStatus()>;
   using OtaCheckCallback = std::function<OtaUpdateInfo()>;
   using OtaInfoProvider = std::function<OtaUpdateInfo()>;
+  using HeapWatermarkProvider = std::function<void(uint32_t&, uint32_t&)>;
 
   WebServerApp(ConfigStore& configStore, NetworkManager& network, TempService& tempService,
                TelemetryClient& telemetry, DiagLog& diag);
@@ -63,6 +64,7 @@ class WebServerApp {
   void setTestSendStatusProvider(TestSendStatusProvider cb) { testSendStatusProvider_ = cb; }
   void setOnOtaCheck(OtaCheckCallback cb) { onOtaCheck_ = cb; }
   void setOtaInfoProvider(OtaInfoProvider cb) { otaInfoProvider_ = cb; }
+  void setHeapWatermarkProvider(HeapWatermarkProvider cb) { heapWatermarkProvider_ = cb; }
 
  private:
   bool needsInitialSetup() const;
@@ -110,6 +112,7 @@ class WebServerApp {
   TestSendStatusProvider testSendStatusProvider_;
   OtaCheckCallback onOtaCheck_;
   OtaInfoProvider otaInfoProvider_;
+  HeapWatermarkProvider heapWatermarkProvider_;
 
   bool pendingReboot_ = false;
   uint32_t rebootAtMs_ = 0;

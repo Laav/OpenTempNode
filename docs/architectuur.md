@@ -2,11 +2,11 @@
 
 Clean-room C++ implementatie (MIT) zonder code uit `opendata-stuttgart/sensors-software`.
 
-## Structuur (bijgewerkt t/m `OTN-1.5.0`)
+## Structuur (bijgewerkt t/m `OTN-1.5.1`)
 
-- `src/app/`: Niet-blokkerende `millis()`-state machine, overflow-safe monotone `UptimeClock` (`uptime_clock.h`), drift-gecompenseerde planning via `advanceScheduleTargetMs()`, asynchrone `Test API-verzending` (uitgevoerd vanuit `loop()`), watchdog, `serial_cmd.*` (`OTN?AP` → `OTN:AP {...}` alleen over USB-serieel; op `esp32s3` op zowel `Serial` als `Serial0`), loopstatistieken (`samples`, `min_micro`, `max_micro`), epoch-gebaseerde updatecontrole (`1–93` dagen met chip-id jitter, 6 uur retry bij fout, nooit automatisch installeren) en ESP32 OTA health-check.
+- `src/app/`: Niet-blokkerende `millis()`-state machine, overflow-safe monotone `UptimeClock` (`uptime_clock.h`), lichtgewicht heap-watermark diagnostiek (`min_free_heap` / `min_max_alloc`), drift-gecompenseerde planning via `advanceScheduleTargetMs()`, asynchrone `Test API-verzending` (uitgevoerd vanuit `loop()`), watchdog, `serial_cmd.*` (`OTN?AP` → `OTN:AP {...}` alleen over USB-serieel; op `esp32s3` op zowel `Serial` als `Serial0`), loopstatistieken (`samples`, `min_micro`, `max_micro`), epoch-gebaseerde updatecontrole (`1–93` dagen met chip-id jitter, 6 uur retry bij fout, nooit automatisch installeren) en ESP32 OTA health-check.
   - *Opmerking over meetinterval:* `advanceScheduleTargetMs()` ankert de volgende meting drift-gecompenseerd op het vorige doel (`+ intervalMs`) met inhaalbeveiliging tegen bursts en `millis()`-wraparoundbescherming.
-- `src/ota/`: `semver.*` (pure C++ SemVer 2.0.0 comparator + manifest-URL resolver voor `stable.json` / `beta.json`).
+- `src/ota/`: `semver.*` (overflow-safe pure C++ SemVer 2.0.0 comparator + manifest-URL resolver), `fw_image_check.*` (36-byte header- & flashgroottevalidatie + SHA-256 hex check) en `ota_signature.*` (slapende voorbereiding voor ECDSA P-256 v2-manifesten, nog niet geactiveerd in `OTN-1.5.1`).
 - `src/sensors/`:
   - `temp_filter.*`: Pure C++ validatie & min/max-statistieken voor DS18B20, DHT22 en BMP280.
   - `bmp280_driver.*`: Compacte zero-dependency Bosch I2C-driver (auto `0x76`/`0x77`, herkent ook `BME280` `0x60`).
@@ -23,6 +23,9 @@ Clean-room C++ implementatie (MIT) zonder code uit `opendata-stuttgart/sensors-s
 ## Beveiligings- & CA-notities
 
 - Geen hardcoded domeinen, API-paden of API-keys in firmwarecode.
+- Zie [`SECURITY.md`](../SECURITY.md) voor het volledige beveiligingsmodel (incl. restrisico's van HTTP Basic Auth en plaintext HTTP API-credentials) en [`docs/foutcodes.md`](foutcodes.md) voor de centrale foutcodetabel.
+- `hal_esp8266.cpp` en `hal_esp32.cpp` lezen HTTP-responses stream-begrensd via `BoundedStringPrint` + `http.writeToStream()` (voorkomt OOM bij grote chunked responses).
+- `ConfigStore::begin()` gebruikt bij back-upherstel `backupPath = nullptr` zodat de geverifieerde `/config.bak` nooit door een corrupte `/config.json` kan worden overschreven.
 - **Root CA-bundel (7 anchors):** TLS faalt gesloten zonder NTP-tijd of geladen Root CA's. `certs/update_certs.py` haalt **7 Root CA's** op: Let's Encrypt Generation X & Y (`ISRG Root X1`, `X2`, `YR`, `YE`), `DigiCert Global Root G2`, en Sectigo's `USERTrust RSA` + `R46` (deze laatste twee met gepinde SHA-256 fingerprint-verificatie).
 - **Standaard OTA manifest-URL:** `https://laav.github.io/OpenTempNode/ota` staat standaard ingevuld voor zowel `stable` als `beta` (ook bij upgrades vanaf oudere configs met een leeg veld). Gebruikers kunnen die URL desgewenst aanpassen of de updatecontrole uitschakelen via het vinkje.
 - **Vaste regel voor beta-releases (`OTN_DEBUG_LOG`):** Iedere prerelease (`-alpha`/`-beta`/`-rc`) **moet** `-D OTN_DEBUG_LOG=1` inschakelen in `platformio.ini` (uitgebreide sensor-/HTTP-/OTA-/heap-/stack-logging op de pagina *Systeem*, RTC/flash pre-TX snapshot en `OTN:RESETINFO`, zonder ooit wachtwoorden of sleutels te loggen). Stable releases (zoals `OTN-1.2.2`) houden `OTN_DEBUG_LOG` uit. `.github/workflows/release.yml` dwingt dit automatisch af.

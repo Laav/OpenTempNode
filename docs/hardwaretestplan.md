@@ -1,6 +1,6 @@
-# Hardwaretestplan – OpenTempNode `OTN-1.5.0`
+# Hardwaretestplan – OpenTempNode `OTN-1.5.1`
 
-**Belangrijk:** Deze tests zijn in de ontwikkelomgeving van deze update **niet** op fysieke hardware uitgevoerd (geen toegang tot ESP8266/ESP32/ESP32-S3-borden). Voer onderstaande matrix uit vóór het publiceren van een definitieve stabiele `OTN-1.5.0`-release.
+**Belangrijk:** Deze tests zijn in de ontwikkelomgeving van deze update **niet** op fysieke hardware uitgevoerd (geen toegang tot ESP8266/ESP32/ESP32-S3-borden). Voer onderstaande matrix uit vóór of direct na de uitrol van `OTN-1.5.1`.
 
 ## Ondersteunde hardwarevarianten
 
@@ -36,7 +36,9 @@ Markeer per kolom: `[ ]` nog niet uitgevoerd, `[x]` geslaagd, `[!]` gefaald.
 | 17 | Herhaalde configuratiewijzigingen (20×) | Atomische `.json.tmp` / `.bak` opslag; geen corruptie; `/config.json` blijft intact | [ ] | [ ] | [ ] | [ ] |
 | 18 | Brute-force login (6× fout wachtwoord) | Na 5 fouten volgt `HTTP 429` met `Retry-After` (15s → 30s → 60s → 300s); logt waarschuwing; juiste login reset teller | [ ] | [ ] | [ ] | [ ] |
 | 19 | CSRF / cross-origin POST | POST met vreemde `Origin` of `Referer` krijgt `HTTP 403` | [ ] | [ ] | [ ] | [ ] |
-| 20 | Langdurige belasting webinterface + TLS | 50× `/api/status` tijdens HTTPS-POST; let op `free_heap`, `max_alloc`, `heap_frag` en afwezigheid van WDT-resets | [ ] | [ ] | [ ] | [ ] |
+| 20 | Langdurige belasting webinterface + TLS | 50× `/api/status` tijdens HTTPS-POST; let op `free_heap`, `min_free_heap`, `max_alloc`, `min_max_alloc`, `heap_frag` en afwezigheid van WDT-resets | [ ] | [ ] | [ ] | [ ] |
+| 21 | Plaintext HTTP API-key waarschuwing | Bij `api_enabled=true`, `api_https=false` en ingestelde `api_key` toont *Sensor & API* de waarschuwing (`warn_plaintext_api_creds: true`) zonder verzending te breken | [ ] | [ ] | [ ] | [ ] |
+| 22 | Chunked / grote manifest-response | `httpGet()` met > 4096 B chunked response retourneert netjes `-102` zonder OOM of WDT-reset | [ ] | [ ] | [ ] | [ ] |
 
 ## Langdurige soak test (30–60 dagen)
 

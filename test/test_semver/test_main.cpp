@@ -13,6 +13,11 @@ void test_semver_comparison_and_prerelease() {
   TEST_ASSERT_FALSE(isNewerVersion("OTN-1.1.0", "OTN-1.1.0"));
   TEST_ASSERT_FALSE(isNewerVersion("OTN-1.1.0", "OTN-1.0.9"));
   TEST_ASSERT_FALSE(isNewerVersion("OTN-1.1.0", "invalid"));
+  // Overflow-safe numeric prerelease comparison (far beyond LONG_MAX).
+  TEST_ASSERT_TRUE(isNewerVersion("OTN-1.0.0-9999999999999999999999999",
+                                  "OTN-1.0.0-10000000000000000000000000"));
+  TEST_ASSERT_FALSE(isNewerVersion("OTN-1.0.0-0010", "OTN-1.0.0-9"));
+  TEST_ASSERT_TRUE(isNewerVersion("OTN-1.0.0-009", "OTN-1.0.0-10"));
 }
 
 void test_resolve_manifest_url() {
