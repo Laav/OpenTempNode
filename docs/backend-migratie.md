@@ -1,4 +1,4 @@
-# Backend-notities (`OTN-1.5.0` — Sensor Portal)
+# Backend-notities (`OTN-1.5.3` — Sensor Portal)
 
 OpenTempNode sluit generiek aan op het **Sensor Portal** (en overige Sensor.Community v1-compatibele endpoints) voor **ESP8266**, **ESP32** en **ESP32-S3**. Het serveradres, poort (`443` voor HTTPS), pad (bijv. `/includes/public/meting.inc.php`) en optionele token (`X-Api-Key` / `Authorization: Bearer <token>`) zijn volledig configureerbaar via de webinterface.
 
@@ -12,6 +12,8 @@ OpenTempNode sluit generiek aan op het **Sensor Portal** (en overige Sensor.Comm
 | `local_ip` | `string` | Actueel lokaal IPv4-adres (bijv. `"192.168.1.42"`, leeg `""` als niet verbonden). |
 | `wifi_ssid` | `string` | Verbonden WiFi-SSID (netjes JSON-escaped). |
 | `uptime_s` | `integer` | Overflow-safe uptime in seconden (64-bit millisecondenteller, `millis()`-wraparound afgevangen). |
+| `measured_at` | `integer` | Meettijd als Unix-tijd (UTC). **Alleen** als de meetbuffer aan staat. |
+| `buffered` | `boolean` | `true` bij een nagezonden meting. **Alleen** als de meetbuffer aan staat. |
 | `sensordatavalues` | `array` | Array met `{ "value_type": "...", "value": "..." }` meetwaarden (decimale punt). |
 
 ## Volledig JSON-voorbeeld (DS18B20, `X-PIN: 13`)
@@ -81,6 +83,15 @@ Stuurt zowel `BMP280_temperature`, `temperature` als `BMP280_pressure` (in Pa) m
   ]
 }
 ```
+
+## Nagezonden metingen (meetbuffer, `OTN-1.5.3`)
+
+Met de meetbuffer uit (standaard) is de payload gelijk aan die van `OTN-1.5.2`. Zet de buffer pas aan als de server dit verwerkt:
+
+1. Gebruik `measured_at` als meettijd in plaats van de ontvangsttijd. Weiger tijden in de toekomst en veel te oude tijden met `422`.
+2. Sla een meting met dezelfde `chip_id` + `measured_at` maar één keer op en antwoord ook op de herhaling met `200`. Voorbeeld: `sensor_readings` in `backend_example/migration.sql` en `backend_example/store_reading.php`.
+3. Bij `buffered: true` ontbreken `samples`, `min_micro`, `max_micro` en `signal`. `local_ip`, `wifi_ssid` en `uptime_s` horen bij het moment van verzenden. Werk de actuele status van een sensor dus niet bij met een nagezonden meting.
+4. Metingen komen niet altijd op volgorde aan: de nieuwste gaat eerst.
 
 ## HTTP-headers
 

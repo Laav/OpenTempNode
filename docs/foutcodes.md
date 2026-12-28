@@ -1,4 +1,4 @@
-# Overzicht foutcodes – OpenTempNode (`OTN-1.5.1`)
+# Overzicht foutcodes – OpenTempNode (`OTN-1.5.3`)
 
 Centrale naslaggids voor alle API-, transport-, sensor- en OTA-foutcodes die in `/api/status`, de tabbladen *Status* / *Systeem* en de seriële console voorkomen.
 
@@ -34,20 +34,29 @@ Centrale naslaggids voor alle API-, transport-, sensor- en OTA-foutcodes die in 
 | `-1` .. `-10` | `dns` / `connect` | Verbindings-, socket- of DNS-fout (zie fouttekst) |
 | `-11` | `timeout` | HTTP/TCP read time-out |
 | `-100` | `tls` | TLS/certificaatfout of NTP nog niet gesynchroniseerd (strikte validatie; geen `setInsecure()` fallback) |
-| `-102` | `connect` | `httpGet()`-response overschreed de maximale limiet (`4096 B`, ook bij chunked encoding) |
+| `-102` | `connect` | `httpGet()`-antwoord te groot (`> 4096 B`, ook bij chunked encoding) of onvolledig ontvangen |
 
 ## 4. Lokale webinterface HTTP-codes
 
 | Code | Betekenis |
 | :--- | :--- |
-| `400` | Ongeldige invoer, te groot JSON-bestand (`> 512 B` setup / `> 2048 B` config/import) of ontbrekend/ongeldig OTA-manifest |
-| `401` | Inloggen vereist (HTTP Basic Auth) |
+| `400` | Ongeldige invoer, te groot JSON-bestand (`> 512 B` setup / `> 2048 B` config/import) of geen update beschikbaar voor dit bordje |
+| `401` | Inloggen vereist (HTTP Digest) |
 | `403` | Onjuiste `Origin`/`Referer` (CSRF-beveiliging), setup al voltooid, of ontbrekend admin-wachtwoord |
 | `409` | Er loopt al een asynchrone testverzending |
 | `428` | Eerste installatie nog niet afgerond — stel eerst een beheerwachtwoord in op `/api/setup` |
 | `429` | Brute-forceblokkade na 5 mislukte loginpogingen (`Retry-After`: `15→30→60→300 s`) |
-| `500` | Opslag-/OTA-fout (bijv. LittleFS schrijffout, mislukte factory reset of geweigerde `.bin`-header) |
-| `502` | Pull-OTA download, headervalidatie of SHA-256-verificatie mislukt |
+| `500` | Opslag-/OTA-fout (bijv. LittleFS schrijffout, mislukte factory reset, geweigerde `.bin`-header of handtekening) |
+| `502` | Updatemanifest niet opgehaald of geweigerd, of pull-OTA-download, headervalidatie of SHA-256-verificatie mislukt |
+
+### Meldingen over ondertekening
+
+| Melding | Betekenis / actie |
+| :--- | :--- |
+| `Updatemanifest geweigerd: …` | Het manifest is niet ondertekend, beschadigd, voor een ander kanaal of ondertekend met een onbekende of ingetrokken sleutel. Controleer de manifest-URL. |
+| `Firmware geweigerd: …` | Het bestand mist een geldige handtekening voor dit bordje. Gebruik een `.bin` van de officiële release vanaf `OTN-1.5.3`, of installeer via USB. |
+| `Laatste update startte niet goed en is teruggedraaid naar deze versie` | Automatische rollback op ESP32. Zie [ota-ondertekening.md](ota-ondertekening.md#automatisch-terugdraaien-esp32-en-esp32-s3). |
+| `Meetbuffer vol; oudste metingen vervallen` | De storing duurde langer dan de buffer kan opvangen. |
 
 ## 5. Sensorstatussen
 
