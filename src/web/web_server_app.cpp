@@ -18,6 +18,7 @@
 #include "ota/fw_image_check.h"
 #include "ota_trusted_keys.h"
 #include "sensors/temp_filter.h"
+#include "flash_string.h"
 
 namespace otn {
 
@@ -129,7 +130,7 @@ bool WebServerApp::needsInitialSetup() const {
 
 bool WebServerApp::requireConfiguredAndAuth() {
   if (needsInitialSetup()) {
-    sendMessage(428, false, "Stel eerst een beheerwachtwoord in op de startpagina");
+    sendMessage(428, false, OTN_STR("Stel eerst een beheerwachtwoord in op de startpagina"));
     return false;
   }
   return checkAuth();
@@ -153,7 +154,7 @@ void WebServerApp::recordAuthFailure() {
   else if (authFailCount_ == 6) lockSec = 30UL;
   authLocked_ = true;
   authLockUntilMs_ = millis() + (lockSec * 1000UL);
-  diag_.add(LogLevel::Warn, "Herhaalde mislukte loginpoging; tijdelijke blokkade (" +
+  diag_.add(LogLevel::Warn, OTN_STR("Herhaalde mislukte loginpoging; tijdelijke blokkade (") +
                                 std::to_string(lockSec) + "s)");
 }
 
@@ -191,7 +192,7 @@ void WebServerApp::sendAuthFailure() {
   uint32_t retrySec = 0;
   if (isAuthLockedOut(retrySec)) {
     server_.sendHeader("Retry-After", std::to_string(retrySec).c_str());
-    sendMessage(429, false, "Te veel mislukte inlogpogingen; probeer opnieuw over " +
+    sendMessage(429, false, OTN_STR("Te veel mislukte inlogpogingen; probeer opnieuw over ") +
                                 std::to_string(retrySec) + " s");
     return;
   }
@@ -229,7 +230,7 @@ bool WebServerApp::writeOtaImage(const uint8_t* data, size_t len) {
   // Never fill the reserved space completely: on ESP8266 Update.end(false) would then still
   // activate an image whose signature was refused.
   if (otaSplitter_->imageBytes() + len >= otaMaxImageBytes_) {
-    otaError_ = "Firmware is te groot voor de beschikbare OTA-ruimte";
+    otaError_ = OTN_STR("Firmware is te groot voor de beschikbare OTA-ruimte");
     return false;
   }
   if (Update.write(const_cast<uint8_t*>(data), len) != len) {
@@ -256,8 +257,8 @@ void WebServerApp::finishOtaUpload() {
     return;
   }
   otaOk_ = true;
-  diag_.add(LogLevel::Info, "Handtekening geldig (" + info.version + ", sleutel " + info.keyId +
-                                "); OTA upload voltooid, herstart volgt");
+  diag_.add(LogLevel::Info, OTN_STR("Handtekening geldig (") + info.version + ", sleutel " + info.keyId +
+                                OTN_STR("); OTA upload voltooid, herstart volgt"));
 }
 
 void WebServerApp::sendJson(int code, const std::string& json) {
@@ -371,16 +372,16 @@ void WebServerApp::handleGetSetupStatus() {
 
 void WebServerApp::handlePostSetup() {
   if (!needsInitialSetup()) {
-    sendMessage(403, false, "Beheerwachtwoord is al ingesteld");
+    sendMessage(403, false, OTN_STR("Beheerwachtwoord is al ingesteld"));
     return;
   }
   if (!checkSameOrigin()) {
-    sendMessage(403, false, "Origin niet toegestaan");
+    sendMessage(403, false, OTN_STR("Origin niet toegestaan"));
     return;
   }
   const String rawBody = server_.arg("plain");
   if (rawBody.length() == 0 || static_cast<size_t>(rawBody.length()) > defaults::kMaxSetupBodyBytes) {
-    sendMessage(400, false, "Ongeldige gegevensgrootte");
+    sendMessage(400, false, OTN_STR("Ongeldige gegevensgrootte"));
     return;
   }
   hal::resetFreeContStack();
@@ -396,11 +397,11 @@ void WebServerApp::handlePostSetup() {
                               ? std::string(doc["admin_password"].as<const char*>())
                               : std::string();
   if (pwd.size() < 8) {
-    sendMessage(400, false, "Kies een beheerwachtwoord van minimaal 8 tekens");
+    sendMessage(400, false, OTN_STR("Kies een beheerwachtwoord van minimaal 8 tekens"));
     return;
   }
   if (pwd.size() > 64) {
-    sendMessage(400, false, "Beheerwachtwoord mag maximaal 64 tekens zijn");
+    sendMessage(400, false, OTN_STR("Beheerwachtwoord mag maximaal 64 tekens zijn"));
     return;
   }
 
@@ -432,7 +433,7 @@ void WebServerApp::handlePostSetup() {
     return;
   }
 
-  diag_.add(LogLevel::Info, "Eerste installatie voltooid: beheerwachtwoord ingesteld");
+  diag_.add(LogLevel::Info, OTN_STR("Eerste installatie voltooid: beheerwachtwoord ingesteld"));
 #if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
   if (hal::getFreeContStack() > 0) {
     Serial.print("OTN:CS setup=");
@@ -643,14 +644,14 @@ void WebServerApp::handleGetConfig() {
 void WebServerApp::handlePostConfig() {
   if (!requireConfiguredAndAuth()) return;
   if (!checkSameOrigin()) {
-    sendMessage(403, false, "Origin niet toegestaan");
+    sendMessage(403, false, OTN_STR("Origin niet toegestaan"));
     return;
   }
   hal::resetFreeContStack();
 
   const String rawBody = server_.arg("plain");
   if (rawBody.length() == 0 || static_cast<size_t>(rawBody.length()) > defaults::kMaxImportBodyBytes) {
-    sendMessage(400, false, "Ongeldige configuratiegrootte (max 2048 bytes)");
+    sendMessage(400, false, OTN_STR("Ongeldige configuratiegrootte (max 2048 bytes)"));
     return;
   }
   const std::string body = rawBody.c_str();
@@ -665,13 +666,13 @@ void WebServerApp::handlePostConfig() {
 
   // Keep admin password mandatory once configured (cannot clear via API).
   if (candidate.adminPassword.empty()) {
-    sendMessage(400, false, "Beheerwachtwoord is verplicht en kan niet worden gewist");
+    sendMessage(400, false, OTN_STR("Beheerwachtwoord is verplicht en kan niet worden gewist"));
     return;
   }
 
   // Require an existing admin password before changing the OTA manifest URL (prevents hijacking pull-OTA).
   if (candidate.otaManifestUrl != prevManifestUrl && configStore_.config().adminPassword.empty()) {
-    sendMessage(403, false, "Stel eerst een admin-wachtwoord in onder Onderhoud voordat je de OTA manifest-URL wijzigt");
+    sendMessage(403, false, OTN_STR("Stel eerst een admin-wachtwoord in onder Onderhoud voordat je de OTA manifest-URL wijzigt"));
     return;
   }
 
@@ -687,8 +688,8 @@ void WebServerApp::handlePostConfig() {
     diag_.add(LogLevel::Info, "Config cs=" + std::to_string(hal::getFreeContStack()));
   }
 #endif
-  diag_.add(LogLevel::Info, "Configuratie bijgewerkt en opgeslagen");
-  sendMessage(200, true, "Configuratie opgeslagen");
+  diag_.add(LogLevel::Info, OTN_STR("Configuratie bijgewerkt en opgeslagen"));
+  sendMessage(200, true, OTN_STR("Configuratie opgeslagen"));
   // Defer runtime/WiFi reconfiguration so the HTTP 200 response finishes flushing first.
   pendingConfigApply_ = true;
   applyConfigAtMs_ = millis() + 250;
@@ -698,7 +699,7 @@ void WebServerApp::handleExportConfig() {
   if (!requireConfiguredAndAuth()) return;
   std::string out;
   if (!serializeConfigExportJson(configStore_.config(), out)) {
-    sendMessage(500, false, "Configuratie exporteren mislukt");
+    sendMessage(500, false, OTN_STR("Configuratie exporteren mislukt"));
     return;
   }
   server_.sendHeader("Cache-Control", "no-store");
@@ -712,12 +713,12 @@ void WebServerApp::handleExportConfig() {
 void WebServerApp::handleImportConfig() {
   if (!requireConfiguredAndAuth()) return;
   if (!checkSameOrigin()) {
-    sendMessage(403, false, "Origin niet toegestaan");
+    sendMessage(403, false, OTN_STR("Origin niet toegestaan"));
     return;
   }
   const String rawBody = server_.arg("plain");
   if (rawBody.length() == 0 || static_cast<size_t>(rawBody.length()) > defaults::kMaxImportBodyBytes) {
-    sendMessage(400, false, "Ongeldige bestandsgrootte (max 2048 bytes)");
+    sendMessage(400, false, OTN_STR("Ongeldige bestandsgrootte (max 2048 bytes)"));
     return;
   }
   const std::string body = rawBody.c_str();
@@ -758,7 +759,7 @@ void WebServerApp::handleWifiScan() {
 void WebServerApp::handleManualRead() {
   if (!requireConfiguredAndAuth()) return;
   if (!checkSameOrigin()) {
-    sendMessage(403, false, "Origin niet toegestaan");
+    sendMessage(403, false, OTN_STR("Origin niet toegestaan"));
     return;
   }
   if (onManualRead_) onManualRead_();
@@ -769,15 +770,15 @@ void WebServerApp::handleManualRead() {
 void WebServerApp::handleTestSend() {
   if (!requireConfiguredAndAuth()) return;
   if (!checkSameOrigin()) {
-    sendMessage(403, false, "Origin niet toegestaan");
+    sendMessage(403, false, OTN_STR("Origin niet toegestaan"));
     return;
   }
   if (!onRequestTestSend_) {
-    sendMessage(500, false, "Test handler niet beschikbaar");
+    sendMessage(500, false, OTN_STR("Test handler niet beschikbaar"));
     return;
   }
   if (!onRequestTestSend_()) {
-    sendMessage(409, false, "Testverzending loopt al");
+    sendMessage(409, false, OTN_STR("Testverzending loopt al"));
     return;
   }
   sendJson(202, "{\"pending\":true,\"message\":\"Testverzending gestart...\"}");
@@ -800,18 +801,18 @@ void WebServerApp::handleGetTestSendStatus() {
 void WebServerApp::handleReboot() {
   if (!requireConfiguredAndAuth()) return;
   if (!checkSameOrigin()) {
-    sendMessage(403, false, "Origin niet toegestaan");
+    sendMessage(403, false, OTN_STR("Origin niet toegestaan"));
     return;
   }
-  diag_.add(LogLevel::Info, "Handmatige herstart aangevraagd");
+  diag_.add(LogLevel::Info, OTN_STR("Handmatige herstart aangevraagd"));
   scheduleRestart();
-  sendMessage(200, true, "Apparaat wordt herstart...");
+  sendMessage(200, true, OTN_STR("Apparaat wordt herstart..."));
 }
 
 void WebServerApp::handleFactoryReset() {
   if (!requireConfiguredAndAuth()) return;
   if (!checkSameOrigin()) {
-    sendMessage(403, false, "Origin niet toegestaan");
+    sendMessage(403, false, OTN_STR("Origin niet toegestaan"));
     return;
   }
   std::string err;
@@ -822,9 +823,9 @@ void WebServerApp::handleFactoryReset() {
   }
   hal::storageRemove(defaults::kTelemetryBufferPath);
   onBeforeRestart_ = nullptr;  // Measurements do not survive a factory reset
-  diag_.add(LogLevel::Warn, "Fabrieksinstellingen hersteld");
+  diag_.add(LogLevel::Warn, OTN_STR("Fabrieksinstellingen hersteld"));
   scheduleRestart();
-  sendMessage(200, true, "Fabrieksinstellingen hersteld; herstart...");
+  sendMessage(200, true, OTN_STR("Fabrieksinstellingen hersteld; herstart..."));
 }
 
 void WebServerApp::handleOtaCheck() {
@@ -848,19 +849,19 @@ void WebServerApp::handleOtaCheck() {
 void WebServerApp::handleOtaInstall() {
   if (!requireConfiguredAndAuth()) return;
   if (!checkSameOrigin()) {
-    sendMessage(403, false, "Origin niet toegestaan");
+    sendMessage(403, false, OTN_STR("Origin niet toegestaan"));
     return;
   }
   if (!hal::supportsOta()) {
-    sendMessage(400, false, "OTA is niet beschikbaar op 1 MB flash; update via USB");
+    sendMessage(400, false, OTN_STR("OTA is niet beschikbaar op 1 MB flash; update via USB"));
     return;
   }
   if (configStore_.config().adminPassword.empty()) {
-    sendMessage(403, false, "Stel eerst een admin-wachtwoord in onder Onderhoud voordat je firmware installeert");
+    sendMessage(403, false, OTN_STR("Stel eerst een admin-wachtwoord in onder Onderhoud voordat je firmware installeert"));
     return;
   }
   if (!onOtaCheck_) {
-    sendMessage(500, false, "OTA handler niet beschikbaar");
+    sendMessage(500, false, OTN_STR("OTA handler niet beschikbaar"));
     return;
   }
 
@@ -871,15 +872,15 @@ void WebServerApp::handleOtaInstall() {
     return;
   }
   if (!info.updateAvailable) {
-    sendMessage(400, false, "Geen nieuwere versie beschikbaar");
+    sendMessage(400, false, OTN_STR("Geen nieuwere versie beschikbaar"));
     return;
   }
   if (!isValidOtaManifestEntry(info.downloadUrl, info.sha256Hex)) {
-    sendMessage(400, false, "Manifest bevat geen geldige HTTPS download-URL of SHA-256 voor dit hardwaretype");
+    sendMessage(400, false, OTN_STR("Manifest bevat geen geldige HTTPS download-URL of SHA-256 voor dit hardwaretype"));
     return;
   }
 
-  diag_.add(LogLevel::Info, "Start pull-OTA naar " + info.latestVersion);
+  diag_.add(LogLevel::Info, OTN_STR("Start pull-OTA naar ") + info.latestVersion);
   hal::resetFreeContStack();
   std::string err;
   if (!hal::performPullOta(info.downloadUrl, info.sha256Hex, info.sizeBytes,
@@ -894,9 +895,9 @@ void WebServerApp::handleOtaInstall() {
     return;
   }
 
-  diag_.add(LogLevel::Info, "Pull-OTA voltooid; herstart volgt");
+  diag_.add(LogLevel::Info, OTN_STR("Pull-OTA voltooid; herstart volgt"));
   scheduleRestart();
-  sendMessage(200, true, "Update naar " + info.latestVersion + " geïnstalleerd; apparaat herstart...");
+  sendMessage(200, true, "Update naar " + info.latestVersion + OTN_STR(" geïnstalleerd; apparaat herstart..."));
 }
 
 void WebServerApp::handleOtaUploadChunk() {
@@ -915,16 +916,16 @@ void WebServerApp::handleOtaUploadChunk() {
       return;
     }
     if (!checkSameOrigin()) {
-      otaError_ = "Origin niet toegestaan";
+      otaError_ = OTN_STR("Origin niet toegestaan");
       return;
     }
     if (!hal::supportsOta()) {
-      otaError_ = "OTA is niet beschikbaar op 1 MB flash; update via USB";
+      otaError_ = OTN_STR("OTA is niet beschikbaar op 1 MB flash; update via USB");
       return;
     }
     // Require admin password unconditionally (even during AP+STA fallback reachable on LAN).
     if (configStore_.config().adminPassword.empty()) {
-      otaError_ = "Stel eerst een admin-wachtwoord in onder Onderhoud voordat je firmware uploadt";
+      otaError_ = OTN_STR("Stel eerst een admin-wachtwoord in onder Onderhoud voordat je firmware uploadt");
       return;
     }
     otaSplitter_.reset(new ota::FirmwareTrailerSplitter());
@@ -960,7 +961,7 @@ void WebServerApp::handleOtaUploadChunk() {
 #if defined(OTN_TARGET_ESP8266)
       const uint32_t freeSketch = ESP.getFreeSketchSpace();
       if (freeSketch <= 0x1000UL) {
-        otaError_ = "Onvoldoende OTA-flashruimte beschikbaar";
+        otaError_ = OTN_STR("Onvoldoende OTA-flashruimte beschikbaar");
         return;
       }
       otaMaxImageBytes_ = (freeSketch - 0x1000UL) & 0xFFFFF000UL;
@@ -988,7 +989,7 @@ void WebServerApp::handleOtaUploadChunk() {
       ota::validateFirmwareImageHeader(otaHeaderBuf_, otaHeaderLen_, hal::getHardwareType(),
                                        otaError_);
     }
-    if (otaError_.empty() && !otaStarted_) otaError_ = "Geen geldige firmwaredata ontvangen";
+    if (otaError_.empty() && !otaStarted_) otaError_ = OTN_STR("Geen geldige firmwaredata ontvangen");
     if (otaError_.empty()) {
       finishOtaUpload();
     } else {
@@ -999,7 +1000,7 @@ void WebServerApp::handleOtaUploadChunk() {
     abortActiveOta();
     otaSplitter_.reset();
     otaAuthorized_ = false;
-    otaError_ = "OTA upload afgebroken";
+    otaError_ = OTN_STR("OTA upload afgebroken");
   }
 }
 
@@ -1021,7 +1022,7 @@ void WebServerApp::handleOtaUploadResult() {
   }
   if (ok) {
     scheduleRestart();
-    sendMessage(200, true, "Firmware bijgewerkt; herstart...");
+    sendMessage(200, true, OTN_STR("Firmware bijgewerkt; herstart..."));
   } else {
     diag_.add(LogLevel::Error, std::string("OTA fout: ") + err);
     sendMessage(500, false, err.empty() ? "OTA mislukt" : err);

@@ -9,6 +9,7 @@
 #include "app/uptime_clock.h"
 #include "app_version.h"
 #include "default_config.h"
+#include "flash_string.h"
 #include "hal/hal_interfaces.h"
 #include "ota/fw_image_check.h"
 #include "ota/ota_health.h"
@@ -53,7 +54,7 @@ void AppController::begin() {
 
   const std::string chipId = hal::getChipIdString();
   if (!configStore_.begin(chipId)) {
-    diag_.add(LogLevel::Error, "LittleFS mount mislukt; standaardinstellingen actief");
+    diag_.add(LogLevel::Error, OTN_STR("LittleFS mount mislukt; standaardinstellingen actief"));
   } else if (!configStore_.lastLoadWarning().empty()) {
     diag_.add(LogLevel::Warn, "Config gecorrigeerd bij laden: " + configStore_.lastLoadWarning());
   }
@@ -91,10 +92,10 @@ void AppController::begin() {
   }
 #endif
   if (otaPendingVerify_) {
-    diag_.add(LogLevel::Warn, "OTA pending verify actief; wacht op health check");
+    diag_.add(LogLevel::Warn, OTN_STR("OTA pending verify actief; wacht op health check"));
   }
   if (otaRolledBack_) {
-    diag_.add(LogLevel::Warn, "Laatste update startte niet goed en is teruggedraaid naar deze versie");
+    diag_.add(LogLevel::Warn, OTN_STR("Laatste update startte niet goed en is teruggedraaid naar deze versie"));
   }
 
   // Ensure each device has a persistent random WPA2 AP password generated via hardware TRNG.
@@ -222,12 +223,12 @@ OtaUpdateInfo AppController::runUpdateCheck() {
   info.channel = cfg.otaChannel;
 
   if (cfg.otaManifestUrl.empty()) {
-    info.message = "Geen OTA manifest URL ingesteld";
+    info.message = OTN_STR("Geen OTA manifest URL ingesteld");
     otaInfo_ = info;
     return info;
   }
   if (!network_.isConnected()) {
-    info.message = "Geen WiFi-verbinding";
+    info.message = OTN_STR("Geen WiFi-verbinding");
     otaInfo_ = info;
     return info;
   }
@@ -294,11 +295,11 @@ OtaUpdateInfo AppController::runUpdateCheck() {
   if (!info.updateAvailable) {
     info.message = "Up-to-date";
   } else if (build) {
-    info.message = "Nieuwe versie beschikbaar (" + info.latestVersion + ")";
-    diag_.add(LogLevel::Info, info.message + " - wacht op handmatige bevestiging");
+    info.message = OTN_STR("Nieuwe versie beschikbaar (") + info.latestVersion + ")";
+    diag_.add(LogLevel::Info, info.message + OTN_STR(" - wacht op handmatige bevestiging"));
   } else {
-    info.message = "Nieuwe versie gevonden (" + info.latestVersion +
-                   "); voor dit bordje alleen via USB te installeren";
+    info.message = OTN_STR("Nieuwe versie gevonden (") + info.latestVersion +
+                   OTN_STR("); voor dit bordje alleen via USB te installeren");
     diag_.add(LogLevel::Info, info.message);
   }
 
@@ -442,7 +443,7 @@ void AppController::sendNext() {
     if (!measure(result.message)) {
       finishTestSend(result);
     } else if (!network_.isConnected()) {
-      result.message = "Geen WiFi-verbinding";
+      result.message = OTN_STR("Geen WiFi-verbinding");
       finishTestSend(result);
     } else {
       startRequest(TxKind::Test,
@@ -454,7 +455,7 @@ void AppController::sendNext() {
   if (!network_.isConnected()) {
     if (livePending_ && !wifiMissingLogged_) {
       wifiMissingLogged_ = true;
-      diag_.add(LogLevel::Warn, "Geen WiFi-verbinding; verzending uitgesteld");
+      diag_.add(LogLevel::Warn, OTN_STR("Geen WiFi-verbinding; verzending uitgesteld"));
     }
     return;
   }
@@ -552,7 +553,7 @@ void AppController::pollTransfer() {
   std::unique_ptr<HttpResponse> res = http_.poll();
   if (!res) {
     if (static_cast<uint32_t>(millis() - http_.busySinceMs()) >= defaults::kHttpWorkerHangMs) {
-      restartControlled("Verzending reageert niet meer; gecontroleerde herstart");
+      restartControlled(OTN_STR("Verzending reageert niet meer; gecontroleerde herstart"));
     }
     return;
   }
@@ -568,7 +569,7 @@ void AppController::finishTransfer(HttpResponse& res) {
   out.httpStatus = res.statusCode;
   const std::string http = "(HTTP " + std::to_string(res.statusCode) + ")";
   if (res.ok) {
-    out.message = "Verzending geslaagd " + http;
+    out.message = OTN_STR("Verzending geslaagd ") + http;
   } else {
     out.message = res.error.empty() ? ("HTTP fout " + std::to_string(res.statusCode)) : res.error;
   }
@@ -590,7 +591,7 @@ void AppController::finishTransfer(HttpResponse& res) {
     if (res.ok || rejected) buffer_.pop(txBufferSeq_);
     if (rejected) buffer_.countDropped();
     if (res.ok) {
-      if (buffer_.size() == 0) diag_.add(LogLevel::Info, "Alle gebufferde metingen zijn verzonden");
+      if (buffer_.size() == 0) diag_.add(LogLevel::Info, OTN_STR("Alle gebufferde metingen zijn verzonden"));
     } else {
       diag_.add(LogLevel::Warn, "Nazenden van buffer mislukt: " + out.message);
     }
@@ -612,7 +613,7 @@ void AppController::finishTransfer(HttpResponse& res) {
   // Not when the server was never reached since boot: a restart cannot fix that.
   if (st.successCount > 0 && isRestartableFailure(res.statusCode, st.lastErrorKind) &&
       st.consecutiveFailures >= defaults::kMaxConsecutiveFailuresBeforeRestart) {
-    restartControlled("Te veel opeenvolgende verbindingsfouten; gecontroleerde herstart");
+    restartControlled(OTN_STR("Te veel opeenvolgende verbindingsfouten; gecontroleerde herstart"));
   }
 }
 
@@ -636,7 +637,7 @@ void AppController::requeueInFlightSample() {
 void AppController::keepForLater(const TelemetrySample& sample) {
   if (!buffer_.enabled()) return;
   if (buffer_.size() == buffer_.capacity() && buffer_.droppedCount() == 0) {
-    diag_.add(LogLevel::Warn, "Meetbuffer vol; oudste metingen vervallen");
+    diag_.add(LogLevel::Warn, OTN_STR("Meetbuffer vol; oudste metingen vervallen"));
   }
   buffer_.push(sample);
 }
@@ -645,7 +646,7 @@ void AppController::applyBufferConfig() {
   if (!configStore_.config().bufferEnabled) {
     buffer_.disable();
   } else if (!buffer_.enable(defaults::kTelemetryBufferCapacity)) {
-    diag_.add(LogLevel::Error, "Onvoldoende geheugen voor de meetbuffer; buffer staat uit");
+    diag_.add(LogLevel::Error, OTN_STR("Onvoldoende geheugen voor de meetbuffer; buffer staat uit"));
   }
 }
 
@@ -689,15 +690,15 @@ void AppController::checkEsp32OtaHealth() {
   const ota::OtaHealthDecision decision = ota::evaluateOtaHealth(in);
   if (decision == ota::OtaHealthDecision::Wait) return;
   if (decision == ota::OtaHealthDecision::Reject) {
-    diag_.add(LogLevel::Error, "OTA health check mislukt na 5 min; rollback gestart");
+    diag_.add(LogLevel::Error, OTN_STR("OTA health check mislukt na 5 min; rollback gestart"));
     hal::rejectOtaAndRollback();
     // Still running: there is no valid previous firmware, so stay on this one and stay reachable.
     otaPendingVerify_ = false;
-    diag_.add(LogLevel::Error, "Rollback niet mogelijk; huidige firmware blijft actief");
+    diag_.add(LogLevel::Error, OTN_STR("Rollback niet mogelijk; huidige firmware blijft actief"));
   }
   if (hal::confirmOtaValid()) {
     otaPendingVerify_ = false;
-    diag_.add(LogLevel::Info, "OTA image bevestigd als VALID (rollback geannuleerd)");
+    diag_.add(LogLevel::Info, OTN_STR("OTA image bevestigd als VALID (rollback geannuleerd)"));
   }
 }
 

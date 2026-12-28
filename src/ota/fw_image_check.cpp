@@ -1,4 +1,5 @@
 #include "ota/fw_image_check.h"
+#include "flash_string.h"
 
 #include <cctype>
 
@@ -48,22 +49,22 @@ bool validateFirmwareImageHeader(const uint8_t* data, size_t len,
                                  std::string& outError) {
   outError.clear();
   if (!data || len < 24) {
-    outError = "Firmwarebestand is te klein of leeg";
+    outError = OTN_STR("Firmwarebestand is te klein of leeg");
     return false;
   }
 
   if (data[0] == 0x1F && data[1] == 0x8B) {
-    outError = "Gecomprimeerd bestand (.gz) wordt hier niet ondersteund; upload de .bin";
+    outError = OTN_STR("Gecomprimeerd bestand (.gz) wordt hier niet ondersteund; upload de .bin");
     return false;
   }
 
   if (data[0] == 0xFF) {
-    outError = "Dit lijkt een -merged.bin of leeg bestand (alleen voor eerste USB-installatie)";
+    outError = OTN_STR("Dit lijkt een -merged.bin of leeg bestand (alleen voor eerste USB-installatie)");
     return false;
   }
 
   if (data[0] != 0xE9) {
-    outError = "Ongeldig firmwarebestand (geen geldige ESP-imageheader)";
+    outError = OTN_STR("Ongeldig firmwarebestand (geen geldige ESP-imageheader)");
     return false;
   }
 
@@ -81,32 +82,32 @@ bool validateFirmwareImageHeader(const uint8_t* data, size_t len,
 
   if (hasAppDescMagic) {
     if (segmentCount == 0 || segmentCount > 16) {
-      outError = "Ongeldig firmwarebestand: ongeldig aantal ESP32-segmenten";
+      outError = OTN_STR("Ongeldig firmwarebestand: ongeldig aantal ESP32-segmenten");
       return false;
     }
     if (chipId == 0x0000) {
       if (!targetIsEsp32) {
-        outError = "Verkeerd firmwarebestand: dit bestand is voor ESP32 (esp32dev), maar dit bord is " + targetHwName;
+        outError = OTN_STR("Verkeerd firmwarebestand: dit bestand is voor ESP32 (esp32dev), maar dit bord is ") + targetHwName;
         return false;
       }
       if (flashSizeNibble < 2) {
-        outError = "Verkeerd firmwarebestand: ESP32-image is geconfigureerd voor minder dan 4 MB flash";
+        outError = OTN_STR("Verkeerd firmwarebestand: ESP32-image is geconfigureerd voor minder dan 4 MB flash");
         return false;
       }
       return true;
     }
     if (chipId == 0x0009) {
       if (!targetIsEsp32S3) {
-        outError = "Verkeerd firmwarebestand: dit bestand is voor ESP32-S3 (esp32s3), maar dit bord is " + targetHwName;
+        outError = OTN_STR("Verkeerd firmwarebestand: dit bestand is voor ESP32-S3 (esp32s3), maar dit bord is ") + targetHwName;
         return false;
       }
       if (flashSizeNibble < 2) {
-        outError = "Verkeerd firmwarebestand: ESP32-S3-image is geconfigureerd voor minder dan 4 MB flash";
+        outError = OTN_STR("Verkeerd firmwarebestand: ESP32-S3-image is geconfigureerd voor minder dan 4 MB flash");
         return false;
       }
       return true;
     }
-    outError = "Verkeerd firmwarebestand: onbekend ESP32-chiptype (id=" + std::to_string(chipId) + ")";
+    outError = OTN_STR("Verkeerd firmwarebestand: onbekend ESP32-chiptype (id=") + std::to_string(chipId) + ")";
     return false;
   }
 
@@ -117,7 +118,7 @@ bool validateFirmwareImageHeader(const uint8_t* data, size_t len,
        (entryAddr >= 0x40200000UL && entryAddr < 0x40300000UL));
   if (looksLikeEsp8266Entry) {
     if (!targetIsEsp8266) {
-      outError = "Verkeerd firmwarebestand: dit bestand is voor ESP8266, maar dit bord is " + targetHwName;
+      outError = OTN_STR("Verkeerd firmwarebestand: dit bestand is voor ESP8266, maar dit bord is ") + targetHwName;
       return false;
     }
     if (targetHwName == "esp8266-nodemcu") {
@@ -125,16 +126,16 @@ bool validateFirmwareImageHeader(const uint8_t* data, size_t len,
       // Reject 1 MB (esp8266-1m), 512 KB, 256 KB, and 2 MB images.
       if (flashSizeNibble != 4 && flashSizeNibble != 6 &&
           flashSizeNibble != 8 && flashSizeNibble != 9) {
-        outError = std::string("Verkeerde ESP8266-flashvariant: image is voor ") +
+        outError = OTN_STR("Verkeerde ESP8266-flashvariant: image is voor ") +
                    esp8266FlashSizeLabel(flashSizeNibble) +
-                   " flash (bijv. esp8266-1m), maar dit bord verwacht esp8266-nodemcu (4 MB+)";
+                   OTN_STR(" flash (bijv. esp8266-1m), maar dit bord verwacht esp8266-nodemcu (4 MB+)");
         return false;
       }
     } else if (targetHwName == "esp8266-1m") {
       if (flashSizeNibble != 2) {
-        outError = std::string("Verkeerde ESP8266-flashvariant: image is voor ") +
+        outError = OTN_STR("Verkeerde ESP8266-flashvariant: image is voor ") +
                    esp8266FlashSizeLabel(flashSizeNibble) +
-                   " flash, maar dit bord verwacht esp8266-1m (1 MB)";
+                   OTN_STR(" flash, maar dit bord verwacht esp8266-1m (1 MB)");
         return false;
       }
     }
@@ -144,11 +145,11 @@ bool validateFirmwareImageHeader(const uint8_t* data, size_t len,
   // ESP32/ESP32-S3 bootloaders and -merged.bin images starting at 0x0 carry wp_pin=0xEE
   // and a valid chip_id, but lack esp_app_desc_t magic at offset 0x20.
   if (data[8] == 0xEE && (chipId == 0x0000 || chipId == 0x0009)) {
-    outError = "Dit lijkt een bootloader of -merged.bin bestand (alleen voor eerste USB-installatie)";
+    outError = OTN_STR("Dit lijkt een bootloader of -merged.bin bestand (alleen voor eerste USB-installatie)");
     return false;
   }
 
-  outError = "Ongeldig firmwarebestand: header komt niet overeen met " + targetHwName;
+  outError = OTN_STR("Ongeldig firmwarebestand: header komt niet overeen met ") + targetHwName;
   return false;
 }
 

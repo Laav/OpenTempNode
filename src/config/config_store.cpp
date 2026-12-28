@@ -1,6 +1,7 @@
 #include "config/config_store.h"
 
 #include "default_config.h"
+#include "flash_string.h"
 
 #if !defined(OTN_NATIVE_TEST)
 #include "hal/hal_interfaces.h"
@@ -80,7 +81,7 @@ bool ConfigStore::begin(const std::string& chipId) {
   lastLoadWarning_.clear();
 
   if (!storageBeginOp(ops_)) {
-    lastLoadWarning_ = "LittleFS mount mislukt";
+    lastLoadWarning_ = OTN_STR("LittleFS mount mislukt");
     return false;
   }
 
@@ -129,7 +130,7 @@ bool ConfigStore::begin(const std::string& chipId) {
         restoreJson.size() > defaults::kMaxConfigFileBytes ||
         !storageWriteAtomicOp(ops_, defaults::kConfigFilePath, nullptr, restoreJson)) {
       appendWarning(lastLoadWarning_,
-                    "terugschrijven naar /config.json mislukt (back-up behouden)");
+                    OTN_STR("terugschrijven naar /config.json mislukt (back-up behouden)"));
     }
     return true;
   }
@@ -147,7 +148,7 @@ bool ConfigStore::begin(const std::string& chipId) {
                     err.empty() ? "back-upconfiguratie onleesbaar"
                                 : ("back-upconfiguratie ongeldig: " + err));
     }
-    appendWarning(lastLoadWarning_, "standaardinstellingen actief");
+    appendWarning(lastLoadWarning_, OTN_STR("standaardinstellingen actief"));
   }
   return true;
 }
@@ -156,15 +157,15 @@ bool ConfigStore::save(std::string& outError) {
   sanitizeConfig(cfg_);
   std::string json;
   if (!serializeConfigJson(cfg_, json, true)) {
-    outError = "Configuratie serialiseren mislukt";
+    outError = OTN_STR("Configuratie serialiseren mislukt");
     return false;
   }
   if (json.size() > defaults::kMaxConfigFileBytes) {
-    outError = "Configuratie te groot om veilig op te slaan";
+    outError = OTN_STR("Configuratie te groot om veilig op te slaan");
     return false;
   }
   if (!storageWriteAtomicOp(ops_, defaults::kConfigFilePath, defaults::kConfigBackupPath, json)) {
-    outError = "Schrijven naar LittleFS mislukt";
+    outError = OTN_STR("Schrijven naar LittleFS mislukt");
     return false;
   }
   loadedFromFlash_ = true;
@@ -175,7 +176,7 @@ bool ConfigStore::save(std::string& outError) {
 bool ConfigStore::factoryReset(const std::string& chipId, std::string& outError) {
   outError.clear();
   if (!storageBeginOp(ops_)) {
-    outError = "Bestandssysteem niet beschikbaar; fabrieksreset niet uitgevoerd";
+    outError = OTN_STR("Bestandssysteem niet beschikbaar; fabrieksreset niet uitgevoerd");
     return false;
   }
 

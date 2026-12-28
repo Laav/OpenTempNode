@@ -6,6 +6,7 @@
 
 #include "ota/fw_image_check.h"
 #include "ota/semver.h"
+#include "flash_string.h"
 
 namespace otn {
 namespace ota {
@@ -66,20 +67,20 @@ OtaSigStatus toSigStatus(security::EcdsaResult result) {
 
 }  // namespace
 
-const char* otaSigStatusMessage(OtaSigStatus status) {
+std::string otaSigStatusMessage(OtaSigStatus status) {
   switch (status) {
     case OtaSigStatus::Valid: return "Handtekening geldig";
-    case OtaSigStatus::InvalidFormat: return "Handtekening of manifest heeft een ongeldig formaat";
-    case OtaSigStatus::UnknownKey: return "Ondertekend met een onbekende sleutel";
-    case OtaSigStatus::RevokedKey: return "Ondertekend met een ingetrokken sleutel";
-    case OtaSigStatus::InvalidSignature: return "Digitale handtekening klopt niet";
-    case OtaSigStatus::WrongHardware: return "Firmware is ondertekend voor ander hardwaretype";
-    case OtaSigStatus::WrongChannel: return "Manifest is ondertekend voor een ander updatekanaal";
+    case OtaSigStatus::InvalidFormat: return OTN_STR("Handtekening of manifest heeft een ongeldig formaat");
+    case OtaSigStatus::UnknownKey: return OTN_STR("Ondertekend met een onbekende sleutel");
+    case OtaSigStatus::RevokedKey: return OTN_STR("Ondertekend met een ingetrokken sleutel");
+    case OtaSigStatus::InvalidSignature: return OTN_STR("Digitale handtekening klopt niet");
+    case OtaSigStatus::WrongHardware: return OTN_STR("Firmware is ondertekend voor ander hardwaretype");
+    case OtaSigStatus::WrongChannel: return OTN_STR("Manifest is ondertekend voor een ander updatekanaal");
     case OtaSigStatus::Missing:
-      return "Geen digitale handtekening gevonden (firmware ouder dan OTN-1.5.3 kan alleen via USB)";
-    case OtaSigStatus::Unavailable: return "Handtekening kon niet worden gecontroleerd (te weinig geheugen)";
+      return OTN_STR("Geen digitale handtekening gevonden (firmware ouder dan OTN-1.5.3 kan alleen via USB)");
+    case OtaSigStatus::Unavailable: return OTN_STR("Handtekening kon niet worden gecontroleerd (te weinig geheugen)");
   }
-  return "Handtekening ongeldig";
+  return OTN_STR("Handtekening ongeldig");
 }
 
 const SignedManifestBuildEntry* SignedManifestV2::findBuild(const std::string& hwName) const {

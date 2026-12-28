@@ -32,7 +32,7 @@ enum class OtaSigStatus : uint8_t {
   Unavailable = 9,  // Verifier could not run (e.g. out of memory)
 };
 
-const char* otaSigStatusMessage(OtaSigStatus status);
+std::string otaSigStatusMessage(OtaSigStatus status);
 
 struct TrustedPublicKey {
   const char* keyId;

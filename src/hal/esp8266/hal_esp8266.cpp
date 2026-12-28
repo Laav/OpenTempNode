@@ -18,6 +18,7 @@
 #include "app/uptime_clock.h"
 #include "app_version.h"
 #include "default_config.h"
+#include "flash_string.h"
 #include "hal/bounded_string_stream.h"
 #include "ota/fw_image_check.h"
 #include "security/hmac_helper.h"
@@ -152,7 +153,7 @@ bool ensureTlsTimeSynced() {
 
 bool prepareBearSslTrust(BearSSL::WiFiClientSecure& client, std::string& outError) {
   if (!ensureTlsTimeSynced()) {
-    outError = "NTP tijd nog niet gesynchroniseerd (vereist voor TLS-validatie)";
+    outError = OTN_STR("NTP tijd nog niet gesynchroniseerd (vereist voor TLS-validatie)");
     return false;
   }
 
@@ -184,7 +185,7 @@ bool prepareBearSslTrust(BearSSL::WiFiClientSecure& client, std::string& outErro
   client.setTrustAnchors(&g_staticRoots);
   return true;
 #else
-  outError = "Geen Root CA trust anchors geladen (draai certs/update_certs.py of upload CertStore)";
+  outError = OTN_STR("Geen Root CA trust anchors geladen (draai certs/update_certs.py of upload CertStore)");
   return false;
 #endif
 }
@@ -251,7 +252,7 @@ bool readBoundedHttpBody(HTTPClient& http, size_t maxBytes, bool requireComplete
   outBody.clear();
   const int contentLen = http.getSize();
   if (contentLen == 0) return true;
-  const std::string tooLarge = "Antwoord te groot (max " + std::to_string(maxBytes) + " B)";
+  const std::string tooLarge = OTN_STR("Antwoord te groot (max ") + std::to_string(maxBytes) + " B)";
   if (requireComplete && contentLen > static_cast<int>(maxBytes)) {
     outError = tooLarge;
     return false;
@@ -266,7 +267,7 @@ bool readBoundedHttpBody(HTTPClient& http, size_t maxBytes, bool requireComplete
   if (sink.failed()) {
     outError = tooLarge;
   } else if (written < 0 || (contentLen > 0 && outBody.size() != static_cast<size_t>(contentLen))) {
-    outError = "Antwoord onvolledig ontvangen (" + std::to_string(outBody.size()) + " B, code " +
+    outError = OTN_STR("Antwoord onvolledig ontvangen (") + std::to_string(outBody.size()) + " B, code " +
                std::to_string(written) + ")";
   } else {
     return true;
@@ -620,7 +621,7 @@ HttpResponse httpPost(const HttpRequest& req) {
     setCrashBreadcrumb("TX:BEGIN");
     if (!http.begin(client, url.c_str())) {
       res.statusCode = -1;
-      res.error = "HTTPS begin() mislukt";
+      res.error = OTN_STR("HTTPS begin() mislukt");
       return res;
     }
     applyCommonHeaders(http, req);
@@ -665,7 +666,7 @@ HttpResponse httpPost(const HttpRequest& req) {
   setCrashBreadcrumb("TX:HTTP-BEGIN");
   if (!http.begin(client, url.c_str())) {
     res.statusCode = -1;
-    res.error = "HTTP begin() mislukt";
+    res.error = OTN_STR("HTTP begin() mislukt");
     return res;
   }
   applyCommonHeaders(http, req);
@@ -713,7 +714,7 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
     setCrashBreadcrumb("GET:BEGIN");
     if (!http.begin(client, url.c_str())) {
       res.statusCode = -1;
-      res.error = "HTTPS begin() mislukt";
+      res.error = OTN_STR("HTTPS begin() mislukt");
       return res;
     }
     setCrashBreadcrumb("GET:REQ");
@@ -753,7 +754,7 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
   http.setReuse(false);
   if (!http.begin(client, url.c_str())) {
     res.statusCode = -1;
-    res.error = "HTTP begin() mislukt";
+    res.error = OTN_STR("HTTP begin() mislukt");
     return res;
   }
   res.statusCode = http.GET();
@@ -798,16 +799,16 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
   (void)expectedSha256Hex;
   (void)expectedSizeBytes;
   (void)timeoutSec;
-  outError = "OTA is niet beschikbaar op 1 MB flash; update via USB";
+  outError = OTN_STR("OTA is niet beschikbaar op 1 MB flash; update via USB");
   return false;
 #else
   // Enforce HTTPS for remote pull-OTA updates.
   if (url.rfind("https://", 0) != 0) {
-    outError = "Pull-OTA vereist HTTPS URL";
+    outError = OTN_STR("Pull-OTA vereist HTTPS URL");
     return false;
   }
   if (!ota::isValidSha256Hex(expectedSha256Hex)) {
-    outError = "Pull-OTA vereist een geldige SHA-256 checksum (64 hex tekens)";
+    outError = OTN_STR("Pull-OTA vereist een geldige SHA-256 checksum (64 hex tekens)");
     return false;
   }
 
@@ -836,7 +837,7 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
   http.setTimeout(timeoutMs);
   http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   if (!http.begin(client, url.c_str())) {
-    outError = "OTA HTTP begin() mislukt";
+    outError = OTN_STR("OTA HTTP begin() mislukt");
     return false;
   }
 
@@ -846,14 +847,14 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
     code = http.GET();
   }
   if (code != HTTP_CODE_OK) {
-    outError = "OTA download HTTP fout " + std::to_string(code);
+    outError = OTN_STR("OTA download HTTP fout ") + std::to_string(code);
     http.end();
     return false;
   }
 
   const uint32_t freeSketch = ESP.getFreeSketchSpace();
   if (freeSketch <= 0x1000UL) {
-    outError = "Onvoldoende OTA-flashruimte beschikbaar";
+    outError = OTN_STR("Onvoldoende OTA-flashruimte beschikbaar");
     http.end();
     return false;
   }
@@ -861,12 +862,12 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
   int contentLen = http.getSize();
   if (contentLen < static_cast<int>(defaults::kMinFirmwareSizeBytes) ||
       static_cast<uint32_t>(contentLen) > maxSketchSpace) {
-    outError = "OTA firmwaregrootte ongeldig of te groot voor beschikbare flashruimte";
+    outError = OTN_STR("OTA firmwaregrootte ongeldig of te groot voor beschikbare flashruimte");
     http.end();
     return false;
   }
   if (static_cast<uint32_t>(contentLen) != expectedSizeBytes) {
-    outError = "OTA firmwaregrootte wijkt af van het ondertekende manifest";
+    outError = OTN_STR("OTA firmwaregrootte wijkt af van het ondertekende manifest");
     http.end();
     return false;
   }
@@ -892,7 +893,7 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
       if (millis() - lastProgress > timeoutMs) {
         if (updateStarted) Update.end(false);
         http.end();
-        outError = "OTA download time-out";
+        outError = OTN_STR("OTA download time-out");
         return false;
       }
       delay(5);
@@ -960,7 +961,7 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
 
   if (!updateStarted || remaining != 0 || !hasHeldByte) {
     if (updateStarted) Update.end(false);
-    outError = "OTA download onvolledig";
+    outError = OTN_STR("OTA download onvolledig");
     return false;
   }
 
@@ -968,7 +969,7 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
   if (!security::constantTimeEquals(actualSha, security::toLowerAscii(expectedSha256Hex))) {
     // Because the last byte was NOT written, isFinished() is false and end(false) calls _reset().
     Update.end(false);
-    outError = "SHA-256 verificatie mislukt; update afgebroken";
+    outError = OTN_STR("SHA-256 verificatie mislukt; update afgebroken");
     return false;
   }
 
