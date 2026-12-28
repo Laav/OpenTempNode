@@ -28,6 +28,8 @@ jobs:
         run: python tools/check_ca_expiry.py
       - name: Verify web asset generation (lossless gzip & markers)
         run: python tools/test_web_assets.py
+      - name: Test the release plan
+        run: python tools/test_release_plan.py
       - name: Test the OTA signing tool with throw-away keys
         run: python tools/test_ota_sign.py
       - name: Report whether the release signing key is configured
