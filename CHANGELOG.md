@@ -19,7 +19,7 @@ Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De r
 - **Strengere controle bij wijzigen:** WiFi-naam maximaal 32 bytes, WiFi-wachtwoord 8 tot 63 tekens (of leeg), beheerwachtwoord 8 tot 64 tekens. Bestaande waarden blijven werken.
 
 ### Fixed
-- **WiFi en nood-hotspot:** één nieuwe, volledig geteste besturing vervangt de losse regels. Een telefoon die alleen verbonden is, houdt het herstel niet meer tegen. Een instabiel netwerk schakelt de hotspot niet meer steeds aan en uit. Een mislukte hotspotstart wordt opgemerkt en herhaald.
+- **WiFi en nood-hotspot:** één nieuwe, volledig geteste besturing vervangt de losse regels. Een telefoon die alleen verbonden is, houdt het herstel niet meer minutenlang op. Een instabiel netwerk schakelt de hotspot niet meer steeds aan en uit. Een mislukte hotspotstart wordt opgemerkt en herhaald.
 - **Instellingen:** worden pas actief als ze echt zijn opgeslagen. Bij stroomuitval blijft altijd een volledige oude of nieuwe versie over.
 - **USB (`OTN?AP`)** toont altijd het wachtwoord van de actieve hotspot, ook bij problemen met het flashgeheugen.
 - **Inlogvenster van telefoons en Windows:** geen omleidingen of inlogvragen meer op vreemde hostnamen; de pagina legt uit hoe je de gewone browser gebruikt.
