@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -84,6 +85,8 @@ struct World {
   std::function<int(const HttpRequest&)> server;  // Returns the HTTP status or a negative error
   std::map<std::string, std::string> files;
   uint32_t fileWrites = 0;
+  uint32_t gets = 0;
+  std::deque<int> getStatus;  // Answers for the next httpGet() calls; 404 when empty
   std::vector<uint64_t> measuredAtMs;
   std::vector<Received> received;
   uint32_t requests = 0;
@@ -219,7 +222,13 @@ bool storageWriteFileAtomic(const char* path, const char*, const std::string& co
   return content.size() <= 8192;
 }
 bool storageRemove(const char* path) { return w.files.erase(path) > 0; }
-HttpResponse httpGet(bool, const std::string&, uint16_t) { return HttpResponse{}; }
+HttpResponse httpGet(bool, const std::string&, uint16_t) {
+  HttpResponse res;
+  res.statusCode = w.getStatus.empty() ? 404 : w.getStatus.front();
+  if (!w.getStatus.empty()) w.getStatus.pop_front();
+  ++w.gets;
+  return res;
+}
 bool hasPendingOtaVerify() { return w.pendingVerify; }
 bool confirmOtaValid() {
   w.pendingVerify = false;
@@ -488,6 +497,25 @@ void test_ota_health_rolls_back_or_confirms() {
   TEST_ASSERT_EQUAL_UINT32(1, w.restarts);  // No restart loop
 }
 
+void test_interrupted_update_check_is_retried_once() {
+  startWorld(false, false, 900);
+  std::string& json = w.files[defaults::kConfigFilePath];
+  const std::string off = "\"ota_check_enabled\":false";
+  TEST_ASSERT_TRUE(json.find(off) != std::string::npos);
+  json.replace(json.find(off), off.size(), "\"ota_check_enabled\":true");
+  w.getStatus = {-102, 404};
+  boot();
+  runUntil(5 * kHour);
+  TEST_ASSERT_EQUAL_UINT32(2, w.gets);
+  // The next automatic check follows six hours after a failed one
+  w.getStatus = {-5, -102, 200};
+  runUntil(11 * kHour);
+  TEST_ASSERT_EQUAL_UINT32(4, w.gets);  // No endless retries
+  w.getStatus = {404, 404};
+  runUntil(17 * kHour);
+  TEST_ASSERT_EQUAL_UINT32(5, w.gets);  // A complete answer is final
+}
+
 void test_ninety_days_with_thousands_of_outages() {
   for (bool async : {false, true}) {
     startWorld(async, true, 900);
@@ -532,6 +560,7 @@ int main() {
   RUN_TEST(test_sensor_failure_and_recovery);
   RUN_TEST(test_time_from_before_ntp_sync_is_corrected);
   RUN_TEST(test_ota_health_rolls_back_or_confirms);
+  RUN_TEST(test_interrupted_update_check_is_retried_once);
   RUN_TEST(test_ninety_days_with_thousands_of_outages);
   return UNITY_END();
 }

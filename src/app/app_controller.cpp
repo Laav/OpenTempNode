@@ -29,6 +29,10 @@ uint32_t validEpochOrZero() {
   return now >= defaults::kMinValidEpoch ? now : 0;
 }
 
+// The server answered but the connection ended before the response was complete: HTTPClient's
+// "connection lost" (-5) and the HAL's incomplete body (-102).
+bool isInterruptedResponse(int statusCode) { return statusCode == -5 || statusCode == -102; }
+
 std::string effectiveDeviceId(const DeviceConfig& cfg) {
   return cfg.deviceId.empty() ? hal::getChipIdString() : cfg.deviceId;
 }
@@ -242,6 +246,11 @@ OtaUpdateInfo AppController::runUpdateCheck() {
   hal::setCrashBreadcrumb("OTA:CHECK");
   std::unique_ptr<HttpResponse> resPtr(
       new HttpResponse(hal::httpGet(true, manifestUrl, cfg.timeoutSec)));
+  if (!resPtr->ok && isInterruptedResponse(resPtr->statusCode)) {
+    // The request only reads a file, so one direct retry is safe
+    resPtr.reset();
+    resPtr.reset(new HttpResponse(hal::httpGet(true, manifestUrl, cfg.timeoutSec)));
+  }
   HttpResponse& res = *resPtr;
   sampleHeapWatermarks();
   hal::setCrashBreadcrumb("IDLE");

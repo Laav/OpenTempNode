@@ -2,6 +2,18 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-1.5.4` (stable)
+
+**Fix voor de updatecontrole op ESP8266.** Geen wijzigingen in instellingen, API of partitie-indeling.
+
+### Fixed
+- **"Antwoord onvolledig ontvangen (0 B, code -10)" op ESP8266:** als het antwoord en het afsluiten van de verbinding tegelijk binnenkwamen, gaf de ESP8266-core het ontvangen antwoord niet door. De firmware leest het antwoord nu zelf en kijkt na het afsluiten nog één keer in de ontvangstbuffer.
+- **Updatecontrole:** een onderbroken antwoord wordt één keer direct opnieuw opgevraagd. De foutmelding toont nu ook de HTTP-status.
+- **Update downloaden:** een verbinding die meteen na het antwoord sluit, kan geen crash meer veroorzaken.
+
+### Tests
+- Regressietests die het gedrag van de ESP8266-core nabootsen, en een test voor de enkele herhaling. De oplossing is nog niet op fysieke hardware bevestigd.
+
 ## `OTN-1.5.3` (stable)
 
 **Advanced Reliability, Architecture & OTA Security Update.** Bestaande instellingen, de API-payload en de partitie-indeling blijven gelijk.

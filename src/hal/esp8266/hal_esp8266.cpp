@@ -20,6 +20,7 @@
 #include "default_config.h"
 #include "flash_string.h"
 #include "hal/bounded_string_stream.h"
+#include "hal/http_body_reader.h"
 #include "ota/fw_image_check.h"
 #include "security/hmac_helper.h"
 #include "trust_anchors.h"
@@ -245,10 +246,26 @@ bool extractHostAndPort(const std::string& url, std::string& outHost, uint16_t& 
   return !outHost.empty();
 }
 
+struct BodyReadEnv {
+  uint32_t nowMs() const { return millis(); }
+  void idle() const {
+    feedWatchdog();
+    delay(1);
+  }
+};
+
+// getStreamPtr() returns nullptr when the last data and the server's close arrive together (see
+// http_body_reader.h). The second call sees that data.
+WiFiClient* openBodyStream(HTTPClient& http) {
+  WiFiClient* stream = http.getStreamPtr();
+  return stream ? stream : http.getStreamPtr();
+}
+
 // Reads the response body. With `requireComplete`, an oversized or incomplete body is an error;
 // otherwise the first maxBytes are kept as a preview for diagnostics.
 bool readBoundedHttpBody(HTTPClient& http, size_t maxBytes, bool requireComplete,
-                         std::string& outBody, std::string& outError) {
+                         uint32_t timeoutMs, int httpStatus, std::string& outBody,
+                         std::string& outError) {
   outBody.clear();
   const int contentLen = http.getSize();
   if (contentLen == 0) return true;
@@ -260,15 +277,27 @@ bool readBoundedHttpBody(HTTPClient& http, size_t maxBytes, bool requireComplete
   if (contentLen > 0) {
     outBody.reserve(std::min(static_cast<size_t>(contentLen), maxBytes));
   }
-  BoundedStringStream sink(outBody, maxBytes, requireComplete);
-  const int written = http.writeToStream(&sink);
+  bool overflow = false;
+  int written = 0;
+  if (contentLen > 0) {
+    if (WiFiClient* stream = openBodyStream(http)) {
+      BodyReadEnv env;
+      written = static_cast<int>(readHttpBody(*stream, static_cast<size_t>(contentLen), maxBytes,
+                                              timeoutMs, env, outBody));
+    }
+  } else {
+    // Unknown length or chunked: HTTPClient decodes the transfer encoding
+    BoundedStringStream sink(outBody, maxBytes, requireComplete);
+    written = http.writeToStream(&sink);
+    overflow = sink.failed();
+  }
   feedWatchdog();
   if (!requireComplete) return true;
-  if (sink.failed()) {
+  if (overflow) {
     outError = tooLarge;
   } else if (written < 0 || (contentLen > 0 && outBody.size() != static_cast<size_t>(contentLen))) {
     outError = OTN_STR("Antwoord onvolledig ontvangen (") + std::to_string(outBody.size()) + " B, code " +
-               std::to_string(written) + ")";
+               std::to_string(written) + ", HTTP " + std::to_string(httpStatus) + ")";
   } else {
     return true;
   }
@@ -641,7 +670,7 @@ HttpResponse httpPost(const HttpRequest& req) {
     res.mflnNegotiated = client.getMFLNStatus();
     if (res.statusCode > 0) {
       storeMflnCache(req.host, (req.port == 0) ? 443 : req.port, res.mflnNegotiated);
-      readBoundedHttpBody(http, 512, false, res.body, res.error);
+      readBoundedHttpBody(http, 512, false, timeoutMs, res.statusCode, res.body, res.error);
       res.ok = (res.statusCode >= 200 && res.statusCode < 300);
     } else {
       std::unique_ptr<char[]> sslErr(new char[96]);
@@ -674,7 +703,7 @@ HttpResponse httpPost(const HttpRequest& req) {
   res.statusCode = http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(req.payload.data())),
                              req.payload.size());
   if (res.statusCode > 0) {
-    readBoundedHttpBody(http, 512, false, res.body, res.error);
+    readBoundedHttpBody(http, 512, false, timeoutMs, res.statusCode, res.body, res.error);
     res.ok = (res.statusCode >= 200 && res.statusCode < 300);
   } else {
     res.error = std::string(http.errorToString(res.statusCode).c_str());
@@ -730,7 +759,8 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
         storeMflnCache(probeHost, probePort, res.mflnNegotiated);
       }
       constexpr size_t kMaxHttpGetBodyBytes = 4096;
-      if (!readBoundedHttpBody(http, kMaxHttpGetBodyBytes, true, res.body, res.error)) {
+      if (!readBoundedHttpBody(http, kMaxHttpGetBodyBytes, true, timeoutMs, res.statusCode, res.body,
+                               res.error)) {
         res.statusCode = -102;
       } else {
         res.ok = (res.statusCode >= 200 && res.statusCode < 300);
@@ -760,7 +790,8 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
   res.statusCode = http.GET();
   if (res.statusCode > 0) {
     constexpr size_t kMaxHttpGetBodyBytes = 4096;
-    if (!readBoundedHttpBody(http, kMaxHttpGetBodyBytes, true, res.body, res.error)) {
+    if (!readBoundedHttpBody(http, kMaxHttpGetBodyBytes, true, timeoutMs, res.statusCode, res.body,
+                               res.error)) {
       res.statusCode = -102;
     } else {
       res.ok = (res.statusCode >= 200 && res.statusCode < 300);
@@ -872,7 +903,12 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
     return false;
   }
 
-  WiFiClient* stream = http.getStreamPtr();
+  WiFiClient* stream = openBodyStream(http);
+  if (!stream) {
+    outError = OTN_STR("OTA download onvolledig");
+    http.end();
+    return false;
+  }
   std::unique_ptr<security::Sha256> hasher(new security::Sha256());
   constexpr size_t kBufSize = 512;
   std::unique_ptr<uint8_t[]> buf(new uint8_t[kBufSize]);

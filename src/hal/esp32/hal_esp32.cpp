@@ -589,6 +589,11 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
   }
 
   WiFiClient* stream = http.getStreamPtr();
+  if (!stream) {
+    outError = "OTA download onvolledig";
+    http.end();
+    return false;
+  }
   security::Sha256 hasher;
   uint8_t buf[1024];
   size_t remaining = static_cast<size_t>(contentLen);

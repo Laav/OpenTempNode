@@ -1,4 +1,4 @@
-# Hardwaretestplan – OpenTempNode `OTN-1.5.3`
+# Hardwaretestplan – OpenTempNode `OTN-1.5.4`
 
 **Belangrijk:** Deze tests zijn in de ontwikkelomgeving van deze update **niet** op fysieke hardware uitgevoerd (geen toegang tot ESP8266/ESP32/ESP32-S3-borden). Voer onderstaande matrix uit vóór of direct na de uitrol van `OTN-1.5.3`.
 
@@ -44,7 +44,7 @@ Markeer per kolom: `[ ]` nog niet uitgevoerd, `[x]` geslaagd, `[!]` gefaald.
 
 | # | Testscenario | Verwacht resultaat | 8266-4M | 8266-1M | ESP32 | ESP32-S3 |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
-| 23 | Updatecontrole tegen de echte manifest-URL (20×) | Nooit *Ongeldige manifest JSON*; antwoord binnen enkele seconden | [ ] | [ ] | [ ] | [ ] |
+| 23 | Updatecontrole tegen de echte manifest-URL (20×) | Nooit *Ongeldige manifest JSON* of *Antwoord onvolledig ontvangen*; antwoord binnen enkele seconden | [ ] | [ ] | [ ] | [ ] |
 | 24 | Upgrade `1.5.2` → `1.5.3` via upload, en op ESP32 ook via pull-OTA | Slaagt; instellingen blijven behouden | [ ] | USB | [ ] | [ ] |
 | 25 | Ondertekende `.bin` uploaden | Geaccepteerd; logboek toont versie en sleutel-id | [ ] | n.v.t. | [ ] | [ ] |
 | 26 | `.bin` van `1.5.2`, `.bin` met één gewijzigde byte, afgekapte `.bin` | Geweigerd; apparaat blijft op de huidige versie, ook na een stroomonderbreking | [ ] | n.v.t. | [ ] | [ ] |

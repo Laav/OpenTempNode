@@ -1,4 +1,4 @@
-# Overzicht foutcodes – OpenTempNode (`OTN-1.5.3`)
+# Overzicht foutcodes – OpenTempNode (`OTN-1.5.4`)
 
 Centrale naslaggids voor alle API-, transport-, sensor- en OTA-foutcodes die in `/api/status`, de tabbladen *Status* / *Systeem* en de seriële console voorkomen.
 
@@ -34,7 +34,7 @@ Centrale naslaggids voor alle API-, transport-, sensor- en OTA-foutcodes die in 
 | `-1` .. `-10` | `dns` / `connect` | Verbindings-, socket- of DNS-fout (zie fouttekst) |
 | `-11` | `timeout` | HTTP/TCP read time-out |
 | `-100` | `tls` | TLS/certificaatfout of NTP nog niet gesynchroniseerd (strikte validatie; geen `setInsecure()` fallback) |
-| `-102` | `connect` | `httpGet()`-antwoord te groot (`> 4096 B`, ook bij chunked encoding) of onvolledig ontvangen |
+| `-102` | `connect` | `httpGet()`-antwoord te groot (`> 4096 B`, ook bij chunked encoding) of onvolledig ontvangen (vanaf `OTN-1.5.4` pas na één nieuwe poging) |
 
 ## 4. Lokale webinterface HTTP-codes
 
