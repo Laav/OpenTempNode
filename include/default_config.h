@@ -68,6 +68,27 @@ constexpr uint32_t kApClientRetryPauseCapMs = 300000;  // Pause STA retries whil
 constexpr uint32_t kApPortalIdleTimeoutMs = 0;    // 0 = keep AP active when unconfigured
 constexpr uint8_t kMaxConsecutiveFailuresBeforeRestart = 24;
 
+// Measurement & telemetry planning
+constexpr uint32_t kSensorRetryMs = 30000;           // Extra attempt after a sensor error
+constexpr uint32_t kMaxLiveSampleAgeSec = 10;        // Re-measure before sending without measured_at
+constexpr uint32_t kHttpWorkerHangMs = 420000;       // Restart when one request never returns (7 min)
+
+// Optional offline telemetry buffer (RAM ring, allocated only when enabled, 20 bytes each)
+#if defined(OTN_TARGET_ESP32)
+constexpr size_t kTelemetryBufferCapacity = 288;     // 72 hours at the default 15 minute interval
+constexpr uint32_t kBacklogSpacingMs = 2000;
+#elif defined(OTN_DISABLE_OTA)
+constexpr size_t kTelemetryBufferCapacity = 24;      // ESP8266 1 MB: 6 hours
+constexpr uint32_t kBacklogSpacingMs = 5000;
+#else
+constexpr size_t kTelemetryBufferCapacity = 96;      // ESP8266 4 MB: 24 hours
+constexpr uint32_t kBacklogSpacingMs = 5000;
+#endif
+constexpr const char* kTelemetryBufferPath = "/telemetry.buf";
+
+// Largest free block that still fits a TLS session (ESP32 update health check)
+constexpr uint32_t kOtaHealthMinMaxAlloc = 32768;
+
 // Diagnostics ring buffer capacity (kept compact to protect ESP8266 TLS heap headroom).
 #if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
 constexpr size_t kDiagLogCapacity = 24;

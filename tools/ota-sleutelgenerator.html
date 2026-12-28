@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Geen netwerkverkeer mogelijk: de sleutels verlaten deze pagina nooit. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>OpenTempNode – OTA-sleutelgenerator</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:760px;margin:24px auto;padding:0 16px;color:#1c2733;background:#fff}
+h1{font-size:1.4rem}h2{font-size:1.1rem;margin:0 0 6px}
+section{border:1px solid #cbd5e1;border-radius:8px;padding:14px;margin:16px 0}
+.priv{border-color:#b42318;background:#fff6f5}.pub{border-color:#198754;background:#f3fbf6}
+textarea{width:100%;box-sizing:border-box;font:12px/1.4 monospace;height:112px;resize:vertical}
+button{font:inherit;padding:8px 14px;margin:6px 6px 0 0;cursor:pointer}
+#err{color:#b42318}[hidden]{display:none}
+</style>
+</head>
+<body>
+<h1>OpenTempNode – OTA-sleutelgenerator</h1>
+<p>Deze pagina werkt volledig offline. Je browser maakt twee ECDSA P-256-sleutelparen:
+een <strong>actieve</strong> sleutel voor releases en een <strong>reservesleutel</strong> voor als de actieve kwijt is of uitlekt.</p>
+<button id="gen">Maak twee sleutelparen</button>
+<p id="err"></p>
+<div id="out" hidden>
+  <section class="priv">
+    <h2>1. Actieve privésleutel (geheim)</h2>
+    <p>Zet deze tekst als GitHub-secret met de naam <code>OTA_SIGNING_KEY_PEM</code>. Deel hem verder met niemand.</p>
+    <textarea id="a" readonly></textarea>
+    <button data-copy="a">Kopieer</button><button data-save="a" data-name="otn-actief-prive.pem">Bewaar als bestand</button>
+  </section>
+  <section class="priv">
+    <h2>2. Reserveprivésleutel (geheim, offline bewaren)</h2>
+    <p>Bewaar deze in een wachtwoordkluis of op een USB-stick. Zet hem nu <strong>niet</strong> op GitHub.</p>
+    <textarea id="b" readonly></textarea>
+    <button data-copy="b">Kopieer</button><button data-save="b" data-name="otn-reserve-prive.pem">Bewaar als bestand</button>
+  </section>
+  <section class="pub">
+    <h2>3. Publieke sleutels (mag je delen)</h2>
+    <p>Deze tekst komt in de firmware en mag openbaar zijn.</p>
+    <textarea id="p" readonly></textarea>
+    <button data-copy="p">Kopieer</button>
+  </section>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+function pem(buf) {
+  const b64 = btoa(String.fromCharCode(...new Uint8Array(buf))).match(/.{1,64}/g).join('\n');
+  return `-----BEGIN PRIVATE KEY-----\n${b64}\n-----END PRIVATE KEY-----\n`;
+}
+async function pair() {
+  const k = await crypto.subtle.generateKey({name: 'ECDSA', namedCurve: 'P-256'}, true, ['sign', 'verify']);
+  return {priv: pem(await crypto.subtle.exportKey('pkcs8', k.privateKey)),
+          pub: hex(await crypto.subtle.exportKey('raw', k.publicKey))};
+}
+$('gen').onclick = async () => {
+  try {
+    const a = await pair(), b = await pair();
+    $('a').value = a.priv;
+    $('b').value = b.priv;
+    $('p').value = `actief:  ${a.pub}\nreserve: ${b.pub}\n`;
+    $('out').hidden = false;
+    $('gen').disabled = true;
+    $('gen').textContent = 'Klaar: bewaar nu alle drie de teksten';
+  } catch (e) {
+    $('err').textContent = 'Sleutels maken lukt niet in deze browser (' + e + '). Open het bestand in Edge, Chrome of Firefox.';
+  }
+};
+document.addEventListener('click', async e => {
+  const c = e.target.dataset.copy, s = e.target.dataset.save;
+  if (c) {
+    $(c).select();
+    try { await navigator.clipboard.writeText($(c).value); } catch { document.execCommand('copy'); }
+    e.target.textContent = 'Gekopieerd';
+  }
+  if (s) {
+    const l = document.createElement('a');
+    l.href = URL.createObjectURL(new Blob([$(s).value], {type: 'application/x-pem-file'}));
+    l.download = e.target.dataset.name;
+    l.click();
+  }
+});
+</script>
+</body>
+</html>

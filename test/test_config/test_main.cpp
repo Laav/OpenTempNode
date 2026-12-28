@@ -401,6 +401,25 @@ void test_strict_validation_is_atomic_and_checks_port_interval_timeout() {
   TEST_ASSERT_FALSE(deserializeConfigJson(R"({"ota_check_days":"abc"})", cfg, true, err));
 }
 
+void test_buffer_setting_is_off_by_default_and_backward_compatible() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "1");
+  TEST_ASSERT_FALSE(cfg.bufferEnabled);
+  std::string err;
+  // Configuration file written by OTN-1.5.2 or older
+  TEST_ASSERT_TRUE(deserializeConfigJson(R"({"device_name":"Oud"})", cfg, true, err, false));
+  TEST_ASSERT_FALSE(cfg.bufferEnabled);
+  TEST_ASSERT_TRUE(deserializeConfigJson(R"({"buffer_enabled":true})", cfg, true, err));
+  TEST_ASSERT_TRUE(cfg.bufferEnabled);
+  std::string exported;
+  TEST_ASSERT_TRUE(serializeConfigExportJson(cfg, exported));
+  DeviceConfig imported;
+  initDefaultConfig(imported, "1");
+  TEST_ASSERT_TRUE(deserializeConfigImportJson(exported, imported, err));
+  TEST_ASSERT_TRUE(imported.bufferEnabled);
+  TEST_ASSERT_FALSE(deserializeConfigImportJson(R"({"config_version":1,"buffer_enabled":1})", imported, err));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_secrets_are_masked_when_include_secrets_false);
@@ -419,5 +438,6 @@ int main() {
   RUN_TEST(test_calibration_offsets_validation_and_legacy_defaults);
   RUN_TEST(test_wifi_tx_power_validation_and_export_import);
   RUN_TEST(test_strict_validation_is_atomic_and_checks_port_interval_timeout);
+  RUN_TEST(test_buffer_setting_is_off_by_default_and_backward_compatible);
   return UNITY_END();
 }

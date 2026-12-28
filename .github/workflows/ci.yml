@@ -21,6 +21,21 @@ jobs:
         run: python tools/check_ca_expiry.py
       - name: Verify web asset generation (lossless gzip & markers)
         run: python tools/test_web_assets.py
+      - name: Test the OTA signing tool with throw-away keys
+        run: python tools/test_ota_sign.py
+      - name: Report whether the release signing key is configured
+        env:
+          HAS_KEY: ${{ secrets.OTA_SIGNING_KEY_PEM != '' }}
+        run: |
+          if [ "${HAS_KEY}" = "true" ]; then
+            echo "::notice::Secret OTA_SIGNING_KEY_PEM is set."
+          else
+            echo "::warning::Secret OTA_SIGNING_KEY_PEM is not available; the release workflow will stop without it."
+          fi
+      - name: Install mbedTLS for native tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libmbedtls-dev
       - name: Generate CycloneDX SBOM
         run: python tools/generate_sbom.py --output sbom.cdx.json
       - name: Upload SBOM artifact
@@ -38,6 +53,12 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
         run: pio test -e native_san
+      - name: Run signature tests with the BearSSL library of ESP8266
+        run: |
+          set -euo pipefail
+          tools/test_bearssl_backend.sh \
+            "$(dirname "$(find .pio/libdeps/native -name ArduinoJson.h | head -n1)")" \
+            "$(dirname "$(find .pio/libdeps/native -name unity.c | head -n1)")"
       - name: Run native unit tests with code coverage
         run: |
           set -euo pipefail
@@ -80,15 +101,22 @@ jobs:
             src/ota/fw_image_check.cpp \
             src/ota/ota_signature.cpp \
             src/ota/semver.cpp \
+            src/app/interval_scheduler.h \
+            src/ota/ota_health.h \
+            src/security/base64.cpp \
+            src/security/ecdsa_p256.cpp \
             src/security/hmac_helper.cpp \
+            src/security/http_auth.cpp \
             src/sensors/temp_filter.cpp \
             src/telemetry/api_response.cpp \
             src/telemetry/payload_builder.cpp \
+            src/telemetry/telemetry_buffer.cpp \
             src/telemetry/telemetry_client.cpp
       - name: Run clang-tidy on pure C++ modules
         continue-on-error: true
         run: |
           set -euo pipefail
+          sudo apt-get install -y --no-install-recommends libmbedtls-dev
           pip install platformio==6.2.0
           pio pkg install -e native
           JSON_INC=$(find .pio/libdeps/native -maxdepth 3 -name src -type d | head -n1 || true)
@@ -99,10 +127,13 @@ jobs:
             --header-filter='^src/' \
             src/security/hmac_helper.cpp \
             src/ota/fw_image_check.cpp \
+            src/ota/ota_signature.cpp \
             src/ota/semver.cpp \
+            src/security/http_auth.cpp \
             src/sensors/temp_filter.cpp \
             src/telemetry/api_response.cpp \
-            -- -std=c++17 -DOTN_NATIVE_TEST=1 -DFW_VERSION=\"OTN-1.5.1\" -Iinclude -Isrc ${EXTRA_INC}
+            src/telemetry/telemetry_buffer.cpp \
+            -- -std=c++17 -DOTN_NATIVE_TEST=1 -DFW_VERSION=\"OTN-CI\" -Iinclude -Isrc ${EXTRA_INC}
 
   build-firmware:
     runs-on: ubuntu-latest
@@ -125,7 +156,9 @@ jobs:
       - name: Build ${{ matrix.env }}
         run: |
           set -euo pipefail
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           pio run -e ${{ matrix.env }} | tee /tmp/pio-${{ matrix.env }}.log
+          cp .pio/build/${{ matrix.env }}/firmware.bin /tmp/first-build.bin
       - name: Check firmware and static RAM budget (${{ matrix.env }})
         run: python tools/check_fw_budget.py ${{ matrix.env }} --build-log /tmp/pio-${{ matrix.env }}.log
       - name: Upload firmware artifact
@@ -135,3 +168,11 @@ jobs:
           path: |
             .pio/build/${{ matrix.env }}/firmware.bin
             .pio/build/${{ matrix.env }}/firmware.elf
+      - name: Rebuild from scratch and compare (reproducible build)
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          pio run -e ${{ matrix.env }} -t clean > /dev/null
+          pio run -e ${{ matrix.env }} > /dev/null
+          sha256sum /tmp/first-build.bin .pio/build/${{ matrix.env }}/firmware.bin
+          cmp /tmp/first-build.bin .pio/build/${{ matrix.env }}/firmware.bin

@@ -65,6 +65,7 @@ void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg.apiUseHmac = false;
   cfg.intervalSec = defaults::kDefaultIntervalSec;
   cfg.timeoutSec = defaults::kDefaultTimeoutSec;
+  cfg.bufferEnabled = false;
   cfg.adminUser = "admin";
   cfg.adminPassword = "";
   cfg.otaManifestUrl = defaults::kDefaultOtaManifestUrl;
@@ -250,6 +251,7 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
   doc["api_hmac"] = cfg.apiUseHmac;
   doc["interval_sec"] = cfg.intervalSec;
   doc["timeout_sec"] = cfg.timeoutSec;
+  doc["buffer_enabled"] = cfg.bufferEnabled;
 
   doc["admin_user"] = cfg.adminUser;
   doc["admin_password_set"] = !cfg.adminPassword.empty();
@@ -294,6 +296,7 @@ bool serializeConfigExportJson(const DeviceConfig& cfg, std::string& outJson) {
   doc["api_hmac"] = cfg.apiUseHmac;
   doc["interval_sec"] = cfg.intervalSec;
   doc["timeout_sec"] = cfg.timeoutSec;
+  doc["buffer_enabled"] = cfg.bufferEnabled;
   doc["admin_user"] = cfg.adminUser;
   doc["ota_manifest_url"] = cfg.otaManifestUrl;
   doc["ota_check_enabled"] = cfg.otaCheckEnabled;
@@ -378,6 +381,7 @@ bool deserializeConfigImportJson(const std::string& json, DeviceConfig& cfg,
       !requireStr("auth_mode") || !requireStr("admin_user") || !requireStr("ota_manifest_url") ||
       !requireStr("ota_channel") || !requireStr("ntp_server_1") || !requireStr("ntp_server_2") ||
       !requireBool("api_enabled") || !requireBool("api_https") || !requireBool("api_hmac") ||
+      !requireBool("buffer_enabled") ||
       !requireBool("ota_check_enabled") || !requireBool("ota_report_header") ||
       !requireInt("onewire_pin") || !requireInt("i2c_sda_pin") || !requireInt("i2c_scl_pin") ||
       !requireInt("api_port") || !requireInt("interval_sec") || !requireInt("timeout_sec") ||
@@ -607,6 +611,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   }
   if (doc["auth_mode"].is<const char*>()) next.authMode = doc["auth_mode"].as<const char*>();
   if (doc["api_hmac"].is<bool>()) next.apiUseHmac = doc["api_hmac"].as<bool>();
+  if (doc["buffer_enabled"].is<bool>()) next.bufferEnabled = doc["buffer_enabled"].as<bool>();
   if (!doc["interval_sec"].isNull()) {
     if (!doc["interval_sec"].is<int>() && !doc["interval_sec"].is<uint32_t>()) {
       if (strictValidation) {

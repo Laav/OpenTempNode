@@ -18,6 +18,7 @@
 #include "app/uptime_clock.h"
 #include "app_version.h"
 #include "default_config.h"
+#include "hal/bounded_string_stream.h"
 #include "ota/fw_image_check.h"
 #include "security/hmac_helper.h"
 #include "trust_anchors.h"
@@ -243,63 +244,35 @@ bool extractHostAndPort(const std::string& url, std::string& outHost, uint16_t& 
   return !outHost.empty();
 }
 
-class BoundedStringStream : public Stream {
- public:
-  BoundedStringStream(std::string& target, size_t maxBytes, bool failOnOverflow)
-      : target_(target), maxBytes_(maxBytes), failOnOverflow_(failOnOverflow) {}
-
-  int available() override { return 0; }
-  int read() override { return -1; }
-  int peek() override { return -1; }
-
-  size_t write(uint8_t b) override { return write(&b, 1); }
-
-  size_t write(const uint8_t* data, size_t len) override {
-    if (!data || len == 0) return 0;
-    if (target_.size() + len > maxBytes_) {
-      overflowed_ = true;
-      if (failOnOverflow_) {
-        target_.clear();
-        return 0;
-      }
-      const size_t take = maxBytes_ - target_.size();
-      if (take > 0) target_.append(reinterpret_cast<const char*>(data), take);
-      // Accept remaining bytes silently when truncating preview bodies (httpPost).
-      return len;
-    }
-    target_.append(reinterpret_cast<const char*>(data), len);
-    return len;
-  }
-
-  bool overflowed() const { return overflowed_; }
-
- private:
-  std::string& target_;
-  size_t maxBytes_;
-  bool failOnOverflow_;
-  bool overflowed_ = false;
-};
-
-bool readBoundedHttpBody(HTTPClient& http, uint32_t timeoutMs, size_t maxBytes,
-                         bool failIfOversized, std::string& outBody) {
-  (void)timeoutMs;
+// Reads the response body. With `requireComplete`, an oversized or incomplete body is an error;
+// otherwise the first maxBytes are kept as a preview for diagnostics.
+bool readBoundedHttpBody(HTTPClient& http, size_t maxBytes, bool requireComplete,
+                         std::string& outBody, std::string& outError) {
   outBody.clear();
   const int contentLen = http.getSize();
   if (contentLen == 0) return true;
-  if (failIfOversized && contentLen > static_cast<int>(maxBytes)) {
+  const std::string tooLarge = "Antwoord te groot (max " + std::to_string(maxBytes) + " B)";
+  if (requireComplete && contentLen > static_cast<int>(maxBytes)) {
+    outError = tooLarge;
     return false;
   }
   if (contentLen > 0) {
     outBody.reserve(std::min(static_cast<size_t>(contentLen), maxBytes));
   }
-  BoundedStringStream sink(outBody, maxBytes, failIfOversized);
-  http.writeToStream(&sink);
+  BoundedStringStream sink(outBody, maxBytes, requireComplete);
+  const int written = http.writeToStream(&sink);
   feedWatchdog();
-  if (failIfOversized && sink.overflowed()) {
-    outBody.clear();
-    return false;
+  if (!requireComplete) return true;
+  if (sink.failed()) {
+    outError = tooLarge;
+  } else if (written < 0 || (contentLen > 0 && outBody.size() != static_cast<size_t>(contentLen))) {
+    outError = "Antwoord onvolledig ontvangen (" + std::to_string(outBody.size()) + " B, code " +
+               std::to_string(written) + ")";
+  } else {
+    return true;
   }
-  return true;
+  outBody.clear();
+  return false;
 }
 
 struct MflnCacheEntry {
@@ -667,7 +640,7 @@ HttpResponse httpPost(const HttpRequest& req) {
     res.mflnNegotiated = client.getMFLNStatus();
     if (res.statusCode > 0) {
       storeMflnCache(req.host, (req.port == 0) ? 443 : req.port, res.mflnNegotiated);
-      readBoundedHttpBody(http, timeoutMs, 512, false, res.body);
+      readBoundedHttpBody(http, 512, false, res.body, res.error);
       res.ok = (res.statusCode >= 200 && res.statusCode < 300);
     } else {
       std::unique_ptr<char[]> sslErr(new char[96]);
@@ -700,7 +673,7 @@ HttpResponse httpPost(const HttpRequest& req) {
   res.statusCode = http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(req.payload.data())),
                              req.payload.size());
   if (res.statusCode > 0) {
-    readBoundedHttpBody(http, timeoutMs, 512, false, res.body);
+    readBoundedHttpBody(http, 512, false, res.body, res.error);
     res.ok = (res.statusCode >= 200 && res.statusCode < 300);
   } else {
     res.error = std::string(http.errorToString(res.statusCode).c_str());
@@ -756,9 +729,8 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
         storeMflnCache(probeHost, probePort, res.mflnNegotiated);
       }
       constexpr size_t kMaxHttpGetBodyBytes = 4096;
-      if (!readBoundedHttpBody(http, timeoutMs, kMaxHttpGetBodyBytes, true, res.body)) {
+      if (!readBoundedHttpBody(http, kMaxHttpGetBodyBytes, true, res.body, res.error)) {
         res.statusCode = -102;
-        res.error = "Antwoord te groot (max 4096 B)";
       } else {
         res.ok = (res.statusCode >= 200 && res.statusCode < 300);
       }
@@ -787,9 +759,8 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
   res.statusCode = http.GET();
   if (res.statusCode > 0) {
     constexpr size_t kMaxHttpGetBodyBytes = 4096;
-    if (!readBoundedHttpBody(http, timeoutMs, kMaxHttpGetBodyBytes, true, res.body)) {
+    if (!readBoundedHttpBody(http, kMaxHttpGetBodyBytes, true, res.body, res.error)) {
       res.statusCode = -102;
-      res.error = "Antwoord te groot (max 4096 B)";
     } else {
       res.ok = (res.statusCode >= 200 && res.statusCode < 300);
     }
@@ -803,6 +774,7 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
 bool hasPendingOtaVerify() { return false; }
 bool confirmOtaValid() { return true; }
 void rejectOtaAndRollback() {}
+bool wasOtaRolledBack() { return false; }
 bool supportsOta() {
 #if defined(OTN_DISABLE_OTA)
   return false;
@@ -820,8 +792,12 @@ std::string getActivePartitionName() {
 }
 
 bool performPullOta(const std::string& url, const std::string& expectedSha256Hex,
-                    uint16_t timeoutSec, std::string& outError) {
+                    uint32_t expectedSizeBytes, uint16_t timeoutSec, std::string& outError) {
 #if defined(OTN_DISABLE_OTA)
+  (void)url;
+  (void)expectedSha256Hex;
+  (void)expectedSizeBytes;
+  (void)timeoutSec;
   outError = "OTA is niet beschikbaar op 1 MB flash; update via USB";
   return false;
 #else
@@ -886,6 +862,11 @@ bool performPullOta(const std::string& url, const std::string& expectedSha256Hex
   if (contentLen < static_cast<int>(defaults::kMinFirmwareSizeBytes) ||
       static_cast<uint32_t>(contentLen) > maxSketchSpace) {
     outError = "OTA firmwaregrootte ongeldig of te groot voor beschikbare flashruimte";
+    http.end();
+    return false;
+  }
+  if (static_cast<uint32_t>(contentLen) != expectedSizeBytes) {
+    outError = "OTA firmwaregrootte wijkt af van het ondertekende manifest";
     http.end();
     return false;
   }

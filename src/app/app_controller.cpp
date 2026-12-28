@@ -1,7 +1,7 @@
 #include "app/app_controller.h"
 
 #include <Arduino.h>
-#include <ArduinoJson.h>
+#include <algorithm>
 #include <cstdlib>
 #include <memory>
 #include <time.h>
@@ -11,10 +11,28 @@
 #include "default_config.h"
 #include "hal/hal_interfaces.h"
 #include "ota/fw_image_check.h"
+#include "ota/ota_health.h"
 #include "ota/semver.h"
+#include "ota_trusted_keys.h"
 #include "security/hmac_helper.h"
 
 namespace otn {
+
+namespace {
+
+bool reached(uint32_t deadlineMs) { return static_cast<int32_t>(millis() - deadlineMs) >= 0; }
+
+// Unix time, or 0 as long as the clock has not been synchronized.
+uint32_t validEpochOrZero() {
+  const uint32_t now = static_cast<uint32_t>(time(nullptr));
+  return now >= defaults::kMinValidEpoch ? now : 0;
+}
+
+std::string effectiveDeviceId(const DeviceConfig& cfg) {
+  return cfg.deviceId.empty() ? hal::getChipIdString() : cfg.deviceId;
+}
+
+}  // namespace
 
 AppController::AppController()
     : web_(configStore_, network_, tempService_, telemetry_, diag_) {}
@@ -31,6 +49,7 @@ void AppController::begin() {
 
   hal::initWatchdog();
   otaPendingVerify_ = hal::hasPendingOtaVerify();
+  otaRolledBack_ = hal::wasOtaRolledBack();
 
   const std::string chipId = hal::getChipIdString();
   if (!configStore_.begin(chipId)) {
@@ -74,6 +93,9 @@ void AppController::begin() {
   if (otaPendingVerify_) {
     diag_.add(LogLevel::Warn, "OTA pending verify actief; wacht op health check");
   }
+  if (otaRolledBack_) {
+    diag_.add(LogLevel::Warn, "Laatste update startte niet goed en is teruggedraaid naar deze versie");
+  }
 
   // Ensure each device has a persistent random WPA2 AP password generated via hardware TRNG.
   auto& mutCfg = configStore_.mutableConfig();
@@ -92,6 +114,9 @@ void AppController::begin() {
   tempService_.setCalibration(cfg.tempOffsetC, cfg.humOffsetPct, cfg.presOffsetHpa);
   tempService_.begin(parseSensorType(cfg.sensorType), cfg.oneWirePin, cfg.i2cSdaPin, cfg.i2cSclPin);
   network_.begin(cfg, chipId);
+  activeDeviceId_ = effectiveDeviceId(cfg);
+  applyBufferConfig();
+  restoreBuffer();
 
   web_.setOnConfigChanged([this]() { applyRuntimeConfig(); });
   web_.setOnManualRead([this]() {
@@ -115,6 +140,19 @@ void AppController::begin() {
   });
   web_.setOnOtaCheck([this]() { return runUpdateCheck(); });
   web_.setOtaInfoProvider([this]() { return otaInfo_; });
+  web_.setOnBeforeRestart([this]() { persistBuffer(); });
+  web_.setRuntimeInfoProvider([this]() {
+    RuntimeInfo info;
+    info.nextMeasurementSec = schedule_.msUntilDue(millis()) / 1000UL;
+    info.missedMeasurements = schedule_.missedCount();
+    info.sending = http_.busy();
+    info.bufferCount = static_cast<uint32_t>(buffer_.size());
+    info.bufferCapacity = static_cast<uint32_t>(buffer_.capacity());
+    info.bufferDropped = buffer_.droppedCount();
+    info.otaPendingVerify = otaPendingVerify_;
+    info.otaRolledBack = otaRolledBack_;
+    return info;
+  });
   web_.setHeapWatermarkProvider([this](uint32_t& outMinFree, uint32_t& outMinMaxBlock) {
     sampleHeapWatermarks();
     outMinFree = (minFreeHeap_ == 0xFFFFFFFFUL) ? hal::getFreeHeap() : minFreeHeap_;
@@ -124,8 +162,7 @@ void AppController::begin() {
   sampleHeapWatermarks();
 
   resetLoopStats();
-  lastIntervalStartMs_ = millis();
-  nextSendMs_ = millis() + 15000UL;
+  schedule_.start(millis(), 15000UL, cfg.intervalSec * 1000UL);
   lastLoopStartUs_ = micros();
 
   // Spread initial update check across devices using chip-id jitter (30s..120s after boot).
@@ -145,7 +182,19 @@ void AppController::applyRuntimeConfig() {
     tempService_.begin(desiredType, cfg.oneWirePin, cfg.i2cSdaPin, cfg.i2cSclPin);
   }
   network_.applyConfig(cfg);
-  nextSendMs_ = millis() + 5000UL;
+  const std::string deviceId = effectiveDeviceId(cfg);
+  const bool deviceChanged = deviceId != activeDeviceId_;
+  if (deviceChanged) {
+    // Never deliver older measurements under the new device id.
+    activeDeviceId_ = deviceId;
+    buffer_.clear();
+    txSampleObsolete_ = http_.busy();
+  }
+  applyBufferConfig();
+  if (livePending_ && !deviceChanged) keepForLater(live_);
+  livePending_ = false;  // Measured again within 5 s with the new settings
+  nextLiveMs_ = millis();
+  schedule_.start(millis(), 5000UL, cfg.intervalSec * 1000UL);
   // Reset cached update info when channel/URL changes.
   otaInfo_ = OtaUpdateInfo{};
   if (cfg.otaCheckEnabled && !cfg.otaManifestUrl.empty()) {
@@ -158,7 +207,6 @@ void AppController::resetLoopStats() {
   loopSamples_ = 0;
   minLoopMicros_ = 0xFFFFFFFFUL;
   maxLoopMicros_ = 0;
-  lastIntervalStartMs_ = millis();
 }
 
 void AppController::sampleHeapWatermarks() {
@@ -216,36 +264,42 @@ OtaUpdateInfo AppController::runUpdateCheck() {
     return info;
   }
 
-  JsonDocument manifest;
-  if (deserializeJson(manifest, res.body)) {
-    info.message = "Ongeldige manifest JSON";
+  std::unique_ptr<ota::SignedManifestV2> manifest(new ota::SignedManifestV2());
+  ota::OtaSigStatus sig = ota::OtaSigStatus::InvalidFormat;
+  if (ota::parseSignedManifestV2(res.body, *manifest)) {
+    resPtr.reset();  // Free the body: signature verification needs heap on ESP8266
+    hal::feedWatchdog();
+    sig = ota::verifySignedManifestV2(*manifest, cfg.otaChannel, ota::kTrustedOtaKeys,
+                                      ota::kTrustedOtaKeyCount);
+    hal::feedWatchdog();
+  }
+  if (sig != ota::OtaSigStatus::Valid) {
+    info.message = std::string("Updatemanifest geweigerd: ") + ota::otaSigStatusMessage(sig);
+    diag_.add(LogLevel::Warn, info.message);
     otaInfo_ = info;
     return info;
   }
 
-  const std::string latest = manifest["version"] | "";
-  info.latestVersion = latest;
-  info.channel = manifest["channel"] | cfg.otaChannel.c_str();
-  info.updateAvailable = ota::isNewerVersion(kFirmwareVersion, latest);
+  info.latestVersion = manifest->version;
+  info.channel = manifest->channel;
+  info.updateAvailable = ota::isNewerVersion(kFirmwareVersion, manifest->version);
 
-  const std::string hwKey = hal::getHardwareType();
-  if (manifest[hwKey].is<JsonObject>()) {
-    const std::string url = manifest[hwKey]["url"] | "";
-    const std::string sha = manifest[hwKey]["sha256"] | "";
-    if (url.rfind("https://", 0) == 0 && ota::isValidSha256Hex(sha)) {
-      info.downloadUrl = url;
-      info.sha256Hex = sha;
-    } else if (info.updateAvailable) {
-      info.message = "Nieuwe versie gevonden (" + latest + "), maar manifest mist geldige HTTPS-URL/SHA-256";
-      diag_.add(LogLevel::Warn, info.message);
-    }
+  const ota::SignedManifestBuildEntry* build = manifest->findBuild(hal::getHardwareType());
+  if (build) {
+    info.downloadUrl = build->url;
+    info.sha256Hex = build->sha256Hex;
+    info.sizeBytes = build->sizeBytes;
   }
 
-  if (info.updateAvailable && !info.downloadUrl.empty()) {
-    info.message = "Nieuwe versie beschikbaar (" + latest + ")";
-    diag_.add(LogLevel::Info, info.message + " - wacht op handmatige bevestiging");
-  } else if (!info.updateAvailable) {
+  if (!info.updateAvailable) {
     info.message = "Up-to-date";
+  } else if (build) {
+    info.message = "Nieuwe versie beschikbaar (" + info.latestVersion + ")";
+    diag_.add(LogLevel::Info, info.message + " - wacht op handmatige bevestiging");
+  } else {
+    info.message = "Nieuwe versie gevonden (" + info.latestVersion +
+                   "); voor dit bordje alleen via USB te installeren";
+    diag_.add(LogLevel::Info, info.message);
   }
 
   info.checkSucceeded = true;
@@ -256,6 +310,7 @@ OtaUpdateInfo AppController::runUpdateCheck() {
 void AppController::maybeCheckForUpdate() {
   const auto& cfg = configStore_.config();
   if (!cfg.otaCheckEnabled || cfg.otaManifestUrl.empty()) return;
+  if (http_.busy()) return;  // One TLS session at a time
   if (!network_.isConnected() || !network_.isTimeSynced()) return;
 
   const uint32_t nowEpoch = static_cast<uint32_t>(time(nullptr));
@@ -340,71 +395,128 @@ __attribute__((noinline)) void AppController::logTxDiag(const HttpResponse& res,
 #endif
 }
 
-SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) {
-  SendAttemptResult out;
+bool AppController::measure(std::string& outError) {
   hal::setCrashBreadcrumb("SENSOR:READ");
-  const bool readOk = tempService_.readNow();
+  const bool ok = tempService_.readNow();
   hal::setCrashBreadcrumb("IDLE");
-  const auto& ts = tempService_.stats();
-  const auto& cfg = configStore_.config();
-
-  if (!readOk) {
-    const std::string err = std::string("Sensorfout (") +
-                            sensorTypeToString(tempService_.sensorType()) + "): " +
-                            tempStatusToString(ts.status);
-    diag_.add(LogLevel::Warn, err);
+  if (!ok) {
+    outError = std::string("Sensorfout (") + sensorTypeToString(tempService_.sensorType()) + "): " +
+               tempStatusToString(tempService_.stats().status);
+    diag_.add(LogLevel::Warn, outError);
     if (!tempService_.lastDiag().empty()) {
       diag_.add(LogLevel::Warn, "Diag: " + tempService_.lastDiag());
     }
-    if (!forceSend) {
-      nextSendMs_ = millis() + 30000UL;
-    }
-    out.message = err;
-    return out;
+    return false;
   }
 #if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
   if (!tempService_.lastDiag().empty()) {
     diag_.add(LogLevel::Info, "Sensor OK: " + tempService_.lastDiag());
   }
 #endif
+  return true;
+}
 
-  if (!cfg.apiEnabled && !forceSend) {
-    nextSendMs_ = advanceScheduleTargetMs(nextSendMs_, millis(), cfg.intervalSec * 1000UL);
+void AppController::runScheduledMeasurement() {
+  schedule_.advance(millis());
+  std::string err;
+  if (!measure(err)) {
+    schedule_.retryIn(millis(), defaults::kSensorRetryMs);
+    return;
+  }
+  if (!configStore_.config().apiEnabled) {
+    livePending_ = false;
     resetLoopStats();
-    out.ok = true;
-    out.message = "API uitgeschakeld";
-    return out;
+    return;
+  }
+  if (livePending_) keepForLater(live_);
+  live_ = makeTelemetrySample(tempService_.stats(), tempService_.sensorType());
+  liveTakenMs_ = millis();
+  livePending_ = true;
+}
+
+void AppController::sendNext() {
+  if (http_.busy()) return;
+
+  if (pendingTestSend_) {
+    SendAttemptResult result;
+    if (!measure(result.message)) {
+      finishTestSend(result);
+    } else if (!network_.isConnected()) {
+      result.message = "Geen WiFi-verbinding";
+      finishTestSend(result);
+    } else {
+      startRequest(TxKind::Test,
+                   makeTelemetrySample(tempService_.stats(), tempService_.sensorType()));
+    }
+    return;
   }
 
   if (!network_.isConnected()) {
-    diag_.add(LogLevel::Warn, "Geen WiFi-verbinding; verzending uitgesteld");
-    if (!forceSend) {
-      nextSendMs_ = millis() + 30000UL;
+    if (livePending_ && !wifiMissingLogged_) {
+      wifiMissingLogged_ = true;
+      diag_.add(LogLevel::Warn, "Geen WiFi-verbinding; verzending uitgesteld");
     }
-    out.message = "Geen WiFi-verbinding";
-    return out;
+    return;
+  }
+  wifiMissingLogged_ = false;
+
+  if (livePending_) {
+    if (!reached(nextLiveMs_)) return;
+    // Without measured_at the server dates a measurement on arrival, so an old one is refreshed.
+    if (!buffer_.enabled() &&
+        static_cast<uint32_t>(millis() - liveTakenMs_) > defaults::kMaxLiveSampleAgeSec * 1000UL) {
+      std::string err;
+      if (!measure(err)) {
+        livePending_ = false;
+        schedule_.retryIn(millis(), defaults::kSensorRetryMs);
+        return;
+      }
+      live_ = makeTelemetrySample(tempService_.stats(), tempService_.sensorType());
+      liveTakenMs_ = millis();
+    }
+    livePending_ = false;
+    txTakenMs_ = liveTakenMs_;
+    startRequest(TxKind::Live, live_);
+    return;
   }
 
-  if (!ts.hasValidReading) {
-    diag_.add(LogLevel::Warn, "Geen geldige meting om te verzenden");
-    if (!forceSend) {
-      nextSendMs_ = millis() + 30000UL;
-    }
-    out.message = "Geen geldige meting om te verzenden";
-    return out;
+  // Backlog: only while live delivery works, and with time to spare before the next measurement
+  // when a request blocks the main loop (ESP8266).
+  const auto& cfg = configStore_.config();
+  if (!cfg.apiEnabled || buffer_.size() == 0 || !reached(nextBacklogMs_)) return;
+  if (telemetry_.status().successCount == 0 || telemetry_.status().consecutiveFailures > 0) return;
+  const uint32_t nowEpoch = validEpochOrZero();
+  if (nowEpoch == 0) return;
+  if (!HttpWorker::isAsync()) {
+    const uint32_t reserveMs =
+        std::min<uint32_t>(cfg.timeoutSec * 1000UL, cfg.intervalSec * 1000UL / 2UL);
+    if (schedule_.msUntilDue(millis()) < reserveMs) return;
   }
+  buffer_.resolveEpochs(nowEpoch, uptime::nowSeconds32());
+  TelemetrySample sample;
+  if (buffer_.front(sample, txBufferSeq_)) startRequest(TxKind::Backlog, sample);
+}
 
-  // Keep CompatMeasurement and HttpResponse on the heap to spare ESP8266 4KB cont-stack.
+void AppController::startRequest(TxKind kind, const TelemetrySample& sample) {
+  const auto& cfg = configStore_.config();
+  const bool isTest = kind == TxKind::Test;
+  txKind_ = kind;
+  txSample_ = sample;
+  txSampleObsolete_ = false;
+  const uint32_t nowEpoch = validEpochOrZero();
+  if (nowEpoch > 0) TelemetryBuffer::resolveEpoch(txSample_, nowEpoch, uptime::nowSeconds32());
+
+  // Keep large objects on the heap to spare ESP8266 4KB cont-stack.
   std::unique_ptr<CompatMeasurement> mPtr(new CompatMeasurement());
   CompatMeasurement& m = *mPtr;
-  m.deviceId = cfg.deviceId.empty() ? hal::getChipIdString() : cfg.deviceId;
+  m.deviceId = effectiveDeviceId(cfg);
   m.softwareVersion = kFirmwareVersion;
-  m.sensorType = sensorTypeToString(tempService_.sensorType());
-  m.temperatureC = ts.currentC;
-  m.hasHumidity = ts.hasHumidity;
-  m.humidityPct = ts.humidityPct;
-  m.hasPressure = ts.hasPressure;
-  m.pressurePa = ts.pressurePa;
+  m.sensorType = sensorTypeToString(txSample_.sensorType);
+  m.temperatureC = txSample_.temperatureCenti / 100.0f;
+  m.hasHumidity = txSample_.humidityDeci != TelemetrySample::kNoHumidity;
+  m.humidityPct = m.hasHumidity ? txSample_.humidityDeci / 10.0f : 0.0f;
+  m.hasPressure = txSample_.pressurePa > 0;
+  m.pressurePa = static_cast<float>(txSample_.pressurePa);
   m.loopSamples = loopSamples_;
   m.minLoopMicros = (minLoopMicros_ == 0xFFFFFFFFUL) ? 0 : minLoopMicros_;
   m.maxLoopMicros = maxLoopMicros_;
@@ -414,69 +526,178 @@ SendAttemptResult AppController::performMeasurementAndMaybeSend(bool forceSend) 
   m.wifiSsid = network_.connectedSsid();
   uptime::updateFromMillis(millis());
   m.uptimeSec = uptime::nowSeconds64();
+  if (buffer_.enabled()) m.measuredAtEpoch = txSample_.epoch;
+  m.buffered = kind == TxKind::Backlog;
 
+  std::unique_ptr<HttpRequest> req(new HttpRequest());
+  std::unique_ptr<HttpResponse> failure(new HttpResponse());
   const std::string updHeader = otaInfo_.updateAvailable ? otaInfo_.latestVersion : "";
-  const uint32_t txStartMs = millis();
-  const uint32_t heapBefore = hal::getFreeHeap();
-  writePreTxSnapshot(cfg, m.deviceId, heapBefore);
+  if (!telemetry_.prepareRequest(cfg, m, isTest, updHeader, *req, *failure)) {
+    finishTransfer(*failure);
+    return;
+  }
+  failure.reset();
 
+  txHeapBefore_ = hal::getFreeHeap();
+  writePreTxSnapshot(cfg, m.deviceId, txHeapBefore_);
+  mPtr.reset();
   hal::resetFreeContStack();
   hal::setCrashBreadcrumb("TX:PREP");
-  std::unique_ptr<HttpResponse> resPtr(
-      new HttpResponse(telemetry_.sendMeasurement(cfg, m, forceSend, updHeader, forceSend)));
-  const uint32_t minContFree = hal::getFreeContStack();
-  sampleHeapWatermarks();
+  http_.start(std::move(req));
   hal::setCrashBreadcrumb("IDLE");
+}
 
-  HttpResponse& res = *resPtr;
-  logTxDiag(res, millis() - txStartMs, heapBefore, minContFree);
+void AppController::pollTransfer() {
+  if (!http_.busy()) return;
+  std::unique_ptr<HttpResponse> res = http_.poll();
+  if (!res) {
+    if (static_cast<uint32_t>(millis() - http_.busySinceMs()) >= defaults::kHttpWorkerHangMs) {
+      restartControlled("Verzending reageert niet meer; gecontroleerde herstart");
+    }
+    return;
+  }
+  sampleHeapWatermarks();
+  logTxDiag(*res, millis() - http_.busySinceMs(), txHeapBefore_, hal::getFreeContStack());
+  telemetry_.completeRequest(*res, txKind_ == TxKind::Test);
+  finishTransfer(*res);
+}
+
+void AppController::finishTransfer(HttpResponse& res) {
+  SendAttemptResult out;
   out.ok = res.ok;
   out.httpStatus = res.statusCode;
-
+  const std::string http = "(HTTP " + std::to_string(res.statusCode) + ")";
   if (res.ok) {
-    out.message = "Verzending geslaagd (HTTP " + std::to_string(res.statusCode) + ")";
-    diag_.add(LogLevel::Info, forceSend ? ("Test " + out.message) : ("API OK (HTTP " + std::to_string(res.statusCode) + ")"));
-    if (!forceSend) {
-      nextSendMs_ = advanceScheduleTargetMs(nextSendMs_, millis(), cfg.intervalSec * 1000UL);
-      resetLoopStats();
-    }
+    out.message = "Verzending geslaagd " + http;
   } else {
     out.message = res.error.empty() ? ("HTTP fout " + std::to_string(res.statusCode)) : res.error;
-    diag_.add(LogLevel::Error, std::string(forceSend ? "Test API fout: " : "API fout: ") + out.message);
-    if (!forceSend) {
-      const uint32_t jitterSeed = millis() ^ (hal::getFreeHeap() * 2654435761UL);
-      const uint32_t retryMs = telemetry_.nextRetryDelayMs(cfg.intervalSec, jitterSeed);
-      nextSendMs_ = millis() + (retryMs > 0 ? retryMs : 30000UL);
-
-      const auto& txSt = telemetry_.status();
-      if (!txSt.lastErrorPermanent &&
-          txSt.lastErrorKind != ApiErrorKind::TimeNotSynced &&
-          txSt.consecutiveFailures >= defaults::kMaxConsecutiveFailuresBeforeRestart) {
-        diag_.add(LogLevel::Error, "Te veel opeenvolgende tijdelijke API-fouten; gecontroleerde herstart");
-        hal::restartDevice();
-      }
-    }
   }
-  return out;
+
+  if (txKind_ == TxKind::Test) {
+    diag_.add(res.ok ? LogLevel::Info : LogLevel::Error,
+              res.ok ? ("Test " + out.message) : ("Test API fout: " + out.message));
+    finishTestSend(out);
+    return;
+  }
+
+  const auto& cfg = configStore_.config();
+  const auto& st = telemetry_.status();
+  if (txKind_ == TxKind::Backlog) {
+    nextBacklogMs_ = millis() + defaults::kBacklogSpacingMs;
+    // The server will never accept this measurement: drop it so that it cannot block the others.
+    const bool rejected =
+        res.statusCode == 400 || res.statusCode == 413 || res.statusCode == 422;
+    if (res.ok || rejected) buffer_.pop(txBufferSeq_);
+    if (rejected) buffer_.countDropped();
+    if (res.ok) {
+      if (buffer_.size() == 0) diag_.add(LogLevel::Info, "Alle gebufferde metingen zijn verzonden");
+    } else {
+      diag_.add(LogLevel::Warn, "Nazenden van buffer mislukt: " + out.message);
+    }
+    return;
+  }
+
+  if (res.ok) {
+    diag_.add(LogLevel::Info, "API OK " + http);
+    nextLiveMs_ = millis();
+    resetLoopStats();
+    return;
+  }
+
+  diag_.add(LogLevel::Error, "API fout: " + out.message);
+  const uint32_t jitterSeed = millis() ^ (hal::getFreeHeap() * 2654435761UL);
+  const uint32_t retryMs = telemetry_.nextRetryDelayMs(cfg.intervalSec, jitterSeed);
+  nextLiveMs_ = millis() + (retryMs > 0 ? retryMs : 30000UL);
+  requeueInFlightSample();
+  // Not when the server was never reached since boot: a restart cannot fix that.
+  if (st.successCount > 0 && isRestartableFailure(res.statusCode, st.lastErrorKind) &&
+      st.consecutiveFailures >= defaults::kMaxConsecutiveFailuresBeforeRestart) {
+    restartControlled("Te veel opeenvolgende verbindingsfouten; gecontroleerde herstart");
+  }
+}
+
+void AppController::finishTestSend(const SendAttemptResult& result) {
+  lastTestSendResult_ = result;
+  testSendHasResult_ = true;
+  pendingTestSend_ = false;
+}
+
+void AppController::requeueInFlightSample() {
+  if (txSampleObsolete_ || !configStore_.config().apiEnabled) return;
+  if (livePending_) {
+    keepForLater(txSample_);  // A newer measurement took its place in the meantime
+    return;
+  }
+  live_ = txSample_;
+  liveTakenMs_ = txTakenMs_;
+  livePending_ = true;
+}
+
+void AppController::keepForLater(const TelemetrySample& sample) {
+  if (!buffer_.enabled()) return;
+  if (buffer_.size() == buffer_.capacity() && buffer_.droppedCount() == 0) {
+    diag_.add(LogLevel::Warn, "Meetbuffer vol; oudste metingen vervallen");
+  }
+  buffer_.push(sample);
+}
+
+void AppController::applyBufferConfig() {
+  if (!configStore_.config().bufferEnabled) {
+    buffer_.disable();
+  } else if (!buffer_.enable(defaults::kTelemetryBufferCapacity)) {
+    diag_.add(LogLevel::Error, "Onvoldoende geheugen voor de meetbuffer; buffer staat uit");
+  }
+}
+
+void AppController::restoreBuffer() {
+  if (!hal::storageExists(defaults::kTelemetryBufferPath)) return;
+  std::string data;
+  if (buffer_.enabled() && hal::storageReadFile(defaults::kTelemetryBufferPath, data) &&
+      buffer_.restore(data, activeDeviceId_)) {
+    diag_.add(LogLevel::Info, "Meetbuffer hersteld: " + std::to_string(buffer_.size()) + " metingen");
+  }
+  hal::storageRemove(defaults::kTelemetryBufferPath);
+}
+
+void AppController::persistBuffer() {
+  if (!buffer_.enabled()) return;
+  if (http_.busy() && txKind_ == TxKind::Live && !txSampleObsolete_) buffer_.push(txSample_);
+  if (livePending_) buffer_.push(live_);
+  livePending_ = false;
+  const uint32_t nowEpoch = validEpochOrZero();
+  if (nowEpoch > 0) buffer_.resolveEpochs(nowEpoch, uptime::nowSeconds32());
+  const std::string data = buffer_.serialize(activeDeviceId_);
+  if (!data.empty()) hal::storageWriteFileAtomic(defaults::kTelemetryBufferPath, nullptr, data);
+}
+
+void AppController::restartControlled(const std::string& reason) {
+  diag_.add(LogLevel::Error, reason);
+  persistBuffer();
+  hal::restartDevice();
 }
 
 void AppController::checkEsp32OtaHealth() {
   if (!otaPendingVerify_) return;
-  const uint32_t elapsedMs = millis() - bootMs_;
-  const bool wifiConfigured = !configStore_.config().wifiSsid.empty();
-  const bool storageHealthy = hal::storageBegin();
-  const bool networkHealthy = !wifiConfigured || network_.isConnected();
+  ota::OtaHealthInput in;
+  in.elapsedMs = millis() - bootMs_;
+  in.storageOk = hal::storageBegin();
+  in.heapOk = hal::getMaxAllocBlock() >= defaults::kOtaHealthMinMaxAlloc;
+  in.wifiConfigured = !configStore_.config().wifiSsid.empty();
+  in.wifiConnected = network_.isConnected();
+  in.adminSeen = web_.adminSeen();
 
-  // Confirm VALID once running stably for 60s with storage/webserver active and
-  // (when WiFi is configured) connected. Do not roll back due to a loose sensor or API outage.
-  if (elapsedMs >= 60000UL && storageHealthy && networkHealthy) {
-    if (hal::confirmOtaValid()) {
-      otaPendingVerify_ = false;
-      diag_.add(LogLevel::Info, "OTA image bevestigd als VALID (rollback geannuleerd)");
-    }
-  } else if (elapsedMs >= 300000UL && (!storageHealthy || !networkHealthy)) {
+  const ota::OtaHealthDecision decision = ota::evaluateOtaHealth(in);
+  if (decision == ota::OtaHealthDecision::Wait) return;
+  if (decision == ota::OtaHealthDecision::Reject) {
     diag_.add(LogLevel::Error, "OTA health check mislukt na 5 min; rollback gestart");
     hal::rejectOtaAndRollback();
+    // Still running: there is no valid previous firmware, so stay on this one and stay reachable.
+    otaPendingVerify_ = false;
+    diag_.add(LogLevel::Error, "Rollback niet mogelijk; huidige firmware blijft actief");
+  }
+  if (hal::confirmOtaValid()) {
+    otaPendingVerify_ = false;
+    diag_.add(LogLevel::Info, "OTA image bevestigd als VALID (rollback geannuleerd)");
   }
 }
 
@@ -526,14 +747,10 @@ void AppController::loop() {
     tempService_.readNow();
   }
 
-  if (pendingTestSend_) {
-    // Execute test send directly from loop() (clean cont-stack), never inside handleClient().
-    lastTestSendResult_ = performMeasurementAndMaybeSend(true);
-    testSendHasResult_ = true;
-    pendingTestSend_ = false;
-  } else if (static_cast<int32_t>(millis() - nextSendMs_) >= 0) {
-    performMeasurementAndMaybeSend(false);
-  }
+  // Sending runs directly from loop() (clean cont-stack), never inside handleClient().
+  pollTransfer();
+  if (schedule_.due(millis())) runScheduledMeasurement();
+  sendNext();
 
   maybeCheckForUpdate();
   checkEsp32OtaHealth();

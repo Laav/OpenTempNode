@@ -23,6 +23,9 @@ struct CompatMeasurement {
   std::string localIp;     // IPv4 string (e.g. "192.168.1.42"), "" if disconnected
   std::string wifiSsid;    // Connected WiFi SSID
   uint64_t uptimeSec = 0;  // Overflow-safe uptime in seconds
+  // Offline buffer (OTN-1.5.3+). 0 = omit `measured_at`, which keeps the payload identical to 1.5.2.
+  uint32_t measuredAtEpoch = 0;
+  bool buffered = false;  // Late delivery: loop/RSSI diagnostics of that moment are unknown and omitted
 };
 
 // Strips known hardware/portal prefixes (esp8266-, esp32-, esp32-s3-, otn-, sensor-, etc.),

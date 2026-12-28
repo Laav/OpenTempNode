@@ -16,6 +16,7 @@
 #include "generated/web_assets_gz.h"
 #include "hal/hal_interfaces.h"
 #include "ota/fw_image_check.h"
+#include "ota_trusted_keys.h"
 #include "sensors/temp_filter.h"
 
 namespace otn {
@@ -67,6 +68,22 @@ bool isValidOtaManifestEntry(const std::string& url, const std::string& sha256He
   return url.rfind("https://", 0) == 0 && ota::isValidSha256Hex(sha256Hex);
 }
 
+const char* methodName(HTTPMethod method) {
+  switch (method) {
+    case HTTP_GET: return "GET";
+    case HTTP_POST: return "POST";
+    default: return "OTHER";  // No other methods are registered
+  }
+}
+
+std::string updateErrorString() {
+#if defined(OTN_TARGET_ESP8266)
+  return Update.getErrorString().c_str();
+#else
+  return Update.errorString();
+#endif
+}
+
 }  // namespace
 
 WebServerApp::WebServerApp(ConfigStore& configStore, NetworkManager& network,
@@ -75,7 +92,8 @@ WebServerApp::WebServerApp(ConfigStore& configStore, NetworkManager& network,
       network_(network),
       tempService_(tempService),
       telemetry_(telemetry),
-      diag_(diag) {}
+      diag_(diag),
+      authenticator_("OpenTempNode Admin", hal::fillRandomBytes) {}
 
 void WebServerApp::begin() {
 #if defined(OTN_TARGET_ESP8266)
@@ -95,8 +113,14 @@ void WebServerApp::loop() {
     if (onConfigChanged_) onConfigChanged_();
   }
   if (pendingReboot_ && static_cast<int32_t>(millis() - rebootAtMs_) >= 0) {
+    if (onBeforeRestart_) onBeforeRestart_();
     hal::restartDevice();
   }
+}
+
+void WebServerApp::scheduleRestart() {
+  pendingReboot_ = true;
+  rebootAtMs_ = millis() + 800;
 }
 
 bool WebServerApp::needsInitialSetup() const {
@@ -140,41 +164,40 @@ void WebServerApp::resetAuthFailures() {
 }
 
 bool WebServerApp::checkAuth() {
+  if (authenticateRequest()) return true;
+  sendAuthFailure();
+  return false;
+}
+
+bool WebServerApp::authenticateRequest() {
+  using security::HttpAuthResult;
   const auto& cfg = configStore_.config();
   if (cfg.adminPassword.empty()) return true;
+  authResult_ = HttpAuthResult::Missing;
+  uint32_t retrySec = 0;
+  if (isAuthLockedOut(retrySec)) return false;
 
+  authResult_ = authenticator_.check(server_.header("Authorization").c_str(),
+                                     methodName(server_.method()), server_.uri().c_str(),
+                                     cfg.adminUser, cfg.adminPassword);
+  if (authResult_ == HttpAuthResult::BadCredentials) recordAuthFailure();
+  if (authResult_ != HttpAuthResult::Ok) return false;
+  adminSeen_ = true;
+  resetAuthFailures();
+  return true;
+}
+
+void WebServerApp::sendAuthFailure() {
   uint32_t retrySec = 0;
   if (isAuthLockedOut(retrySec)) {
     server_.sendHeader("Retry-After", std::to_string(retrySec).c_str());
     sendMessage(429, false, "Te veel mislukte inlogpogingen; probeer opnieuw over " +
                                 std::to_string(retrySec) + " s");
-    return false;
+    return;
   }
-
-  if (!server_.authenticate(cfg.adminUser.c_str(), cfg.adminPassword.c_str())) {
-    if (server_.hasHeader("Authorization") && server_.header("Authorization").length() > 0) {
-      recordAuthFailure();
-    }
-    server_.requestAuthentication(BASIC_AUTH, "OpenTempNode Admin");
-    return false;
-  }
-  if (authFailCount_ > 0 || authLocked_) resetAuthFailures();
-  return true;
-}
-
-bool WebServerApp::isAuthenticatedSilent() {
-  const auto& cfg = configStore_.config();
-  if (cfg.adminPassword.empty()) return true;
-  uint32_t retrySec = 0;
-  if (isAuthLockedOut(retrySec)) return false;
-  if (!server_.authenticate(cfg.adminUser.c_str(), cfg.adminPassword.c_str())) {
-    if (server_.hasHeader("Authorization") && server_.header("Authorization").length() > 0) {
-      recordAuthFailure();
-    }
-    return false;
-  }
-  if (authFailCount_ > 0 || authLocked_) resetAuthFailures();
-  return true;
+  const bool stale = authResult_ == security::HttpAuthResult::Stale;
+  server_.sendHeader("WWW-Authenticate", authenticator_.challenge(stale).c_str());
+  sendMessage(401, false, "Inloggen vereist");
 }
 
 bool WebServerApp::checkSameOrigin() {
@@ -200,6 +223,41 @@ void WebServerApp::abortActiveOta() {
   Update.abort();
 #endif
   otaStarted_ = false;
+}
+
+bool WebServerApp::writeOtaImage(const uint8_t* data, size_t len) {
+  // Never fill the reserved space completely: on ESP8266 Update.end(false) would then still
+  // activate an image whose signature was refused.
+  if (otaSplitter_->imageBytes() + len >= otaMaxImageBytes_) {
+    otaError_ = "Firmware is te groot voor de beschikbare OTA-ruimte";
+    return false;
+  }
+  if (Update.write(const_cast<uint8_t*>(data), len) != len) {
+    otaError_ = updateErrorString();
+    return false;
+  }
+  return true;
+}
+
+void WebServerApp::finishOtaUpload() {
+  ota::FirmwareTrailerInfo info;
+  hal::feedWatchdog();
+  const ota::OtaSigStatus sig = otaSplitter_->finish(hal::getHardwareType(), ota::kTrustedOtaKeys,
+                                                     ota::kTrustedOtaKeyCount, info);
+  hal::feedWatchdog();
+  if (sig != ota::OtaSigStatus::Valid) {
+    otaError_ = std::string("Firmware geweigerd: ") + ota::otaSigStatusMessage(sig);
+    abortActiveOta();
+    return;
+  }
+  otaStarted_ = false;
+  if (!Update.end(true)) {
+    otaError_ = updateErrorString();
+    return;
+  }
+  otaOk_ = true;
+  diag_.add(LogLevel::Info, "Handtekening geldig (" + info.version + ", sleutel " + info.keyId +
+                                "); OTA upload voltooid, herstart volgt");
 }
 
 void WebServerApp::sendJson(int code, const std::string& json) {
@@ -265,7 +323,7 @@ void WebServerApp::registerRoutes() {
 void WebServerApp::handleIndex() {
   if (network_.isApActive()) {
     // Redirect DNS-hijacked captive-portal requests to the canonical AP IP BEFORE
-    // prompting Basic Auth so credentials are always cached for http://192.168.4.1/.
+    // prompting for a login so credentials are always cached for http://192.168.4.1/.
     const String host = extractHostWithoutPort(server_.header("Host"));
     const std::string apIpStr = network_.apIp();
     if (host.length() > 0 && !apIpStr.empty() && apIpStr != "-") {
@@ -526,6 +584,19 @@ void WebServerApp::handleGetStatus() {
   doc["last_tx_error"] = tx.lastError;
   doc["retry_delay_sec"] = telemetry_.nextRetryDelayMs(cfg.intervalSec, 0) / 1000UL;
 
+  if (runtimeInfoProvider_) {
+    const RuntimeInfo rt = runtimeInfoProvider_();
+    doc["next_measurement_sec"] = rt.nextMeasurementSec;
+    doc["missed_measurements"] = rt.missedMeasurements;
+    doc["tx_busy"] = rt.sending;
+    doc["buffer_enabled"] = cfg.bufferEnabled;
+    doc["buffer_count"] = rt.bufferCount;
+    doc["buffer_capacity"] = rt.bufferCapacity;
+    doc["buffer_dropped"] = rt.bufferDropped;
+    doc["ota_pending_verify"] = rt.otaPendingVerify;
+    doc["ota_rolled_back"] = rt.otaRolledBack;
+  }
+
   doc["ota_update_available"] = ota.updateAvailable;
   doc["ota_latest_version"] = ota.latestVersion;
   doc["ota_channel"] = ota.channel.empty() ? cfg.otaChannel : ota.channel;
@@ -733,8 +804,7 @@ void WebServerApp::handleReboot() {
     return;
   }
   diag_.add(LogLevel::Info, "Handmatige herstart aangevraagd");
-  pendingReboot_ = true;
-  rebootAtMs_ = millis() + 800;
+  scheduleRestart();
   sendMessage(200, true, "Apparaat wordt herstart...");
 }
 
@@ -750,9 +820,10 @@ void WebServerApp::handleFactoryReset() {
     sendMessage(500, false, err.empty() ? "Fabrieksreset mislukt" : err);
     return;
   }
+  hal::storageRemove(defaults::kTelemetryBufferPath);
+  onBeforeRestart_ = nullptr;  // Measurements do not survive a factory reset
   diag_.add(LogLevel::Warn, "Fabrieksinstellingen hersteld");
-  pendingReboot_ = true;
-  rebootAtMs_ = millis() + 800;
+  scheduleRestart();
   sendMessage(200, true, "Fabrieksinstellingen hersteld; herstart...");
 }
 
@@ -795,6 +866,10 @@ void WebServerApp::handleOtaInstall() {
 
   // Always refresh manifest directly before installing to guarantee fresh URL + SHA-256.
   const OtaUpdateInfo info = onOtaCheck_();
+  if (!info.checkSucceeded) {
+    sendMessage(502, false, info.message);
+    return;
+  }
   if (!info.updateAvailable) {
     sendMessage(400, false, "Geen nieuwere versie beschikbaar");
     return;
@@ -807,7 +882,8 @@ void WebServerApp::handleOtaInstall() {
   diag_.add(LogLevel::Info, "Start pull-OTA naar " + info.latestVersion);
   hal::resetFreeContStack();
   std::string err;
-  if (!hal::performPullOta(info.downloadUrl, info.sha256Hex, configStore_.config().timeoutSec, err)) {
+  if (!hal::performPullOta(info.downloadUrl, info.sha256Hex, info.sizeBytes,
+                           configStore_.config().timeoutSec, err)) {
 #if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
     if (hal::getFreeContStack() > 0) {
       diag_.add(LogLevel::Warn, "Pull-OTA cs=" + std::to_string(hal::getFreeContStack()));
@@ -819,8 +895,7 @@ void WebServerApp::handleOtaInstall() {
   }
 
   diag_.add(LogLevel::Info, "Pull-OTA voltooid; herstart volgt");
-  pendingReboot_ = true;
-  rebootAtMs_ = millis() + 800;
+  scheduleRestart();
   sendMessage(200, true, "Update naar " + info.latestVersion + " geïnstalleerd; apparaat herstart...");
 }
 
@@ -828,13 +903,14 @@ void WebServerApp::handleOtaUploadChunk() {
   HTTPUpload& upload = server_.upload();
 
   if (upload.status == UPLOAD_FILE_START) {
+    abortActiveOta();
     otaOk_ = false;
-    otaStarted_ = false;
     otaHeaderChecked_ = false;
     otaHeaderLen_ = 0;
     otaError_.clear();
-    // Never send a 401 response inside the chunk callback; record error for handleOtaUploadResult().
-    if (!isAuthenticatedSilent()) {
+    // Never send a 401 response inside the chunk callback; handleOtaUploadResult() does that.
+    otaAuthorized_ = authenticateRequest();
+    if (!otaAuthorized_) {
       otaError_ = "Niet geautoriseerd";
       return;
     }
@@ -851,11 +927,14 @@ void WebServerApp::handleOtaUploadChunk() {
       otaError_ = "Stel eerst een admin-wachtwoord in onder Onderhoud voordat je firmware uploadt";
       return;
     }
+    otaSplitter_.reset(new ota::FirmwareTrailerSplitter());
+    otaSplitter_->reset();
     diag_.add(LogLevel::Info, "OTA upload gestart: " + sanitizeForLog(upload.filename.c_str()));
-  } else if (upload.status == UPLOAD_FILE_WRITE && otaError_.empty()) {
+  } else if (upload.status == UPLOAD_FILE_WRITE && otaError_.empty() && otaSplitter_) {
     hal::feedWatchdog();
     const uint8_t* ptr = upload.buf;
     size_t remaining = upload.currentSize;
+    const auto sink = [this](const uint8_t* data, size_t len) { return writeOtaImage(data, len); };
 
     // Validate the firmware image header before calling Update.begin() so wrong-board
     // or -merged.bin uploads never erase or touch flash.
@@ -884,83 +963,64 @@ void WebServerApp::handleOtaUploadChunk() {
         otaError_ = "Onvoldoende OTA-flashruimte beschikbaar";
         return;
       }
-      const uint32_t maxSketchSpace = (freeSketch - 0x1000UL) & 0xFFFFF000UL;
-      if (!Update.begin(maxSketchSpace, U_FLASH)) {
-        otaError_ = Update.getErrorString().c_str();
-        return;
-      }
+      otaMaxImageBytes_ = (freeSketch - 0x1000UL) & 0xFFFFF000UL;
+      const bool begun = Update.begin(otaMaxImageBytes_, U_FLASH);
 #else
-      if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
-        otaError_ = Update.errorString();
+      otaMaxImageBytes_ = defaults::kEsp32MaxOtaSlotBytes;
+      const bool begun = Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH);
+#endif
+      if (!begun) {
+        otaError_ = updateErrorString();
         return;
       }
-#endif
       otaStarted_ = true;
-      if (Update.write(otaHeaderBuf_, otaHeaderLen_) != otaHeaderLen_) {
-#if defined(OTN_TARGET_ESP8266)
-        otaError_ = Update.getErrorString().c_str();
-#else
-        otaError_ = Update.errorString();
-#endif
+      if (!otaSplitter_->feed(otaHeaderBuf_, otaHeaderLen_, sink)) {
         abortActiveOta();
         return;
       }
     }
 
-    if (otaStarted_ && remaining > 0) {
-      if (Update.write(const_cast<uint8_t*>(ptr), remaining) != remaining) {
-#if defined(OTN_TARGET_ESP8266)
-        otaError_ = Update.getErrorString().c_str();
-#else
-        otaError_ = Update.errorString();
-#endif
-        abortActiveOta();
-      }
+    if (otaStarted_ && remaining > 0 && !otaSplitter_->feed(ptr, remaining, sink)) {
+      abortActiveOta();
     }
   } else if (upload.status == UPLOAD_FILE_END) {
-    if (!otaError_.empty()) {
-      abortActiveOta();
-      return;
+    if (otaError_.empty() && !otaHeaderChecked_) {
+      ota::validateFirmwareImageHeader(otaHeaderBuf_, otaHeaderLen_, hal::getHardwareType(),
+                                       otaError_);
     }
-    if (!otaHeaderChecked_) {
-      std::string hdrErr;
-      if (!ota::validateFirmwareImageHeader(otaHeaderBuf_, otaHeaderLen_,
-                                            hal::getHardwareType(), hdrErr)) {
-        otaError_ = hdrErr;
-        return;
-      }
-    }
-    if (!otaStarted_) {
-      otaError_ = "Geen geldige firmwaredata ontvangen";
-      return;
-    }
-    if (Update.end(true)) {
-      otaOk_ = true;
-      otaStarted_ = false;
-      diag_.add(LogLevel::Info, "OTA upload voltooid; herstart volgt");
+    if (otaError_.empty() && !otaStarted_) otaError_ = "Geen geldige firmwaredata ontvangen";
+    if (otaError_.empty()) {
+      finishOtaUpload();
     } else {
-      otaStarted_ = false;
-#if defined(OTN_TARGET_ESP8266)
-      otaError_ = Update.getErrorString().c_str();
-#else
-      otaError_ = Update.errorString();
-#endif
+      abortActiveOta();
     }
+    otaSplitter_.reset();
   } else if (upload.status == UPLOAD_FILE_ABORTED) {
     abortActiveOta();
+    otaSplitter_.reset();
+    otaAuthorized_ = false;
     otaError_ = "OTA upload afgebroken";
   }
 }
 
 void WebServerApp::handleOtaUploadResult() {
-  if (!requireConfiguredAndAuth()) return;
+  if (needsInitialSetup()) {
+    requireConfiguredAndAuth();
+    return;
+  }
+  // The credentials were checked at the start of the upload and cannot be checked twice.
+  const bool authorized = otaAuthorized_;
   const bool ok = otaOk_;
   const std::string err = otaError_;
+  otaAuthorized_ = false;
   otaOk_ = false;
   otaError_.clear();
+  if (!authorized) {
+    sendAuthFailure();
+    return;
+  }
   if (ok) {
-    pendingReboot_ = true;
-    rebootAtMs_ = millis() + 800;
+    scheduleRestart();
     sendMessage(200, true, "Firmware bijgewerkt; herstart...");
   } else {
     diag_.add(LogLevel::Error, std::string("OTA fout: ") + err);

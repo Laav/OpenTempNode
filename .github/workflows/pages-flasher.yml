@@ -45,18 +45,21 @@ jobs:
           # Preserve root flasher manifest, checksums, and binaries from the live deployment
           curl -fsSL "${BASE_PAGES_URL}/manifest.json" -o pages/manifest.json
           curl -fsSL "${BASE_PAGES_URL}/SHA256SUMS.txt" -o pages/SHA256SUMS.txt
+          fetch_if_exists "${BASE_PAGES_URL}/SHA256SUMS.txt.sig" pages/SHA256SUMS.txt.sig || true
           for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp8266-1m.bin opentempnode-esp32dev.bin opentempnode-esp32s3.bin opentempnode-esp32dev-merged.bin opentempnode-esp32s3-merged.bin; do
             curl -fsSL "${BASE_PAGES_URL}/${b}" -o "pages/${b}"
           done
 
-          # Preserve stable OTA manifest & binaries
+          # Preserve stable OTA manifests & binaries
+          fetch_if_exists "${BASE_PAGES_URL}/ota/stable-v2.json" pages/ota/stable-v2.json || true
           if fetch_if_exists "${BASE_PAGES_URL}/ota/stable.json" pages/ota/stable.json; then
             for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp32dev.bin opentempnode-esp32s3.bin; do
               curl -fsSL "${BASE_PAGES_URL}/stable/${b}" -o "pages/stable/${b}"
             done
           fi
 
-          # Preserve beta OTA manifest & binaries
+          # Preserve beta OTA manifests & binaries
+          fetch_if_exists "${BASE_PAGES_URL}/ota/beta-v2.json" pages/ota/beta-v2.json || true
           if fetch_if_exists "${BASE_PAGES_URL}/ota/beta.json" pages/ota/beta.json; then
             for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp32dev.bin opentempnode-esp32s3.bin; do
               curl -fsSL "${BASE_PAGES_URL}/beta/${b}" -o "pages/beta/${b}"

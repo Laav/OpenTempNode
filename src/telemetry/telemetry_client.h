@@ -12,6 +12,10 @@
 
 namespace otn {
 
+// True when a failure can point at a wedged local network stack, so a controlled restart may help.
+// An HTTP answer (including 5xx/429) proves that the stack works; restarting would only lose data.
+bool isRestartableFailure(int statusCode, ApiErrorKind kind);
+
 struct TelemetryAuthDecision {
   bool allowed = false;
   bool sendBearer = false;
@@ -52,10 +56,13 @@ struct TelemetryStatus {
 
 class TelemetryClient {
  public:
-  HttpResponse sendMeasurement(const DeviceConfig& cfg, const CompatMeasurement& m,
-                               bool allowWhenDisabled = false,
-                               const std::string& updateAvailableVersion = "",
-                               bool isTestSend = false);
+  // Checks configuration and authentication policy and builds a freshly signed request.
+  // On failure nothing may be sent: `failure` holds the reason, which is already in status().
+  bool prepareRequest(const DeviceConfig& cfg, const CompatMeasurement& m, bool isTestSend,
+                      const std::string& updateAvailableVersion, HttpRequest& req,
+                      HttpResponse& failure);
+  // Classifies the response of a prepared request and updates status().
+  void completeRequest(HttpResponse& res, bool isTestSend);
   const TelemetryStatus& status() const { return status_; }
   uint32_t nextRetryDelayMs(uint32_t intervalSec = defaults::kDefaultIntervalSec,
                             uint32_t jitterSeed = 0) const;

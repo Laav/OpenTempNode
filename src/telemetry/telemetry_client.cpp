@@ -14,6 +14,12 @@
 
 namespace otn {
 
+bool isRestartableFailure(int statusCode, ApiErrorKind kind) {
+  if (statusCode >= 0) return false;
+  return kind == ApiErrorKind::Dns || kind == ApiErrorKind::Connect || kind == ApiErrorKind::Tls ||
+         kind == ApiErrorKind::Timeout;
+}
+
 TelemetryAuthDecision evaluateTelemetryAuthPolicy(const DeviceConfig& cfg, bool hasValidTime) {
   TelemetryAuthDecision d;
   d.hmacOnly = (cfg.authMode == "hmac_only");
@@ -90,37 +96,24 @@ void TelemetryClient::recordLocalFailure(int statusCode, const std::string& mess
   status_.lastError = message.empty() ? std::string(cls.message) : message;
 }
 
-HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const CompatMeasurement& m,
-                                              bool allowWhenDisabled,
-                                              const std::string& updateAvailableVersion,
-                                              bool isTestSend) {
-  HttpResponse res;
-  if ((!cfg.apiEnabled && !allowWhenDisabled) || cfg.apiHost.empty()) {
-    res.statusCode = -200;
-    res.error = "API uitgeschakeld of serveradres niet ingesteld";
-    recordLocalFailure(res.statusCode, res.error, isTestSend);
-    return res;
+bool TelemetryClient::prepareRequest(const DeviceConfig& cfg, const CompatMeasurement& m,
+                                     bool isTestSend, const std::string& updateAvailableVersion,
+                                     HttpRequest& req, HttpResponse& failure) {
+  const auto fail = [&](int code, const std::string& message) {
+    failure.statusCode = code;
+    failure.error = message;
+    recordLocalFailure(code, message, isTestSend);
+    return false;
+  };
+  if ((!cfg.apiEnabled && !isTestSend) || cfg.apiHost.empty()) {
+    return fail(-200, "API uitgeschakeld of serveradres niet ingesteld");
   }
 
   const uint32_t nowEpochCheck = static_cast<uint32_t>(time(nullptr));
   const bool hasValidTime = (nowEpochCheck >= defaults::kMinValidEpoch);
   const TelemetryAuthDecision auth = evaluateTelemetryAuthPolicy(cfg, hasValidTime);
-  if (!auth.allowed) {
-    res.statusCode = auth.errorCode;
-    res.error = auth.errorMessage;
-    recordLocalFailure(res.statusCode, res.error, isTestSend);
-    return res;
-  }
-
-  // Keep HttpRequest (~336B of std::string members) on the heap to spare ESP8266 cont-stack.
-  std::unique_ptr<HttpRequest> reqPtr(new HttpRequest());
-  HttpRequest& req = *reqPtr;
-  if (!buildCompatV1Payload(m, req.payload)) {
-    res.statusCode = -201;
-    res.error = "JSON payload genereren mislukt";
-    recordLocalFailure(res.statusCode, res.error, isTestSend);
-    return res;
-  }
+  if (!auth.allowed) return fail(auth.errorCode, auth.errorMessage);
+  if (!buildCompatV1Payload(m, req.payload)) return fail(-201, "JSON payload genereren mislukt");
 
   req.useHttps = cfg.apiUseHttps;
   req.host = cfg.apiHost;
@@ -160,7 +153,10 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
     for (size_t i = 0; i < auth.hmacKey.size(); ++i) kp[i] = '\0';
   }
 
-  res = hal::httpPost(req);
+  return true;
+}
+
+void TelemetryClient::completeRequest(HttpResponse& res, bool isTestSend) {
   const ApiClassification cls = classifyApiResponse(res.statusCode, res.tlsUsed, res.error);
   res.ok = cls.ok;
   status_.lastHttpStatus = res.statusCode;
@@ -214,8 +210,6 @@ HttpResponse TelemetryClient::sendMeasurement(const DeviceConfig& cfg, const Com
     }
     res.error = status_.lastError;
   }
-
-  return res;
 }
 
 uint32_t TelemetryClient::nextRetryDelayMs(uint32_t intervalSec, uint32_t jitterSeed) const {

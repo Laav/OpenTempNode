@@ -43,6 +43,8 @@ struct DeviceConfig {
   bool apiUseHmac = false;  // Optional HMAC-SHA256 request signing in bearer mode
   uint32_t intervalSec = defaults::kDefaultIntervalSec;
   uint16_t timeoutSec = defaults::kDefaultTimeoutSec;
+  // Keep unsent measurements in RAM and deliver them later with `measured_at` (server must support it)
+  bool bufferEnabled = false;
 
   // Optional admin protection for local web interface
   std::string adminUser = "admin";
