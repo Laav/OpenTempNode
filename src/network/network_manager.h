@@ -26,6 +26,7 @@ class NetworkManager {
   bool isConnected() const;
   bool hasValidIp() const;
   bool isApActive() const { return apActive_; }
+  bool hasApClients() const;
   bool isTimeSynced() const;
   NtpStatus ntpStatus() const;
   const char* ntpStatusString() const;
@@ -41,6 +42,7 @@ class NetworkManager {
   std::string apIp() const;
   std::string apSsid() const { return apSsid_; }
   std::string apPassword() const { return apPassword_; }
+  std::string hostname() const { return hostname_; }
   int32_t rssi() const;
   std::string statusText() const;
   std::string scanNetworksJson();
@@ -66,6 +68,9 @@ class NetworkManager {
   bool wasConnected_ = false;
   bool hasConnectedSince_ = false;
   bool ntpFailedLatched_ = false;
+  bool apClientPauseActive_ = false;
+  bool forceStaConnect_ = false;
+  uint32_t apClientPauseStartMs_ = 0;
   uint32_t connectAttemptStartMs_ = 0;
   uint32_t nextRetryMs_ = 0;
   uint32_t currentRetryDelayMs_ = 10000;

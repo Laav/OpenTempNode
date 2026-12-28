@@ -64,6 +64,7 @@ constexpr bool kDefaultOtaReportHeader = false;
 constexpr uint32_t kWifiConnectTimeoutMs = 20000;
 constexpr uint32_t kWifiRetryBaseMs = 10000;
 constexpr uint32_t kWifiRetryMaxMs = 300000;      // 5 minutes
+constexpr uint32_t kApClientRetryPauseCapMs = 300000;  // Pause STA retries while a user is on the AP (max 5 min)
 constexpr uint32_t kApPortalIdleTimeoutMs = 0;    // 0 = keep AP active when unconfigured
 constexpr uint8_t kMaxConsecutiveFailuresBeforeRestart = 24;
 

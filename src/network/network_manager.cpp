@@ -90,10 +90,15 @@ void NetworkManager::applyConfig(const DeviceConfig& cfg) {
   if (ssid_.empty()) {
     staStarted_ = false;
     wasConnected_ = false;
+    forceStaConnect_ = false;
+    apClientPauseActive_ = false;
+    WiFi.setAutoReconnect(false);
     WiFi.disconnect(false);
     startApPortal();
   } else {
     wasConnected_ = false;
+    forceStaConnect_ = true;
+    apClientPauseActive_ = false;
     startStaConnect();
   }
 }
@@ -101,6 +106,9 @@ void NetworkManager::applyConfig(const DeviceConfig& cfg) {
 void NetworkManager::startStaConnect() {
   if (ssid_.empty()) return;
   WiFi.mode(apActive_ ? WIFI_AP_STA : WIFI_STA);
+  // Only keep SDK background auto-reconnect enabled when no fallback AP is active;
+  // otherwise failed retries continuously channel-hop and break SoftAP HTTP transfers.
+  WiFi.setAutoReconnect(!apActive_);
 #if defined(OTN_TARGET_ESP32)
   applyEsp32TxPower(txPower_);
 #endif
@@ -121,11 +129,12 @@ void NetworkManager::startApPortal() {
 #if defined(OTN_TARGET_ESP32)
   applyEsp32TxPower(txPower_);
 #endif
-  WiFi.softAP(apSsid_.c_str(), apPassword_.c_str());
+  WiFi.softAP(apSsid_.c_str(), apPassword_.c_str(), 1);
   delay(50);
   dns_.setErrorReplyCode(DNSReplyCode::NoError);
   dns_.start(53, "*", WiFi.softAPIP());
   apActive_ = true;
+  apClientPauseActive_ = false;
   Serial.printf("[AP] Beveiligd setup-netwerk gestart: SSID=%s  WPA2-wachtwoord=%s  URL=http://%s/\n",
                 apSsid_.c_str(), apPassword_.c_str(), WiFi.softAPIP().toString().c_str());
 }
@@ -135,6 +144,7 @@ void NetworkManager::stopApPortal() {
   dns_.stop();
   WiFi.softAPdisconnect(true);
   apActive_ = false;
+  apClientPauseActive_ = false;
   if (!ssid_.empty()) {
     WiFi.mode(WIFI_STA);
   }
@@ -157,6 +167,8 @@ void NetworkManager::loop() {
     if (!wasConnected_) {
       wasConnected_ = true;
       staStarted_ = false;
+      forceStaConnect_ = false;
+      apClientPauseActive_ = false;
       connectedSinceMs_ = millis();
       hasConnectedSince_ = true;
       ntpFailedLatched_ = false;
@@ -164,6 +176,7 @@ void NetworkManager::loop() {
       const uint32_t nowEp = static_cast<uint32_t>(time(nullptr));
       if (nowEp >= defaults::kMinValidEpoch) lastConnectEpoch_ = nowEp;
       currentRetryDelayMs_ = defaults::kWifiRetryBaseMs;
+      WiFi.setAutoReconnect(true);
       syncNtp();
       // Close AP automatically once valid WiFi connection is established.
       if (apActive_ && !ssid_.empty()) {
@@ -204,8 +217,29 @@ void NetworkManager::loop() {
   }
 
   const uint32_t now = millis();
+  const bool apHasClients = hasApClients();
+  if (apHasClients) {
+    if (!apClientPauseActive_) {
+      apClientPauseActive_ = true;
+      apClientPauseStartMs_ = now;
+    }
+  } else if (apClientPauseActive_) {
+    apClientPauseActive_ = false;
+    if (!staStarted_ &&
+        static_cast<int32_t>(nextRetryMs_ - now) > static_cast<int32_t>(defaults::kWifiRetryBaseMs)) {
+      nextRetryMs_ = now + defaults::kWifiRetryBaseMs;
+    }
+  }
+  const bool pauseStaForApClient =
+      apHasClients && !forceStaConnect_ &&
+      (static_cast<uint32_t>(now - apClientPauseStartMs_) < defaults::kApClientRetryPauseCapMs);
+
   if (staStarted_ && (now - connectAttemptStartMs_ >= defaults::kWifiConnectTimeoutMs)) {
     staStarted_ = false;
+    forceStaConnect_ = false;
+    // Stop background STA scanning between retries so the SoftAP channel stays stable.
+    WiFi.setAutoReconnect(false);
+    WiFi.disconnect(false);
     if (!apActive_) {
       startApPortal();
     }
@@ -213,11 +247,22 @@ void NetworkManager::loop() {
     const uint32_t jitter = (now ^ (hal::getFreeHeap() * 2654435761UL)) % (maxJitter + 1UL);
     nextRetryMs_ = now + currentRetryDelayMs_ + jitter;
     currentRetryDelayMs_ = std::min<uint32_t>(currentRetryDelayMs_ * 2, defaults::kWifiRetryMaxMs);
+  } else if (staStarted_ && apActive_ && pauseStaForApClient) {
+    // A user connected to the fallback hotspot during an active STA scan; abort the scan
+    // immediately so the login response and web UI load without dropped packets.
+    staStarted_ = false;
+    WiFi.setAutoReconnect(false);
+    WiFi.disconnect(false);
+    nextRetryMs_ = now + defaults::kWifiRetryBaseMs;
   }
 
-  if (!staStarted_ && static_cast<int32_t>(now - nextRetryMs_) >= 0) {
+  if (!staStarted_ && !pauseStaForApClient && static_cast<int32_t>(now - nextRetryMs_) >= 0) {
     startStaConnect();
   }
+}
+
+bool NetworkManager::hasApClients() const {
+  return apActive_ && (WiFi.softAPgetStationNum() > 0);
 }
 
 bool NetworkManager::isConnected() const {

@@ -781,7 +781,8 @@ function toggleSensorPins(){
   if($('calPresWrap'))$('calPresWrap').classList.toggle('hide',st!=='bmp280');
 }
 async function loadStatus(){
-  const r=await fetch('/api/status');if(!r.ok)return;const d=await r.json();
+  let r;try{r=await fetch('/api/status',{credentials:'same-origin'});}catch{return;}
+  if(!r.ok)return;const d=await r.json();
   const devName=d.device_name||'OpenTempNode';
   $('hdrName').textContent=devName;
   setPageTitle(devName);
@@ -910,7 +911,8 @@ async function loadStatus(){
   }
 }
 async function loadCfg(){
-  const r=await fetch('/api/config');if(!r.ok)return;const c=await r.json();
+  let r;try{r=await fetch('/api/config',{credentials:'same-origin'});}catch{return;}
+  if(!r.ok)return;const c=await r.json();
   ['device_name','device_id','sensor_type','onewire_pin','i2c_sda_pin','i2c_scl_pin','temp_offset_c','hum_offset_pct','pres_offset_hpa','interval_sec','api_host','api_path','api_port','timeout_sec','auth_mode','wifi_ssid','wifi_tx_power','admin_user','ota_manifest_url','ota_check_days','ota_channel'].forEach(k=>{if($(k))$(k).value=c[k]??'';});
   $('api_enabled').checked=!!c.api_enabled;$('api_hmac').checked=!!c.api_hmac;
   $('api_https').value=c.api_https?'true':'false';
@@ -1110,7 +1112,7 @@ async function initApp(){
       if(pt&&pt.t)showToast(pt.t,pt.cls||'ok',4500);
     }
   }catch{}
-  loadCfg();loadStatus();setInterval(loadStatus,10000);
+  await loadCfg();await loadStatus();setInterval(loadStatus,10000);
 }
 initApp();syncThemeBtn();updateHelpBoard();
 if(window.matchMedia){const mq=window.matchMedia('(prefers-color-scheme:dark)');if(mq.addEventListener)mq.addEventListener('change',syncThemeBtn);}

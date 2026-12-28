@@ -50,6 +50,19 @@ String extractAuthority(const String& urlOrOrigin) {
   return s;
 }
 
+String extractHostWithoutPort(const String& rawHost) {
+  String h = rawHost;
+  h.trim();
+  if (h.startsWith("[")) {
+    const int closeBracket = h.indexOf(']');
+    if (closeBracket >= 0) return h.substring(1, closeBracket);
+    return h;
+  }
+  const int colon = h.indexOf(':');
+  if (colon >= 0) return h.substring(0, colon);
+  return h;
+}
+
 bool isValidOtaManifestEntry(const std::string& url, const std::string& sha256Hex) {
   return url.rfind("https://", 0) == 0 && ota::isValidSha256Hex(sha256Hex);
 }
@@ -207,6 +220,7 @@ void WebServerApp::sendMessage(int code, bool ok, const std::string& msg) {
 
 void WebServerApp::registerRoutes() {
   server_.on("/", HTTP_GET, [this]() { handleIndex(); });
+  server_.on("/index.html", HTTP_GET, [this]() { handleIndex(); });
   server_.on("/api/setup/status", HTTP_GET, [this]() { handleGetSetupStatus(); });
   server_.on("/api/setup", HTTP_POST, [this]() { handlePostSetup(); });
   server_.on("/api/status", HTTP_GET, [this]() { handleGetStatus(); });
@@ -228,7 +242,18 @@ void WebServerApp::registerRoutes() {
       [this]() { handleOtaUploadChunk(); });
 
   server_.onNotFound([this]() {
+    const String uri = server_.uri();
+    if (uri == "/favicon.ico") {
+      server_.sendHeader("Cache-Control", "max-age=86400");
+      server_.send(204, "text/plain", "");
+      return;
+    }
+    if (uri.startsWith("/api/")) {
+      sendMessage(404, false, "Niet gevonden");
+      return;
+    }
     if (network_.isApActive()) {
+      server_.sendHeader("Cache-Control", "no-store");
       server_.sendHeader("Location", std::string("http://" + network_.apIp() + "/").c_str(), true);
       server_.send(302, "text/plain", "");
     } else {
@@ -238,6 +263,25 @@ void WebServerApp::registerRoutes() {
 }
 
 void WebServerApp::handleIndex() {
+  if (network_.isApActive()) {
+    // Redirect DNS-hijacked captive-portal requests to the canonical AP IP BEFORE
+    // prompting Basic Auth so credentials are always cached for http://192.168.4.1/.
+    const String host = extractHostWithoutPort(server_.header("Host"));
+    const std::string apIpStr = network_.apIp();
+    if (host.length() > 0 && !apIpStr.empty() && apIpStr != "-") {
+      const String apIp = apIpStr.c_str();
+      const String hostLocal = String(network_.hostname().c_str()) + ".local";
+      const String apLocal = String(network_.apSsid().c_str()) + ".local";
+      if (!host.equalsIgnoreCase(apIp) &&
+          !host.equalsIgnoreCase(hostLocal) &&
+          !host.equalsIgnoreCase(apLocal)) {
+        server_.sendHeader("Cache-Control", "no-store");
+        server_.sendHeader("Location", std::string("http://" + apIpStr + "/").c_str(), true);
+        server_.send(302, "text/plain", "");
+        return;
+      }
+    }
+  }
   if (!checkAuth()) return;
   server_.sendHeader("Cache-Control", "no-store");
   server_.sendHeader("X-Content-Type-Options", "nosniff");
