@@ -116,10 +116,14 @@ void applyCommonHeaders(HTTPClient& http, const HttpRequest& req) {
   }
 }
 
-class BoundedStringPrint : public Print {
+class BoundedStringStream : public Stream {
  public:
-  BoundedStringPrint(std::string& target, size_t maxBytes, bool failOnOverflow)
+  BoundedStringStream(std::string& target, size_t maxBytes, bool failOnOverflow)
       : target_(target), maxBytes_(maxBytes), failOnOverflow_(failOnOverflow) {}
+
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
 
   size_t write(uint8_t b) override { return write(&b, 1); }
 
@@ -160,7 +164,7 @@ bool readBoundedHttpBody(HTTPClient& http, uint32_t timeoutMs, size_t maxBytes,
   if (contentLen > 0) {
     outBody.reserve(std::min(static_cast<size_t>(contentLen), maxBytes));
   }
-  BoundedStringPrint sink(outBody, maxBytes, failIfOversized);
+  BoundedStringStream sink(outBody, maxBytes, failIfOversized);
   http.writeToStream(&sink);
   feedWatchdog();
   if (failIfOversized && sink.overflowed()) {
