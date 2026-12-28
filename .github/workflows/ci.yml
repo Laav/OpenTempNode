@@ -106,7 +106,10 @@ jobs:
             src/security/base64.cpp \
             src/security/ecdsa_p256.cpp \
             src/security/hmac_helper.cpp \
+            src/network/wifi_machine.cpp \
+            src/network/wifi_util.cpp \
             src/security/http_auth.cpp \
+            src/security/login_guard.cpp \
             src/sensors/temp_filter.cpp \
             src/telemetry/api_response.cpp \
             src/telemetry/payload_builder.cpp \
@@ -129,7 +132,10 @@ jobs:
             src/ota/fw_image_check.cpp \
             src/ota/ota_signature.cpp \
             src/ota/semver.cpp \
+            src/network/wifi_machine.cpp \
+            src/network/wifi_util.cpp \
             src/security/http_auth.cpp \
+            src/security/login_guard.cpp \
             src/sensors/temp_filter.cpp \
             src/telemetry/api_response.cpp \
             src/telemetry/telemetry_buffer.cpp \
