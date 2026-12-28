@@ -57,8 +57,8 @@ jobs:
         run: |
           set -euo pipefail
           tools/test_bearssl_backend.sh \
-            "$(dirname "$(find .pio/libdeps/native -name ArduinoJson.h | head -n1)")" \
-            "$(dirname "$(find .pio/libdeps/native -name unity.c | head -n1)")"
+            .pio/libdeps/native/ArduinoJson/src \
+            .pio/libdeps/native/Unity/src
       - name: Run native unit tests with code coverage
         run: |
           set -euo pipefail
