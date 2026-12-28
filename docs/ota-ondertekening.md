@@ -46,7 +46,7 @@ Private sleutels horen nooit in de repository, een chat, een buildlog of een iss
 ### Een versie uitbrengen
 
 1. Werk `fw_version`, `flasher/manifest.json` en `CHANGELOG.md` bij en merge die wijzigingen. Er wordt dan nog niets gepubliceerd.
-2. Open een release-PR die alleen de versie in het bestand `RELEASE` wijzigt. Merge die pas na akkoord op deze versie.
+2. Open een release-PR die alleen de versie in het bestand `RELEASE` wijzigt. Merge die als om deze versie is gevraagd en alle automatische controles zijn geslaagd. De releasetekst komt uit `CHANGELOG.md`; zonder tekst stopt de release.
 3. De workflow *Release* controleert versie en sleutel, bouwt, test, ondertekent, maakt de tag en publiceert de release en de flasherpagina. Een versie die al bestaat, wordt nooit opnieuw gepubliceerd.
 
 Een release publiceren via de GitHub-pagina (met een nieuwe tag) werkt ook nog. Wie op `main` kan mergen, kan ondertekende firmware uitbrengen: houd die toegang beperkt.
