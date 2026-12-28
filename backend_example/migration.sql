@@ -36,6 +36,17 @@ PREPARE otn_stmt FROM @otn_ddl;
 EXECUTE otn_stmt;
 DEALLOCATE PREPARE otn_stmt;
 
+-- Optional: readings with their own measurement time (OTN-1.5.3+, offline buffer enabled).
+-- The primary key makes a repeated delivery of the same measurement harmless.
+CREATE TABLE IF NOT EXISTS sensor_readings (
+  device_id VARCHAR(48) NOT NULL,
+  measured_at DATETIME NOT NULL,           -- UTC
+  received_at DATETIME NOT NULL,           -- UTC
+  buffered TINYINT(1) NOT NULL DEFAULT 0,
+  reading JSON NOT NULL,
+  PRIMARY KEY (device_id, measured_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Example:
 -- INSERT INTO sensor_devices (device_id, device_name, api_key_sha256)
 -- VALUES ('12345678', 'Voorbeeld Sensor', SHA2('<PLAATS_GEHEIME_KEY_HIER>', 256));

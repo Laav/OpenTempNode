@@ -2,6 +2,41 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-1.5.3` (stable)
+
+**Advanced Reliability, Architecture & OTA Security Update.** Bestaande instellingen, de API-payload en de partitie-indeling blijven gelijk.
+
+> **ESP8266 (NodeMCU / D1 mini) met `OTN-1.5.1` of `OTN-1.5.2`:** deze versies kunnen de update niet zelf ophalen. Download `opentempnode-esp8266-nodemcu.bin` en installeer hem één keer via **Onderhoud → Handmatig bijwerken** of USB.
+
+### Gewijzigd gedrag
+- **Alleen ondertekende firmware via de webinterface en pull-OTA.** Teruggaan naar `OTN-1.5.2` of ouder kan alleen nog via USB.
+- **Eigen OTA-servers** hebben een ondertekend `stable-v2.json` / `beta-v2.json` nodig. Een ingestelde URL naar `stable.json` of `beta.json` wordt automatisch omgezet naar de v2-naam.
+- **De webinterface vraagt om HTTP Digest** in plaats van Basic. Scripts die zelf Basic meesturen, blijven werken.
+- **Geen herstart meer bij serverfouten.** Alleen aanhoudende verbindingsfouten leiden nog tot een gecontroleerde herstart, en alleen als de server eerder bereikbaar was.
+
+### Fixed
+- **"Ongeldige manifest JSON" op ESP8266 (sinds `OTN-1.5.1`):** het antwoord van de server bleef leeg, omdat de ontvangende stream geen vrije ruimte meldde aan de ESP8266-core. Daardoor wachtte het apparaat ook na elke API-verzending onnodig de volledige time-out. Een onvolledig antwoord geeft nu een eigen melding.
+- **Meetinterval:** herhaalde verzendpogingen en trage servers verschuiven het meetschema niet meer.
+- **OTA-controle op ESP32:** een update die via de hotspot is geïnstalleerd terwijl de WiFi weg is, wordt niet meer teruggedraaid zodra een beheerder heeft ingelogd. Zonder geldige vorige versie ontstaat geen herstartlus.
+
+### Beveiliging
+- **Ondertekende updates (ECDSA P-256):** manifest en firmware worden gecontroleerd vóór activering, met een actieve sleutel, een offline reservesleutel en ondersteuning voor intrekken. Zie [`docs/ota-ondertekening.md`](docs/ota-ondertekening.md).
+- **Ondertekende releasebestanden:** `SHA256SUMS.txt.sig`; ondertekenen gebeurt in een aparte job zonder buildtools en de release stopt zonder geldige sleutel.
+- **HTTP Digest** met bescherming tegen herhaalde verzoeken. Lokale HTTPS is onderzocht en uitgesteld; de redenen en restrisico's staan in [`SECURITY.md`](SECURITY.md).
+
+### Betrouwbaarheid
+- **Vast meetschema**, bestand tegen de `millis()`-overloop, zonder oplopende afwijking of inhaalreeksen.
+- **ESP32 / ESP32-S3:** verzenden gebeurt in een aparte taak; meten en de webinterface lopen door bij een trage server.
+- **Optionele meetbuffer** (`buffer_enabled`, standaard uit): bewaart 288 (ESP32), 96 (ESP8266 4 MB) of 24 (ESP8266 1 MB) metingen in RAM en zendt ze na met `measured_at`. Geen leveringsgarantie; zie [`docs/architectuur.md`](docs/architectuur.md).
+- **Status en webinterface:** volgende meting, overgeslagen metingen, buffervulling en teruggedraaide updates zijn zichtbaar.
+
+### CI & tests
+- Fuzztests voor configuratie, manifesten, firmware, `Authorization`-headers, bufferbestanden en seriële invoer, ook met ASan/UBSan.
+- Simulatie van de volledige meet- en verzendlogica over 90 dagen met duizenden storingen.
+- Handtekeningtests met zowel PSA Crypto als de exacte BearSSL-versie van ESP8266.
+- Elke firmware wordt twee keer gebouwd en vergeleken.
+- **Niet uitgevoerd:** tests op fysieke hardware en duurtests. Zie [`docs/hardwaretestplan.md`](docs/hardwaretestplan.md).
+
 ## `OTN-1.5.2` (stable)
 
 **Hotspot-fallback & webinterface stabiliteitsfix.**

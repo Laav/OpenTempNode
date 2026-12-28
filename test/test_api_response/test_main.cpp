@@ -127,26 +127,6 @@ void test_retry_backoff_schedule_and_jitter() {
   TEST_ASSERT_EQUAL_UINT32(900000, computeRetryDelayMs(ApiErrorKind::Endpoint, 1, 900, 0));
 }
 
-void test_advance_schedule_target_ms() {
-  // Normal drift compensation: slot at 15000 finished at 22300 (7.3s TLS),
-  // next target must remain anchored at 75000 instead of 82300.
-  TEST_ASSERT_EQUAL_UINT32(75000UL, advanceScheduleTargetMs(15000UL, 22300UL, 60000UL));
-  TEST_ASSERT_EQUAL_UINT32(135000UL, advanceScheduleTargetMs(75000UL, 81900UL, 60000UL));
-
-  // Catch-up guard: if we fell behind by >= 1 full interval, reset relative to nowMs.
-  TEST_ASSERT_EQUAL_UINT32(140000UL, advanceScheduleTargetMs(15000UL, 80000UL, 60000UL));
-  TEST_ASSERT_EQUAL_UINT32(135000UL, advanceScheduleTargetMs(15000UL, 75000UL, 60000UL));
-
-  // millis() wraparound (UINT32_MAX rollover):
-  const uint32_t prev = 0xFFFFFF00U;
-  const uint32_t now = static_cast<uint32_t>(prev + 7000U);  // wrapped past 0
-  const uint32_t expected = static_cast<uint32_t>(prev + 60000U);
-  TEST_ASSERT_EQUAL_UINT32(expected, advanceScheduleTargetMs(prev, now, 60000UL));
-
-  // Zero interval safety fallback (1000 ms).
-  TEST_ASSERT_EQUAL_UINT32(11000UL, advanceScheduleTargetMs(10000UL, 10200UL, 0UL));
-}
-
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_http_success_codes);
@@ -154,6 +134,5 @@ int main() {
   RUN_TEST(test_http_temporary_and_rate_limit_errors);
   RUN_TEST(test_transport_dns_timeout_tls_errors);
   RUN_TEST(test_retry_backoff_schedule_and_jitter);
-  RUN_TEST(test_advance_schedule_target_ms);
   return UNITY_END();
 }

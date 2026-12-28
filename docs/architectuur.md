@@ -2,17 +2,18 @@
 
 Clean-room C++ implementatie (MIT) zonder code uit `opendata-stuttgart/sensors-software`.
 
-## Structuur (bijgewerkt t/m `OTN-1.5.1`)
+## Structuur (bijgewerkt t/m `OTN-1.5.3`)
 
-- `src/app/`: Niet-blokkerende `millis()`-state machine, overflow-safe monotone `UptimeClock` (`uptime_clock.h`), lichtgewicht heap-watermark diagnostiek (`min_free_heap` / `min_max_alloc`), drift-gecompenseerde planning via `advanceScheduleTargetMs()`, asynchrone `Test API-verzending` (uitgevoerd vanuit `loop()`), watchdog, `serial_cmd.*` (`OTN?AP` → `OTN:AP {...}` alleen over USB-serieel; op `esp32s3` op zowel `Serial` als `Serial0`), loopstatistieken (`samples`, `min_micro`, `max_micro`), epoch-gebaseerde updatecontrole (`1–93` dagen met chip-id jitter, 6 uur retry bij fout, nooit automatisch installeren) en ESP32 OTA health-check.
-  - *Opmerking over meetinterval:* `advanceScheduleTargetMs()` ankert de volgende meting drift-gecompenseerd op het vorige doel (`+ intervalMs`) met inhaalbeveiliging tegen bursts en `millis()`-wraparoundbescherming.
-- `src/ota/`: `semver.*` (overflow-safe pure C++ SemVer 2.0.0 comparator + manifest-URL resolver), `fw_image_check.*` (36-byte header- & flashgroottevalidatie + SHA-256 hex check) en `ota_signature.*` (slapende voorbereiding voor ECDSA P-256 v2-manifesten, nog niet geactiveerd in `OTN-1.5.1`).
+- `src/app/`: Niet-blokkerende `millis()`-state machine, overflow-safe monotone `UptimeClock` (`uptime_clock.h`), lichtgewicht heap-watermark diagnostiek (`min_free_heap` / `min_max_alloc`), vast meetschema (`interval_scheduler.h`), asynchrone `Test API-verzending` (uitgevoerd vanuit `loop()`), watchdog, `serial_cmd.*` (`OTN?AP` → `OTN:AP {...}` alleen over USB-serieel; op `esp32s3` op zowel `Serial` als `Serial0`), loopstatistieken (`samples`, `min_micro`, `max_micro`), epoch-gebaseerde updatecontrole (`1–93` dagen met chip-id jitter, 6 uur retry bij fout, nooit automatisch installeren) en ESP32 OTA health-check.
+  - Zie [Meten en verzenden](#meten-en-verzenden-otn-153) voor het meetschema en de meetbuffer.
+- `src/ota/`: `semver.*` (overflow-safe pure C++ SemVer 2.0.0 comparator + manifest-URL resolver), `fw_image_check.*` (36-byte header- & flashgroottevalidatie + SHA-256 hex check) , `ota_signature.*` (ECDSA P-256-controle van v2-manifesten en van het ondertekende blok in elke `.bin`) en `ota_health.h` (beslissing bevestigen/terugdraaien na een update). Zie [ota-ondertekening.md](ota-ondertekening.md).
 - `src/sensors/`:
   - `temp_filter.*`: Pure C++ validatie & min/max-statistieken voor DS18B20, DHT22 en BMP280.
   - `bmp280_driver.*`: Compacte zero-dependency Bosch I2C-driver (auto `0x76`/`0x77`, herkent ook `BME280` `0x60`).
   - `temp_service.*`: Geïntegreerde uitlezing via `OneWireNg` / `DSTherm` (DS18B20), `DHTesp` (DHT22) en `Bmp280Driver` (BMP280).
 - `src/telemetry/`: `api_response.*` (pure C++ classificatie van HTTP `200/201/204/400/401/403/404/408/429/500/502/503` + DNS/connect/TLS/time-out, bereikbaarheid en retry-backoff `5→15→30→60→300s` met jitter), `payload_builder.*` (Sensor.Community v1 JSON voor DS18B20, DHT22 en BMP280 + `formatCompatSensorHeader`) + `telemetry_client.*` (`bearer` en `hmac_only`-modus; `hmac_only` vereist apart `hmac_secret`).
-- `src/security/`: Pure C++ SHA-256 (roterend `w[16]`-schema voor lagere stackdruk) & HMAC-SHA256 (FIPS 180-4 / RFC 4231), `buildHmacSigningInputForMode()` (`bearer`: `ts.body`; `hmac_only`: `ts.device_id.body`), `formatRandomApPassword()` (10-teken wachtwoord uit hardware-TRNG) + constant-time vergelijking.
+- `src/telemetry/` (vanaf `OTN-1.5.3`): `telemetry_buffer.*` (optionele RAM-ringbuffer) en `http_worker.*` (één verzoek tegelijk; op ESP32 in een eigen FreeRTOS-taak).
+- `src/security/`: `ecdsa_p256.*` (BearSSL of PSA Crypto), `base64.*`, `http_auth.*` (HTTP Digest met bescherming tegen herhaling) en pure C++ SHA-256 (roterend `w[16]`-schema voor lagere stackdruk) & HMAC-SHA256 (FIPS 180-4 / RFC 4231), `buildHmacSigningInputForMode()` (`bearer`: `ts.body`; `hmac_only`: `ts.device_id.body`), `formatRandomApPassword()` (10-teken wachtwoord uit hardware-TRNG) + constant-time vergelijking.
 - `src/config/`: `config_schema.*` (explicit `config_version: 1`, veilige export zonder geheimen, strenge importvalidatie die geheimen en huidige config bij fouten behoudt, sensorcalibratie-offsets `temp_offset_c` / `hum_offset_pct` / `pres_offset_hpa`, GPIO-pin whitelist per hardwaretype, `SDA != SCL`, `ap_password` flash-only) + `config_store.*` (atomisch LittleFS via `.tmp`/`.bak`).
 - `src/network/`: WiFi STA/reconnect (reset state bij connect/disconnect, herverbindt alleen bij gewijzigde SSID/wachtwoord/hostname, herlaadt NTP direct bij wijziging), **WPA2-beveiligd AP captive portal** (`DNSServer`) met willekeurig flash-only wachtwoord uit hardware-TRNG.
 - `src/web/`: Synchrone `ESP8266WebServer` / `WebServer`, `PROGMEM` HTML/CSS/JS (6 tabbladen incl. *Hulp* + startscherm *Eerste keer instellen*), verplicht beheerwachtwoord afgedwongen in de API (`HTTP 428` op alle beheerroutes zolang `admin_password` leeg is; eenmalig in te stellen via `POST /api/setup` en niet meer te wissen via `POST /api/config`).
@@ -20,11 +21,43 @@ Clean-room C++ implementatie (MIT) zonder code uit `opendata-stuttgart/sensors-s
   - `esp8266/`: BearSSL op **160 MHz** (`board_build.f_cpu = 160000000L`), `CertStore` in LittleFS vanuit `PROGMEM` (automatische fallback/bundel met 7 Root CA's), heap-gealloceerde `WiFiClientSecure`/`HTTPClient` en scratch-buffers om de 4 KB `cont`-stack te sparen, `TlsWdtGuard`, MFLN-resultaat per host 24u gecached + `4096 B` fallback indien `maxBlock >= 24000`, `os_get_random()` hardware-RNG, volledige cipher suites incl. ECDSA/GCM, RTC crash-breadcrumb op offset `64` (buiten `eboot_command` in `0..31`), GET-limiet `4096 B`, pull-OTA met verplichte HTTPS + SHA-256 waarbij de laatste byte wordt vastgehouden. `esp8266_1m` heeft OTA uitgeschakeld (`OTN_DISABLE_OTA=1`).
   - `esp32/`: mbedTLS (pinned op `espressif32@9.0.0`), `esp_fill_random()` hardware-TRNG na RF-activatie, `esp_read_mac()` fallback in `getMacString()`, `ScopedWdtPause`, `WiFiClient`/`WiFiClientSecure` vóór `HTTPClient`, unieke chip-ID uit `ESP.getEfuseMac() >> 16`, dual-slot OTA (`ota_0`/`ota_1`), uitgestelde rollback-bevestiging.
 
+## Meten en verzenden (`OTN-1.5.3`)
+
+**Meetschema.** `IntervalScheduler` houdt een vast raster aan: eerste meting + n × interval, gerekend met de monotone `millis()` (veilig bij de overloop na 49,7 dagen). Een late meting verschuift de volgende niet. Gemiste momenten worden overgeslagen en geteld (`missed_measurements`), nooit in een reeks ingehaald. Na een sensorfout volgt elke 30 seconden een extra poging, zonder het raster te verschuiven. Opslaan van instellingen start het schema opnieuw.
+
+**Verzenden.** Er loopt hoogstens één verzoek tegelijk.
+
+| | ESP32 / ESP32-S3 | ESP8266 |
+| :--- | :--- | :--- |
+| Verzoek naar de API | Eigen taak; meten en webinterface lopen door | Blokkeert de hoofdlus, hooguit zo lang als DNS, verbinding en time-out duren |
+| Meting tijdens een verzoek | Op tijd | Direct daarna; het raster blijft gelijk |
+
+De ESP8266 heeft één kern en te weinig RAM voor een tweede TLS-stack. Zet daar een korte HTTP time-out als de webinterface tijdens storingen vlot moet blijven. Een updatecontrole en een OTA-download blokkeren op alle borden de hoofdlus.
+
+**Meetbuffer** (`buffer_enabled`, standaard uit). Mislukt een verzending, dan blijft de meting met haar oorspronkelijke tijd in het werkgeheugen.
+
+| Bord | Metingen | Bij 15 minuten | RAM (alleen als de buffer aan staat) |
+| :--- | ---: | ---: | ---: |
+| ESP32 / ESP32-S3 | 288 | 72 uur | 5,8 KB |
+| ESP8266 4 MB | 96 | 24 uur | 1,9 KB |
+| ESP8266 1 MB | 24 | 6 uur | 0,5 KB |
+
+- De nieuwste meting gaat altijd voor. Oude metingen volgen één voor één met een pauze van 2 s (ESP32) of 5 s (ESP8266), en alleen zolang nieuwe metingen aankomen.
+- Is de buffer vol, dan vervalt de oudste meting (`buffer_dropped`).
+- Elk verzoek, ook een herhaling, krijgt een verse HMAC en tijdstempel.
+- Metingen van vóór de eerste tijdsynchronisatie krijgen achteraf de juiste tijd via de uptime.
+- Weigert de server een oude meting met `400`, `413` of `422`, dan vervalt alleen die meting.
+- Flash wordt alleen beschreven bij een **geplande** herstart (één bestand, eenmalig teruggelezen). Dat bestand is gebonden aan het `device_id` en heeft een controlesom.
+- **Geen leveringsgarantie.** Stroomuitval of een crash wist de buffer. Raakt het antwoord van de server zoek, dan wordt dezelfde meting opnieuw gestuurd; de server kan dat herkennen aan `chip_id` + `measured_at`.
+- Zonder buffer is het gedrag zoals voorheen: na een storing wordt één verse meting gestuurd.
+
+**Herstart bij storingen.** Na 24 mislukte *verbindingen* op rij herstart het apparaat één keer, als het de server sinds de start al eens had bereikt. Een HTTP-antwoord zoals `500` telt niet mee: dan werkt het netwerk en lost een herstart niets op. Een verzoek dat na 7 minuten nog niet terug is, leidt ook tot een herstart.
+
 ## Beveiligings- & CA-notities
 
 - Geen hardcoded domeinen, API-paden of API-keys in firmwarecode.
-- Zie [`SECURITY.md`](../SECURITY.md) voor het volledige beveiligingsmodel (incl. restrisico's van HTTP Basic Auth en plaintext HTTP API-credentials) en [`docs/foutcodes.md`](foutcodes.md) voor de centrale foutcodetabel.
-- `hal_esp8266.cpp` en `hal_esp32.cpp` lezen HTTP-responses stream-begrensd via `BoundedStringPrint` + `http.writeToStream()` (voorkomt OOM bij grote chunked responses).
+- Zie [`SECURITY.md`](../SECURITY.md) voor het volledige beveiligingsmodel (incl. restrisico's van de lokale webinterface en plaintext HTTP API-credentials) en [`docs/foutcodes.md`](foutcodes.md) voor de centrale foutcodetabel.
+- `hal_esp8266.cpp` en `hal_esp32.cpp` lezen HTTP-responses stream-begrensd via `BoundedStringStream` + `http.writeToStream()` (voorkomt OOM bij grote chunked responses).
 - `ConfigStore::begin()` gebruikt bij back-upherstel `backupPath = nullptr` zodat de geverifieerde `/config.bak` nooit door een corrupte `/config.json` kan worden overschreven.
 - **Root CA-bundel (7 anchors):** TLS faalt gesloten zonder NTP-tijd of geladen Root CA's. `certs/update_certs.py` haalt **7 Root CA's** op: Let's Encrypt Generation X & Y (`ISRG Root X1`, `X2`, `YR`, `YE`), `DigiCert Global Root G2`, en Sectigo's `USERTrust RSA` + `R46` (deze laatste twee met gepinde SHA-256 fingerprint-verificatie).
 - **Standaard OTA manifest-URL:** `https://laav.github.io/OpenTempNode/ota` staat standaard ingevuld voor zowel `stable` als `beta` (ook bij upgrades vanaf oudere configs met een leeg veld). Gebruikers kunnen die URL desgewenst aanpassen of de updatecontrole uitschakelen via het vinkje.

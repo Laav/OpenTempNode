@@ -92,6 +92,19 @@ void test_hmac_only_requires_dedicated_secret_and_time() {
   TEST_ASSERT_EQUAL_STRING("only-secret", ok.hmacKey.c_str());
 }
 
+void test_only_transport_failures_may_restart_the_device() {
+  TEST_ASSERT_TRUE(isRestartableFailure(-1, ApiErrorKind::Connect));
+  TEST_ASSERT_TRUE(isRestartableFailure(-11, ApiErrorKind::Timeout));
+  TEST_ASSERT_TRUE(isRestartableFailure(-1, ApiErrorKind::Dns));
+  TEST_ASSERT_TRUE(isRestartableFailure(-1, ApiErrorKind::Tls));
+  // The server answered, or nothing was sent at all: a restart does not help.
+  TEST_ASSERT_FALSE(isRestartableFailure(503, ApiErrorKind::Server));
+  TEST_ASSERT_FALSE(isRestartableFailure(504, ApiErrorKind::Timeout));
+  TEST_ASSERT_FALSE(isRestartableFailure(429, ApiErrorKind::RateLimit));
+  TEST_ASSERT_FALSE(isRestartableFailure(-203, ApiErrorKind::TimeNotSynced));
+  TEST_ASSERT_FALSE(isRestartableFailure(-202, ApiErrorKind::Config));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_bearer_hmac_fails_closed_without_ntp_time);
@@ -99,5 +112,6 @@ int main() {
   RUN_TEST(test_bearer_hmac_succeeds_with_time_and_prefers_hmac_secret);
   RUN_TEST(test_bearer_without_hmac_allowed_without_ntp);
   RUN_TEST(test_hmac_only_requires_dedicated_secret_and_time);
+  RUN_TEST(test_only_transport_failures_may_restart_the_device);
   return UNITY_END();
 }

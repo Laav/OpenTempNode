@@ -7,16 +7,24 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
-  release:
+  # Stops before any work is done when the signing key is missing or not trusted by the firmware.
+  check-signing-key:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check OTA signing key
+        env:
+          OTA_SIGNING_KEY_PEM: ${{ secrets.OTA_SIGNING_KEY_PEM }}
+        run: python3 tools/ota_sign.py check-key
+
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -62,6 +70,12 @@ jobs:
         run: python tools/check_ca_expiry.py
       - name: Verify web asset generation (lossless gzip & markers)
         run: python tools/test_web_assets.py
+      - name: Test the OTA signing tool with throw-away keys
+        run: python tools/test_ota_sign.py
+      - name: Install mbedTLS for native tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libmbedtls-dev
       - name: Run native unit tests
         run: pio test -e native
       - name: Run native unit tests (ASan + UBSan)
@@ -70,48 +84,52 @@ jobs:
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
         run: pio test -e native_san
       - name: Build all targets & collect binaries
+        run: tools/collect_firmware.sh dist
+      - name: Generate SBOM
+        run: python tools/generate_sbom.py --output dist/sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+
+  # Signs in a job of its own: build tools and downloaded packages never run next to the key.
+  release:
+    needs: [ check-signing-key, build ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-dist
+          path: dist
+      - name: Sign OTA firmware
+        env:
+          OTA_SIGNING_KEY_PEM: ${{ secrets.OTA_SIGNING_KEY_PEM }}
         run: |
           set -euo pipefail
-          mkdir -p dist
-
-          pio run -e esp8266_nodemcu | tee /tmp/pio-esp8266_nodemcu.log
-          python tools/check_fw_budget.py esp8266_nodemcu --build-log /tmp/pio-esp8266_nodemcu.log
-          cp .pio/build/esp8266_nodemcu/firmware.bin dist/opentempnode-esp8266-nodemcu.bin
-          cp .pio/build/esp8266_nodemcu/firmware.elf dist/opentempnode-esp8266-nodemcu.elf
-
-          pio run -e esp8266_1m | tee /tmp/pio-esp8266_1m.log
-          python tools/check_fw_budget.py esp8266_1m --build-log /tmp/pio-esp8266_1m.log
-          cp .pio/build/esp8266_1m/firmware.bin dist/opentempnode-esp8266-1m.bin
-          cp .pio/build/esp8266_1m/firmware.elf dist/opentempnode-esp8266-1m.elf
-
-          pio run -e esp32dev | tee /tmp/pio-esp32dev.log
-          python tools/check_fw_budget.py esp32dev --build-log /tmp/pio-esp32dev.log
-          cp .pio/build/esp32dev/firmware.bin dist/opentempnode-esp32dev.bin
-          cp .pio/build/esp32dev/firmware.elf dist/opentempnode-esp32dev.elf
-          python -m esptool --chip esp32 merge-bin -o dist/opentempnode-esp32dev-merged.bin \
-            0x1000 .pio/build/esp32dev/bootloader.bin \
-            0x8000 .pio/build/esp32dev/partitions.bin \
-            0x10000 .pio/build/esp32dev/firmware.bin
-
-          pio run -e esp32s3 | tee /tmp/pio-esp32s3.log
-          python tools/check_fw_budget.py esp32s3 --build-log /tmp/pio-esp32s3.log
-          cp .pio/build/esp32s3/firmware.bin dist/opentempnode-esp32s3.bin
-          cp .pio/build/esp32s3/firmware.elf dist/opentempnode-esp32s3.elf
-          python -m esptool --chip esp32s3 merge-bin -o dist/opentempnode-esp32s3-merged.bin \
-            0x0 .pio/build/esp32s3/bootloader.bin \
-            0x8000 .pio/build/esp32s3/partitions.bin \
-            0x10000 .pio/build/esp32s3/firmware.bin
-
-          ls -lh dist/
+          sign() {  # <hardware type> <file>
+            python3 tools/ota_sign.py firmware --hw "$1" --version "${GITHUB_REF_NAME}" "dist/$2" "dist/$2.signed"
+            mv "dist/$2.signed" "dist/$2"
+          }
+          sign esp8266-nodemcu opentempnode-esp8266-nodemcu.bin
+          sign esp32 opentempnode-esp32dev.bin
+          sign esp32-s3 opentempnode-esp32s3.bin
       - name: Prepare release binaries, OTA manifests & Pages site
+        env:
+          OTA_SIGNING_KEY_PEM: ${{ secrets.OTA_SIGNING_KEY_PEM }}
         run: |
-          set -e
+          set -euo pipefail
           mkdir -p dist pages/ota pages/stable pages/beta
 
           cp flasher/manifest.json dist/manifest.json
           sed -i "s/\"version\": \".*\"/\"version\": \"${GITHUB_REF_NAME}\"/" dist/manifest.json
-          python tools/generate_sbom.py --output dist/sbom.cdx.json
           (cd dist && sha256sum *.bin > SHA256SUMS.txt)
+          python3 tools/ota_sign.py file dist/SHA256SUMS.txt
+          ISSUED_AT=$(date +%s)
 
           # Detect channel from tag (e.g. OTN-1.2.0-beta.1 -> beta, OTN-1.1.0 -> stable)
           CHANNEL="stable"
@@ -147,7 +165,7 @@ jobs:
 
           # Helper to decide whether tag A is strictly newer than tag B (SemVer with prerelease).
           is_newer_semver() {
-            python - "$1" "$2" <<'PYEOF'
+            python3 - "$1" "$2" <<'PYEOF'
           import re, sys
           def parse(v):
               v = re.sub(r'^(OTN-|otn-|v|V)', '', v.strip())
@@ -176,8 +194,20 @@ jobs:
           PYEOF
           }
 
-          # Generate OTA channel manifest for the current release
-          python - <<EOF
+          # Signed v2 manifest, required by OTN-1.5.3 and newer
+          sign_manifest() {  # <release channel> <Pages directory> <output>
+            local base="${BASE_PAGES_URL}/$2"
+            python3 tools/ota_sign.py manifest --version "${GITHUB_REF_NAME}" --channel "$1" \
+              --issued-at "${ISSUED_AT}" --out "$3" \
+              --build "esp8266-nodemcu=dist/opentempnode-esp8266-nodemcu.bin=${base}/opentempnode-esp8266-nodemcu.bin" \
+              --build "esp32=dist/opentempnode-esp32dev.bin=${base}/opentempnode-esp32dev.bin" \
+              --build "esp32-s3=dist/opentempnode-esp32s3.bin=${base}/opentempnode-esp32s3.bin"
+          }
+          sign_manifest "${CHANNEL}" "${CHANNEL}" "pages/ota/${CHANNEL}-v2.json"
+          cp "pages/ota/${CHANNEL}-v2.json" "dist/ota-${CHANNEL}-v2.json"
+
+          # Unsigned v1 manifest: only read by firmware before OTN-1.5.3, so that it can still upgrade
+          python3 - <<EOF
           import hashlib, json, os, pathlib
           channel = os.environ["CHANNEL"]
           version = os.environ["GITHUB_REF_NAME"]
@@ -196,7 +226,7 @@ jobs:
 
           if [ "${CHANNEL}" = "stable" ]; then
             cp flasher/index.html pages/index.html
-            cp dist/*.bin dist/manifest.json dist/SHA256SUMS.txt pages/
+            cp dist/*.bin dist/manifest.json dist/SHA256SUMS.txt dist/SHA256SUMS.txt.sig pages/
             cp dist/opentempnode-esp8266-nodemcu.bin dist/opentempnode-esp32dev.bin \
                dist/opentempnode-esp32s3.bin pages/stable/
 
@@ -211,6 +241,7 @@ jobs:
                 for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp32dev.bin opentempnode-esp32s3.bin; do
                   curl -fsSL "${BASE_PAGES_URL}/beta/${b}" -o "pages/beta/${b}"
                 done
+                fetch_if_exists "${BASE_PAGES_URL}/ota/beta-v2.json" pages/ota/beta-v2.json || true
               fi
             else
               echo "No existing beta channel found; seeding beta.json with stable ${GITHUB_REF_NAME}."
@@ -218,9 +249,10 @@ jobs:
             fi
 
             if [ "${PROMOTE_TO_BETA}" = "true" ]; then
+              sign_manifest stable beta pages/ota/beta-v2.json
               cp dist/opentempnode-esp8266-nodemcu.bin dist/opentempnode-esp32dev.bin \
                  dist/opentempnode-esp32s3.bin pages/beta/
-              python - <<EOF
+              python3 - <<EOF
           import hashlib, json, os, pathlib
           version = os.environ["GITHUB_REF_NAME"]
           base = "${BASE_PAGES_URL}/beta"
@@ -239,6 +271,8 @@ jobs:
             # Keep existing stable root flasher + stable OTA channel intact
             if fetch_if_exists "${BASE_PAGES_URL}/index.html" pages/index.html; then
               curl -fsSL "${BASE_PAGES_URL}/manifest.json" -o pages/manifest.json
+              fetch_if_exists "${BASE_PAGES_URL}/SHA256SUMS.txt" pages/SHA256SUMS.txt || true
+              fetch_if_exists "${BASE_PAGES_URL}/SHA256SUMS.txt.sig" pages/SHA256SUMS.txt.sig || true
               for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp8266-1m.bin opentempnode-esp32dev-merged.bin opentempnode-esp32s3-merged.bin; do
                 curl -fsSL "${BASE_PAGES_URL}/${b}" -o "pages/${b}"
               done
@@ -251,14 +285,30 @@ jobs:
               for b in opentempnode-esp8266-nodemcu.bin opentempnode-esp32dev.bin opentempnode-esp32s3.bin; do
                 curl -fsSL "${BASE_PAGES_URL}/stable/${b}" -o "pages/stable/${b}"
               done
+              fetch_if_exists "${BASE_PAGES_URL}/ota/stable-v2.json" pages/ota/stable-v2.json || true
             fi
 
             cp dist/opentempnode-esp8266-nodemcu.bin dist/opentempnode-esp32dev.bin \
                dist/opentempnode-esp32s3.bin pages/beta/
           fi
+      - name: Verify everything that will be published
+        run: |
+          set -euo pipefail
+          for dir in dist pages/stable pages/beta; do
+            for pair in esp8266-nodemcu:esp8266-nodemcu esp32:esp32dev esp32-s3:esp32s3; do
+              f="${dir}/opentempnode-${pair#*:}.bin"
+              # The other channel may still hold a release from before OTN-1.5.3
+              if [ "${dir}" = "dist" ] || [ -f "pages/ota/$(basename "${dir}")-v2.json" ]; then
+                python3 tools/ota_sign.py verify-firmware --hw "${pair%%:*}" "${f}"
+              fi
+            done
+          done
+          for m in pages/ota/*-v2.json; do python3 tools/ota_sign.py verify-manifest "${m}"; done
+          python3 tools/ota_sign.py verify-file dist/SHA256SUMS.txt
+          (cd dist && sha256sum -c SHA256SUMS.txt)
       - name: Extract release notes from CHANGELOG.md
         run: |
-          python - <<'PYEOF'
+          python3 - <<'PYEOF'
           import os, pathlib, re
           tag = os.environ["GITHUB_REF_NAME"]
           cl = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8") if pathlib.Path("CHANGELOG.md").exists() else ""
@@ -286,6 +336,9 @@ jobs:
   deploy-pages:
     needs: release
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

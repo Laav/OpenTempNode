@@ -1,6 +1,6 @@
 # Handleiding: firmware installeren & sensor instellen
 
-Deze handleiding helpt je stap voor stap op weg met **OpenTempNode (`OTN-1.5.0`)** op een **ESP8266** (NodeMCU, D1 mini), **ESP32** of **ESP32-S3**. Je hebt geen programmeerkennis nodig.
+Deze handleiding helpt je stap voor stap op weg met **OpenTempNode (`OTN-1.5.3`)** op een **ESP8266** (NodeMCU, D1 mini), **ESP32** of **ESP32-S3**. Je hebt geen programmeerkennis nodig.
 
 ---
 
@@ -60,6 +60,7 @@ Je hoeft **zelf niets te downloaden**: de website herkent automatisch jouw bordj
 
 > **Bestaande sensor updaten?**
 > - Bij een update *zonder* wissen blijven je WiFi- en API-instellingen én het tijdelijke WiFi-wachtwoord bewaard.
+> - **ESP8266 (NodeMCU / D1 mini) met `OTN-1.5.1` of `OTN-1.5.2`?** Die versies kunnen de update niet zelf ophalen (*Ongeldige manifest JSON*). Download `opentempnode-esp8266-nodemcu.bin` en installeer hem één keer via **Onderhoud → Handmatig bijwerken**.
 > - Metingen blijven gewoon doorlopen. Had jouw sensor nog geen beheerwachtwoord? Dan vraagt de webpagina er bij je volgende bezoek eenmalig om (je bestaande WiFi blijft dan gewoon staan).
 
 ---
@@ -80,7 +81,7 @@ Log in met gebruikersnaam **`admin`** en het wachtwoord dat je in stap 3 hebt ge
   ![Tabblad Sensor & API](screenshots/03-api-auth.png)
 - **Systeem:** Gezondheid, vrij geheugen, uptime en recente meldingen.
   ![Tabblad Systeem](screenshots/04-systeem.png)
-- **Onderhoud:** Automatisch *zoeken* naar updates (alleen melden, installeren doe je zelf met **OK – installeer**), handmatige `.bin` upload *(niet op 1 MB flash)*, wachtwoord wijzigen en herstarten.
+- **Onderhoud:** Automatisch *zoeken* naar updates (alleen melden, installeren doe je zelf met **OK – installeer**), handmatige `.bin` upload *(alleen ondertekende firmware; niet op 1 MB flash)*, wachtwoord wijzigen en herstarten.
   ![Tabblad Onderhoud](screenshots/05-onderhoud.png)
 - **Hulp:** Korte herkenningsgids met eenvoudige tekeningen voor **DS18B20**, **DHT22** en **BMP280**, en uitleg om later je tijdelijke WiFi-wachtwoord weer via USB op te halen.
   ![Tabblad Hulp](screenshots/07-hulp.png)
@@ -95,5 +96,6 @@ Log in met gebruikersnaam **`admin`** en het wachtwoord dat je in stap 3 hebt ge
 | Windows + NodeMCU v3 (CH340): *“Failed to open serial port”* / *“A device attached to the system is not functioning”* | De nieuwste CH340-driver (`3.8`/`3.9`) botst soms met oudere bordjes. Verwijder die driver eerst en installeer versie `3.5.2019.1`: [direct downloaden (`CH341SER.zip`)](https://raw.githubusercontent.com/githubtx/CH341SER-3.5.2019.1/main/CH341SER.zip) ([bron op GitHub](https://github.com/githubtx/CH341SER-3.5.2019.1)). *Niet door ons gehost; controleer de digitale handtekening van `wch.cn`.* Herstart daarna de pc. |
 | **Toon WiFi-wachtwoord** krijgt geen antwoord | Haal de kabel kort los en steek hem opnieuw in, sluit andere programma's en probeer bij een ESP32-S3 ook de andere USB-poort. |
 | Beheerwachtwoord vergeten | Sluit de sensor via USB aan, open de flasherpagina en installeer opnieuw met **Erase device** aangevinkt. |
+| `.bin` wordt geweigerd | Alleen ondertekende firmware vanaf `OTN-1.5.3` wordt via de webpagina geaccepteerd. Een oudere versie terugzetten kan via USB. Zie [ota-ondertekening.md](ota-ondertekening.md). |
 | Geen temperatuur (`Sensor niet gevonden`) | Controleer de bedrading via het tabblad **Hulp**. |
 | HTTPS lukt niet | Controleer of de sensor internettoegang heeft voor de tijd (NTP, UDP 123). Technische details over ondersteunde certificaten staan in [architectuur.md](architectuur.md). |

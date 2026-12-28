@@ -123,11 +123,34 @@ void test_bmp280_payload_includes_compat_temperature_and_pressure() {
   TEST_ASSERT_EQUAL_STRING("101325", arr[2]["value"].as<const char*>());
 }
 
+void test_measured_at_only_with_offline_buffer() {
+  CompatMeasurement m;
+  m.deviceId = "1";
+  std::string json;
+  TEST_ASSERT_TRUE(buildCompatV1Payload(m, json));
+  TEST_ASSERT_TRUE(json.find("measured_at") == std::string::npos);  // Same payload as OTN-1.5.2
+  TEST_ASSERT_TRUE(json.find("buffered") == std::string::npos);
+
+  m.measuredAtEpoch = 1800000000UL;
+  m.buffered = true;
+  TEST_ASSERT_TRUE(buildCompatV1Payload(m, json));
+  JsonDocument doc;
+  TEST_ASSERT_FALSE(deserializeJson(doc, json));
+  TEST_ASSERT_EQUAL_UINT32(1800000000UL, doc["measured_at"].as<uint32_t>());
+  TEST_ASSERT_TRUE(doc["buffered"].as<bool>());
+  // Diagnostics of the moment of sending do not belong to an older measurement.
+  JsonArray arr = doc["sensordatavalues"].as<JsonArray>();
+  TEST_ASSERT_EQUAL_INT(2, arr.size());
+  TEST_ASSERT_EQUAL_STRING("DS18B20_temperature", arr[0]["value_type"].as<const char*>());
+  TEST_ASSERT_EQUAL_STRING("interval", arr[1]["value_type"].as<const char*>());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_compat_v1_payload_includes_portal_fields_and_runtime_meta);
   RUN_TEST(test_sensor_header_normalizes_all_hardware_prefixes);
   RUN_TEST(test_dht22_payload_uses_temperature_and_humidity);
   RUN_TEST(test_bmp280_payload_includes_compat_temperature_and_pressure);
+  RUN_TEST(test_measured_at_only_with_offline_buffer);
   return UNITY_END();
 }

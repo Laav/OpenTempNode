@@ -253,6 +253,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         <tr id="rowLastFail" class="hide"><td>Laatste mislukte verzending</td><td id="sLastFail">-</td></tr>
         <tr><td>Laatste API HTTP-code</td><td id="sHttp">-</td></tr>
         <tr><td>Verzonden / Mislukt</td><td id="sTxStats">-</td></tr>
+        <tr id="rowBuf" class="hide"><td>Meetbuffer</td><td id="sBuf">-</td></tr>
         <tr id="rowFwUpd" class="no-bdr"><td>Firmware-update</td><td id="sOta">-</td></tr>
         <tr id="rowErr" class="hide"><td>Laatste foutmelding</td><td id="sErr">-</td></tr>
       </table>
@@ -404,6 +405,8 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         <div><label class="f" for="timeout_sec">HTTP time-out (sec)</label><input id="timeout_sec" type="number" min="3" max="60"></div>
         <div></div>
       </div>
+      <label class="chk"><input type="checkbox" id="buffer_enabled"> Metingen bewaren bij een storing en later nazenden</label>
+      <div class="hint">Zet dit alleen aan als je server het veld <code>measured_at</code> verwerkt; anders krijgen oude metingen de ontvangsttijd. De buffer staat in het werkgeheugen en gaat verloren bij stroomuitval.</div>
       <div class="sub-h">Authenticatie</div>
       <div class="row">
         <div>
@@ -444,6 +447,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         <tr><td>Hardwaretype</td><td id="yHw">-</td></tr>
         <tr><td>Chip ID / MAC</td><td id="yId">-</td></tr>
         <tr><td>Partitie / rollback</td><td id="yPart">-</td></tr>
+        <tr><td>Meetschema</td><td id="ySched">-</td></tr>
         <tr><td>Uptime</td><td id="yUp">-</td></tr>
         <tr><td>Vrij geheugen (heap)</td><td id="yHeap">-</td></tr>
         <tr><td>Heap fragmentatie</td><td id="yFrag">-</td></tr>
@@ -495,7 +499,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         <summary>Geavanceerde update-instellingen</summary>
         <label class="f" for="ota_manifest_url">OTA manifest basis-URL (https://...)</label>
         <input id="ota_manifest_url" maxlength="192" placeholder="bijv. https://domein.nl/ota">
-        <div class="hint">Bij een basis-URL wordt automatisch <code>/stable.json</code> of <code>/beta.json</code> gebruikt.</div>
+        <div class="hint">Bij een basis-URL wordt automatisch <code>/stable-v2.json</code> of <code>/beta-v2.json</code> gebruikt. Het manifest moet ondertekend zijn met een sleutel die deze firmware vertrouwt.</div>
         <label class="chk"><input type="checkbox" id="ota_report_header"> <span>Stuur header <code>X-Update-Available</code> mee naar API (standaard uit)</span></label>
       </details>
       <div class="btn-bar">
@@ -511,6 +515,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         Benodigd bestand voor dit bordje: <strong id="otaBinName">-</strong><br>
         <a href="https://github.com/Laav/OpenTempNode/releases" target="_blank" rel="noopener">Alle releases op GitHub</a>
         <span id="otaDirectLinks"></span>
+        <div class="hint">Alleen ondertekende firmware (OTN-1.5.3 of nieuwer) wordt geaccepteerd. Een oudere versie terugzetten kan via USB.</div>
       </div>
       <form id="otaForm" onsubmit="return uploadOta(event)">
         <label class="f" for="otaFile">Kies firmwarebestand (.bin)</label>
@@ -843,6 +848,8 @@ async function loadStatus(){
     setPill($('sHttp'),hc+(d.last_tls?' (TLS'+(d.last_mfln?'+MFLN':'')+')':''),(hc>=200&&hc<300)?'pill-ok':'pill-bad');
   }else{$('sHttp').textContent='-';}
   $('sTxStats').textContent=`${d.tx_ok} / ${d.tx_fail}`;
+  $('rowBuf').classList.toggle('hide',!d.buffer_enabled);
+  $('sBuf').textContent=`${d.buffer_count||0} van ${d.buffer_capacity||0} wachtend • ${d.buffer_dropped||0} vervallen`;
   if(d.ota_update_available){
     setPill($('sOta'),`Update beschikbaar: ${d.ota_latest_version} (${d.ota_channel})`,'pill-warn');
   }else{$('sOta').textContent=d.ota_message||'Geen controle uitgevoerd';}
@@ -874,7 +881,8 @@ async function loadStatus(){
   $('wAp').textContent=d.ap_active?`${d.ap_ssid} (${d.ap_ip})`:'Uit';
   $('yFw').textContent=d.firmware_version;$('yHw').textContent=d.hardware_type;
   $('yId').textContent=`${d.chip_id} / ${d.mac}`;
-  $('yPart').textContent=`${d.partition} (rollback: ${d.hw_rollback?'ja':'nee'})`;
+  $('yPart').textContent=`${d.partition} (rollback: ${d.hw_rollback?'ja':'nee'})${d.ota_pending_verify?' • update wordt gecontroleerd':''}${d.ota_rolled_back?' • laatste update teruggedraaid':''}`;
+  $('ySched').textContent=`Volgende meting over ${fmtUp(d.next_measurement_sec||0)} • ${d.missed_measurements||0} overgeslagen`;
   $('yUp').textContent=fmtUp(d.uptime_sec);
   const minFh=(d.min_free_heap!==undefined)?d.min_free_heap:d.free_heap;
   const minMb=(d.min_max_alloc!==undefined)?d.min_max_alloc:d.max_alloc;
@@ -914,7 +922,7 @@ async function loadCfg(){
   let r;try{r=await fetch('/api/config',{credentials:'same-origin'});}catch{return;}
   if(!r.ok)return;const c=await r.json();
   ['device_name','device_id','sensor_type','onewire_pin','i2c_sda_pin','i2c_scl_pin','temp_offset_c','hum_offset_pct','pres_offset_hpa','interval_sec','api_host','api_path','api_port','timeout_sec','auth_mode','wifi_ssid','wifi_tx_power','admin_user','ota_manifest_url','ota_check_days','ota_channel'].forEach(k=>{if($(k))$(k).value=c[k]??'';});
-  $('api_enabled').checked=!!c.api_enabled;$('api_hmac').checked=!!c.api_hmac;
+  $('api_enabled').checked=!!c.api_enabled;$('buffer_enabled').checked=!!c.buffer_enabled;$('api_hmac').checked=!!c.api_hmac;
   $('api_https').value=c.api_https?'true':'false';
   $('ota_check_enabled').checked=!!c.ota_check_enabled;
   $('ota_report_header').checked=!!c.ota_report_header;
@@ -949,7 +957,8 @@ function saveApi(){saveCfg({
   interval_sec:Number(val('interval_sec')),api_enabled:$('api_enabled').checked,
   api_https:$('api_https').value==='true',api_port:Number(val('api_port')),
   api_host:val('api_host'),api_path:val('api_path'),timeout_sec:Number(val('timeout_sec')),
-  api_key:val('api_key'),hmac_secret:val('hmac_secret'),auth_mode:val('auth_mode'),api_hmac:$('api_hmac').checked
+  api_key:val('api_key'),hmac_secret:val('hmac_secret'),auth_mode:val('auth_mode'),api_hmac:$('api_hmac').checked,
+  buffer_enabled:$('buffer_enabled').checked
 });}
 async function exportConfig(){
   try{
@@ -1001,8 +1010,8 @@ async function runTestSend(){
   const r=await fetch('/api/test-send',{method:'POST'});
   const d=await r.json().catch(()=>({}));
   if(!r.ok){msg(d.error||'Testverzending starten mislukt','bad');return;}
-  showToast('Testverzending gestart...','info',15000);
-  for(let i=0;i<45;i++){
+  showToast('Testverzending gestart...','info',120000);
+  for(let i=0;i<150;i++){
     await new Promise(res=>setTimeout(res,800));
     try{
       const sr=await fetch('/api/test-send/status');
@@ -1033,7 +1042,7 @@ async function checkUpdate(){
   loadStatus();
 }
 async function installOta(){
-  if(!confirm('Nieuwe firmware downloaden (HTTPS + SHA-256) en installeren? Het apparaat herstart daarna automatisch.'))return;
+  if(!confirm('Nieuwe firmware downloaden (digitale handtekening wordt gecontroleerd) en installeren? Het apparaat herstart daarna automatisch.'))return;
   msg('Firmware wordt gedownload en geïnstalleerd, even geduld...','info');
   const r=await fetch('/api/ota/install',{method:'POST'});const d=await r.json().catch(()=>({}));
   msg(r.ok?(d.message||'Update voltooid; herstart...'):(d.error||'Installatie mislukt'),r.ok?'ok':'bad');
@@ -1048,7 +1057,7 @@ function uploadOta(e){
   const fd=new FormData();fd.append('firmware',f);const xhr=new XMLHttpRequest();
   xhr.open('POST','/api/ota/upload',true);
   xhr.upload.onprogress=p=>{if(p.lengthComputable)$('otaPct').textContent='Upload: '+Math.round(p.loaded/p.total*100)+'%';};
-  xhr.onload=()=>{if(xhr.status===200){msg('OTA gelukt! Apparaat herstart...','ok');}else msg('OTA mislukt: '+xhr.responseText,'bad');};
+  xhr.onload=()=>{if(xhr.status===200){msg('OTA gelukt! Apparaat herstart...','ok');}else{let e=xhr.responseText;try{e=JSON.parse(e).error||e;}catch{}msg('OTA mislukt: '+e,'bad');}};
   xhr.send(fd);return false;
 }
 function toggleSetupPwd(){

@@ -140,13 +140,19 @@ std::string resolveManifestUrl(const std::string& configuredUrl, const std::stri
   while (!url.empty() && url.back() == '/') {
     url.pop_back();
   }
-  const std::string chanFile = (channel == "beta") ? "beta.json" : "stable.json";
-  // If user configured a direct .json URL ending in stable.json/beta.json, honor channel swap;
-  // otherwise use explicit .json URL as-is.
-  if (url.size() >= 5 && url.substr(url.size() - 5) == ".json") {
+  const std::string channelName = (channel == "beta") ? "beta" : "stable";
+  if (url.size() >= 5 && url.compare(url.size() - 5, 5, ".json") == 0) {
+    // Explicit URLs to the unsigned pre-1.5.3 manifests move to their signed counterpart; any other
+    // explicit .json URL is used as-is and must serve a signed v2 manifest.
+    for (const char* legacy : {"/stable.json", "/beta.json"}) {
+      const size_t len = std::char_traits<char>::length(legacy);
+      if (url.size() > len && url.compare(url.size() - len, len, legacy) == 0) {
+        return url.substr(0, url.size() - 5) + "-v2.json";
+      }
+    }
     return url;
   }
-  return url + "/" + chanFile;
+  return url + "/" + channelName + "-v2.json";
 }
 
 }  // namespace ota

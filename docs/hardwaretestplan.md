@@ -1,15 +1,15 @@
-# Hardwaretestplan – OpenTempNode `OTN-1.5.1`
+# Hardwaretestplan – OpenTempNode `OTN-1.5.3`
 
-**Belangrijk:** Deze tests zijn in de ontwikkelomgeving van deze update **niet** op fysieke hardware uitgevoerd (geen toegang tot ESP8266/ESP32/ESP32-S3-borden). Voer onderstaande matrix uit vóór of direct na de uitrol van `OTN-1.5.1`.
+**Belangrijk:** Deze tests zijn in de ontwikkelomgeving van deze update **niet** op fysieke hardware uitgevoerd (geen toegang tot ESP8266/ESP32/ESP32-S3-borden). Voer onderstaande matrix uit vóór of direct na de uitrol van `OTN-1.5.3`.
 
 ## Ondersteunde hardwarevarianten
 
 | Target | Bord | OTA | Rollback |
 | :--- | :--- | :--- | :--- |
-| `esp8266_nodemcu` | NodeMCU v2/v3 / Wemos D1 mini (4 MB) | Ja (HTTPS + SHA-256) | Nee (single OTA) |
+| `esp8266_nodemcu` | NodeMCU v2/v3 / Wemos D1 mini (4 MB) | Ja (ondertekend) | Nee (single OTA) |
 | `esp8266_1m` | ESP-01S / Sonoff Basic (1 MB) | Nee (alleen USB) | Nee |
-| `esp32dev` | ESP32-WROOM-32 DevKit V1 | Ja (dual-slot) | Ja (`verifyRollbackLater`) |
-| `esp32s3` | ESP32-S3-DevKitC-1 / S3 Mini | Ja (dual-slot) | Ja (`verifyRollbackLater`) |
+| `esp32dev` | ESP32-WROOM-32 DevKit V1 | Ja (ondertekend, dual-slot) | Ja (`verifyRollbackLater`) |
+| `esp32s3` | ESP32-S3-DevKitC-1 / S3 Mini | Ja (ondertekend, dual-slot) | Ja (`verifyRollbackLater`) |
 
 ## Testmatrix per hardwarevariant
 
@@ -18,7 +18,7 @@ Markeer per kolom: `[ ]` nog niet uitgevoerd, `[x]` geslaagd, `[!]` gefaald.
 | # | Testscenario | Verwacht resultaat | 8266-4M | 8266-1M | ESP32 | ESP32-S3 |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
 | 1 | Eerste installatie (schone flash) | AP start met uniek WPA2-wachtwoord; `OTN?AP` werkt over USB (S3: USB & UART0); `/api/setup` vereist wachtwoord ≥ 8 tekens | [ ] | [ ] | [ ] | [ ] |
-| 2 | Upgrade vanaf `OTN-1.4.0` (zonder wissen) | Bestaande WiFi, API, `device_id`, calibratie, admin-wachtwoord en `wifi_tx_power` blijven intact | [ ] | [ ] | [ ] | [ ] |
+| 2 | Upgrade vanaf `OTN-1.4.0` en `OTN-1.5.2` (zonder wissen) | Bestaande WiFi, API, `device_id`, calibratie, admin-wachtwoord en `wifi_tx_power` blijven intact | [ ] | [ ] | [ ] | [ ] |
 | 3 | Factory reset (webinterface) | Verwijdert `/config.json`, `/config.bak`, `/config.json.tmp`; retourneert 200 alleen bij daadwerkelijk slagen; start op in setup-modus | [ ] | [ ] | [ ] | [ ] |
 | 4 | Sensor loskoppelen & opnieuw aansluiten | Toont `Sensorfout` + `(verouderd)` naast oude waarde; verzendt géén oude meting; herstelt automatisch na heraansluiten | [ ] | [ ] | [ ] | [ ] |
 | 5 | DS18B20 power glitch (85°C reset) | Onbevestigde 85°C-sprong wordt na 750ms-retry afgewezen (`PowerOnResetValue`); échte 85°C (bijv. heet water) wordt na bevestiging wél geaccepteerd | [ ] | [ ] | [ ] | [ ] |
@@ -40,12 +40,38 @@ Markeer per kolom: `[ ]` nog niet uitgevoerd, `[x]` geslaagd, `[!]` gefaald.
 | 21 | Plaintext HTTP API-key waarschuwing | Bij `api_enabled=true`, `api_https=false` en ingestelde `api_key` toont *Sensor & API* de waarschuwing (`warn_plaintext_api_creds: true`) zonder verzending te breken | [ ] | [ ] | [ ] | [ ] |
 | 22 | Chunked / grote manifest-response | `httpGet()` met > 4096 B chunked response retourneert netjes `-102` zonder OOM of WDT-reset | [ ] | [ ] | [ ] | [ ] |
 
-## Langdurige soak test (30–60 dagen)
+### Nieuw in `OTN-1.5.3`
+
+| # | Testscenario | Verwacht resultaat | 8266-4M | 8266-1M | ESP32 | ESP32-S3 |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: |
+| 23 | Updatecontrole tegen de echte manifest-URL (20×) | Nooit *Ongeldige manifest JSON*; antwoord binnen enkele seconden | [ ] | [ ] | [ ] | [ ] |
+| 24 | Upgrade `1.5.2` → `1.5.3` via upload, en op ESP32 ook via pull-OTA | Slaagt; instellingen blijven behouden | [ ] | USB | [ ] | [ ] |
+| 25 | Ondertekende `.bin` uploaden | Geaccepteerd; logboek toont versie en sleutel-id | [ ] | n.v.t. | [ ] | [ ] |
+| 26 | `.bin` van `1.5.2`, `.bin` met één gewijzigde byte, afgekapte `.bin` | Geweigerd; apparaat blijft op de huidige versie, ook na een stroomonderbreking | [ ] | n.v.t. | [ ] | [ ] |
+| 27 | Manifest met gewijzigde versie of onbekende sleutel | `Updatemanifest geweigerd`; niets geïnstalleerd | [ ] | [ ] | [ ] | [ ] |
+| 28 | Duur en stack van de handtekeningcontrole | Geen WDT-reset; noteer `max_alloc` ervoor en erna | [ ] | [ ] | [ ] | [ ] |
+| 29 | Rollback: na een update de WiFi 6 minuten uitschakelen zonder in te loggen | Vorige versie start; *Systeem* toont dat de update is teruggedraaid | n.v.t. | n.v.t. | [ ] | [ ] |
+| 30 | Rollback: binnen 60 s na een update de stroom onderbreken | Vorige versie start | n.v.t. | n.v.t. | [ ] | [ ] |
+| 31 | Update via de hotspot terwijl het WiFi-netwerk weg is, daarna inloggen | Update blijft actief | n.v.t. | n.v.t. | [ ] | [ ] |
+| 32 | Stroomuitval tijdens het downloaden of uploaden van een update | Huidige versie start | [ ] | n.v.t. | [ ] | [ ] |
+| 33 | Stroomuitval in de eerste seconden na de herstart van een update | Noteer het gedrag; ESP8266 kan herstel via USB nodig hebben | [ ] | n.v.t. | n.v.t. | n.v.t. |
+| 34 | Inloggen (Digest) in Edge, Chrome, Firefox, Safari/iOS en Android, ook via de hotspot | Werkt; na 5 foute pogingen volgt een blokkade | [ ] | [ ] | [ ] | [ ] |
+| 35 | `curl -u` en `curl --digest` op `/api/status` | Beide geven `200` | [ ] | [ ] | [ ] | [ ] |
+| 36 | API-server die 60 s niet antwoordt, interval 30 s | ESP32: metingen en webinterface lopen door. ESP8266: vertraagd, maar het raster blijft gelijk | [ ] | [ ] | [ ] | [ ] |
+| 37 | Meetbuffer aan, WiFi 2 uur uit | Nieuwste meting eerst, daarna alle oude met de juiste `measured_at` | [ ] | [ ] | [ ] | [ ] |
+| 38 | Meetbuffer aan, tijdens een storing herstarten via de webinterface | Metingen blijven behouden; `/telemetry.buf` wordt eenmalig gebruikt | [ ] | [ ] | [ ] | [ ] |
+| 39 | HTTPS-verzending met een volle meetbuffer | Geen TLS- of geheugenfouten | [ ] | [ ] | [ ] | [ ] |
+
+## Langdurige soak test (30–90 dagen)
+
+De automatische simulatie (`test/test_app_simulation`) doorloopt 90 dagen met duizenden storingen, maar bootst TLS, geheugen, radio en flash na. Zij vervangt deze test niet.
 
 Voer op minimaal één exemplaar per actief bordtype (`esp8266_nodemcu`, `esp32dev`, `esp32s3`, en indien ingezet `esp8266_1m`) een onafgebroken duurtest uit van **minimaal 50 dagen** (zodat de 49,7-daagse `millis()`-overflow daadwerkelijk wordt gepasseerd!):
 
-1. **Interval:** 60 s of 300 s naar een echte HTTPS-API (met HMAC ingeschakeld).
-2. **Log elke dag:** `uptime_s`, `free_heap`, `max_alloc`, `heap_frag`, `reset_reason`, `wifi_disconnects`, `tx_ok`, `tx_fail`, `ntp_status`.
+1. **Interval:** 60 s of 300 s naar een echte HTTPS-API (met HMAC ingeschakeld). Zet op één exemplaar per bordtype de meetbuffer aan.
+   - **30 dagen:** minimum vóór brede uitrol. **50 dagen:** voorbij de `millis()`-overloop. **90 dagen:** aanbevolen voor kritische installaties.
+   - **Verstoringen:** schakel het accesspoint met een tijdschakelaar minstens 10× per dag uit (1–30 minuten), blokkeer wekelijks een dag DNS, NTP en de API na elkaar, en koppel wekelijks de sensor een uur los.
+2. **Log elke dag:** `uptime_s`, `free_heap`, `max_alloc`, `heap_frag`, `reset_reason`, `wifi_disconnects`, `tx_ok`, `tx_fail`, `ntp_status`, `missed_measurements`, `buffer_count`, `buffer_dropped`.
 3. **Acceptatiecriteria soak test:**
    - `uptime_s` loopt continu door voorbij **4.294.967 s (49,7 dagen)** zonder terug te springen naar 0.
    - `free_heap` en `max_alloc` vertonen **geen** monotoon dalende trend (geen memory leak).

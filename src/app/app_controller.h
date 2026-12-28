@@ -3,11 +3,14 @@
 #include <cstdint>
 #include <string>
 
+#include "app/interval_scheduler.h"
 #include "app/serial_cmd.h"
 #include "config/config_store.h"
 #include "diagnostics/diag_log.h"
 #include "network/network_manager.h"
 #include "sensors/temp_service.h"
+#include "telemetry/http_worker.h"
+#include "telemetry/telemetry_buffer.h"
 #include "telemetry/telemetry_client.h"
 #include "web/web_server_app.h"
 
@@ -20,7 +23,27 @@ class AppController {
   void loop();
 
  private:
-  SendAttemptResult performMeasurementAndMaybeSend(bool forceSend);
+  enum class TxKind : uint8_t { Live, Test, Backlog };
+
+  // Measuring: runs on its own fixed schedule, independent of the network.
+  bool measure(std::string& outError);
+  void runScheduledMeasurement();
+
+  // Sending: at most one request at a time; the newest measurement goes before the backlog.
+  void sendNext();
+  void startRequest(TxKind kind, const TelemetrySample& sample);
+  void pollTransfer();
+  void finishTransfer(HttpResponse& res);
+  void finishTestSend(const SendAttemptResult& result);
+  void requeueInFlightSample();
+  void keepForLater(const TelemetrySample& sample);
+
+  // Offline buffer
+  void applyBufferConfig();
+  void restoreBuffer();
+  void persistBuffer();
+  void restartControlled(const std::string& reason);
+
   __attribute__((noinline)) void writePreTxSnapshot(const DeviceConfig& cfg,
                                                     const std::string& deviceId,
                                                     uint32_t heapBefore);
@@ -49,8 +72,28 @@ class AppController {
   bool testSendHasResult_ = false;
   SendAttemptResult lastTestSendResult_;
 
-  uint32_t lastIntervalStartMs_ = 0;
-  uint32_t nextSendMs_ = 0;
+  IntervalScheduler schedule_;
+  TelemetryBuffer buffer_;
+  HttpWorker http_;
+
+  // Newest measurement that still has to be sent
+  bool livePending_ = false;
+  TelemetrySample live_;
+  uint32_t liveTakenMs_ = 0;
+  uint32_t nextLiveMs_ = 0;
+  uint32_t nextBacklogMs_ = 0;
+
+  // Request handed to http_
+  TxKind txKind_ = TxKind::Live;
+  TelemetrySample txSample_;
+  uint32_t txTakenMs_ = 0;
+  uint32_t txBufferSeq_ = 0;
+  uint32_t txHeapBefore_ = 0;
+  bool txSampleObsolete_ = false;  // Device id changed while the request was running
+
+  std::string activeDeviceId_;
+  bool wifiMissingLogged_ = false;
+
   uint32_t lastLoopStartUs_ = 0;
   uint32_t loopSamples_ = 0;
   uint32_t minLoopMicros_ = 0xFFFFFFFFUL;
@@ -61,6 +104,7 @@ class AppController {
 #endif
   bool initialReadDone_ = false;
   bool otaPendingVerify_ = false;
+  bool otaRolledBack_ = false;
   uint32_t bootMs_ = 0;
   uint32_t lastHeapSampleMs_ = 0;
   uint32_t minFreeHeap_ = 0xFFFFFFFFUL;

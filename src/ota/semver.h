@@ -24,7 +24,8 @@ int compareSemVer(const SemVer& a, const SemVer& b);
 bool isNewerVersion(const std::string& current, const std::string& candidate);
 
 // Builds effective manifest URL from base URL or explicit .json URL and channel.
-// Example: base "https://domein.nl/ota" + "beta" -> "https://domein.nl/ota/beta.json".
+// Example: base "https://domein.nl/ota" + "beta" -> "https://domein.nl/ota/beta-v2.json"
+// (signed v2 manifest; the unsigned stable.json/beta.json only serve firmware before OTN-1.5.3).
 std::string resolveManifestUrl(const std::string& configuredUrl, const std::string& channel);
 
 }  // namespace ota

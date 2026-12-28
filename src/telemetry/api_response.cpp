@@ -223,18 +223,6 @@ uint32_t computeRetryDelayMs(ApiErrorKind kind, uint8_t consecutiveFailures,
   return baseMs + jitterMs;
 }
 
-uint32_t advanceScheduleTargetMs(uint32_t prevTargetMs, uint32_t nowMs, uint32_t intervalMs) {
-  if (intervalMs == 0) {
-    intervalMs = 1000UL;
-  }
-  const uint32_t next = prevTargetMs + intervalMs;
-  if (static_cast<int32_t>(next - nowMs) <= 0) {
-    // Behind by a full interval or more: avoid back-to-back catch-up bursts.
-    return nowMs + intervalMs;
-  }
-  return next;
-}
-
 const char* apiErrorKindToString(ApiErrorKind kind) {
   switch (kind) {
     case ApiErrorKind::None: return "none";

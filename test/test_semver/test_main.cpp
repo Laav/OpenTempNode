@@ -21,12 +21,17 @@ void test_semver_comparison_and_prerelease() {
 }
 
 void test_resolve_manifest_url() {
-  TEST_ASSERT_EQUAL_STRING("https://domein.nl/ota/stable.json",
+  TEST_ASSERT_EQUAL_STRING("https://domein.nl/ota/stable-v2.json",
                            resolveManifestUrl("https://domein.nl/ota", "stable").c_str());
-  TEST_ASSERT_EQUAL_STRING("https://domein.nl/ota/beta.json",
+  TEST_ASSERT_EQUAL_STRING("https://domein.nl/ota/beta-v2.json",
                            resolveManifestUrl("https://domein.nl/ota/", "beta").c_str());
   TEST_ASSERT_EQUAL_STRING("https://domein.nl/custom.json",
                            resolveManifestUrl("https://domein.nl/custom.json", "beta").c_str());
+  // Explicit legacy manifest URLs move to the signed manifest next to them.
+  TEST_ASSERT_EQUAL_STRING("https://domein.nl/ota/stable-v2.json",
+                           resolveManifestUrl("https://domein.nl/ota/stable.json", "stable").c_str());
+  TEST_ASSERT_EQUAL_STRING("https://domein.nl/ota/beta-v2.json",
+                           resolveManifestUrl("https://domein.nl/ota/beta-v2.json", "beta").c_str());
 }
 
 int main() {

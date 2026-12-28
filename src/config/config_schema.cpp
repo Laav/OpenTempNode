@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "app_version.h"
+#include "flash_string.h"
 
 namespace otn {
 
@@ -65,6 +66,7 @@ void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg.apiUseHmac = false;
   cfg.intervalSec = defaults::kDefaultIntervalSec;
   cfg.timeoutSec = defaults::kDefaultTimeoutSec;
+  cfg.bufferEnabled = false;
   cfg.adminUser = "admin";
   cfg.adminPassword = "";
   cfg.otaManifestUrl = defaults::kDefaultOtaManifestUrl;
@@ -250,6 +252,7 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
   doc["api_hmac"] = cfg.apiUseHmac;
   doc["interval_sec"] = cfg.intervalSec;
   doc["timeout_sec"] = cfg.timeoutSec;
+  doc["buffer_enabled"] = cfg.bufferEnabled;
 
   doc["admin_user"] = cfg.adminUser;
   doc["admin_password_set"] = !cfg.adminPassword.empty();
@@ -294,6 +297,7 @@ bool serializeConfigExportJson(const DeviceConfig& cfg, std::string& outJson) {
   doc["api_hmac"] = cfg.apiUseHmac;
   doc["interval_sec"] = cfg.intervalSec;
   doc["timeout_sec"] = cfg.timeoutSec;
+  doc["buffer_enabled"] = cfg.bufferEnabled;
   doc["admin_user"] = cfg.adminUser;
   doc["ota_manifest_url"] = cfg.otaManifestUrl;
   doc["ota_check_enabled"] = cfg.otaCheckEnabled;
@@ -315,51 +319,51 @@ bool deserializeConfigImportJson(const std::string& json, DeviceConfig& cfg,
     return false;
   }
   if (!doc.is<JsonObject>()) {
-    outError = "Importbestand moet een JSON-object zijn";
+    OTN_ASSIGN(outError, "Importbestand moet een JSON-object zijn");
     return false;
   }
 
   // Validate explicit config_version (reject incompatible future versions).
   if (!doc["config_version"].isNull()) {
     if (!doc["config_version"].is<int>()) {
-      outError = "Ongeldig type voor config_version (getal verwacht)";
+      OTN_ASSIGN(outError, "Ongeldig type voor config_version (getal verwacht)");
       return false;
     }
     const int cv = doc["config_version"].as<int>();
     if (cv < 1) {
-      outError = "Ongeldige config_version";
+      OTN_ASSIGN(outError, "Ongeldige config_version");
       return false;
     }
     if (cv > static_cast<int>(defaults::kConfigExportVersion)) {
-      outError = "Niet-ondersteunde toekomstige config_version (werk eerst de firmware bij)";
+      OTN_ASSIGN(outError, "Niet-ondersteunde toekomstige config_version (werk eerst de firmware bij)");
       return false;
     }
   } else if (!doc["schema_version"].isNull()) {
     if (!doc["schema_version"].is<int>() || doc["schema_version"].as<int>() > kConfigSchemaVersion) {
-      outError = "Niet-ondersteunde schema_version in importbestand";
+      OTN_ASSIGN(outError, "Niet-ondersteunde schema_version in importbestand");
       return false;
     }
-    if (outWarning) *outWarning = "Geen config_version gevonden; legacy formaat gemigreerd naar versie 1";
+    if (outWarning) OTN_ASSIGN(*outWarning, "Geen config_version gevonden; legacy formaat gemigreerd naar versie 1");
   }
 
   // Strict type checks for present known non-secret fields.
   auto requireBool = [&](const char* k) -> bool {
     if (!doc[k].isNull() && !doc[k].is<bool>()) {
-      outError = std::string("Ongeldig datatype (boolean verwacht) voor ") + k;
+      outError = OTN_STR("Ongeldig datatype (boolean verwacht) voor ") + k;
       return false;
     }
     return true;
   };
   auto requireStr = [&](const char* k) -> bool {
     if (!doc[k].isNull() && !doc[k].is<const char*>()) {
-      outError = std::string("Ongeldig datatype (tekst verwacht) voor ") + k;
+      outError = OTN_STR("Ongeldig datatype (tekst verwacht) voor ") + k;
       return false;
     }
     return true;
   };
   auto requireNum = [&](const char* k) -> bool {
     if (!doc[k].isNull() && !doc[k].is<float>() && !doc[k].is<int>() && !doc[k].is<uint32_t>()) {
-      outError = std::string("Ongeldig datatype (getal verwacht) voor ") + k;
+      outError = OTN_STR("Ongeldig datatype (getal verwacht) voor ") + k;
       return false;
     }
     return true;
@@ -367,7 +371,7 @@ bool deserializeConfigImportJson(const std::string& json, DeviceConfig& cfg,
   auto requireInt = [&](const char* k) -> bool {
     if (doc[k].isNull()) return true;
     if (!doc[k].is<long>() && !doc[k].is<uint32_t>() && !doc[k].is<int>()) {
-      outError = std::string("Ongeldig datatype (geheel getal verwacht) voor ") + k;
+      outError = OTN_STR("Ongeldig datatype (geheel getal verwacht) voor ") + k;
       return false;
     }
     return true;
@@ -378,6 +382,7 @@ bool deserializeConfigImportJson(const std::string& json, DeviceConfig& cfg,
       !requireStr("auth_mode") || !requireStr("admin_user") || !requireStr("ota_manifest_url") ||
       !requireStr("ota_channel") || !requireStr("ntp_server_1") || !requireStr("ntp_server_2") ||
       !requireBool("api_enabled") || !requireBool("api_https") || !requireBool("api_hmac") ||
+      !requireBool("buffer_enabled") ||
       !requireBool("ota_check_enabled") || !requireBool("ota_report_header") ||
       !requireInt("onewire_pin") || !requireInt("i2c_sda_pin") || !requireInt("i2c_scl_pin") ||
       !requireInt("api_port") || !requireInt("interval_sec") || !requireInt("timeout_sec") ||
@@ -425,7 +430,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
     return false;
   }
   if (!doc.is<JsonObject>()) {
-    outError = "Configuratie moet een JSON-object zijn";
+    OTN_ASSIGN(outError, "Configuratie moet een JSON-object zijn");
     return false;
   }
 
@@ -442,7 +447,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
     std::string candidateHost = trimCopy(doc["api_host"].as<const char*>());
     if (!candidateHost.empty() && !isValidHost(candidateHost)) {
       if (strictValidation) {
-        outError = "Ongeldig serveradres (gebruik domeinnaam of IP zonder http://)";
+        OTN_ASSIGN(outError, "Ongeldig serveradres (gebruik domeinnaam of IP zonder http://)");
         return false;
       }
       appendWarn("ongeldig api_host gewist");
@@ -455,7 +460,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
     std::string url = trimCopy(doc["ota_manifest_url"].as<const char*>());
     if (!url.empty() && url.rfind("https://", 0) != 0) {
       if (strictValidation) {
-        outError = "OTA manifest URL moet beginnen met https://";
+        OTN_ASSIGN(outError, "OTA manifest URL moet beginnen met https://");
         return false;
       }
       appendWarn("ongeldige ota_manifest_url gewist");
@@ -472,7 +477,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
     const int p = doc["onewire_pin"].as<int>();
     if (p < 0 || p > 255 || !isValidGpioPin(static_cast<uint8_t>(p), currentPinProfile(), false)) {
       if (strictValidation) {
-        outError = "Ongeldige sensor GPIO-pin voor dit hardwaretype";
+        OTN_ASSIGN(outError, "Ongeldige sensor GPIO-pin voor dit hardwaretype");
         return false;
       }
       appendWarn("ongeldige onewire_pin teruggezet naar standaard");
@@ -485,7 +490,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
     const int p = doc["i2c_sda_pin"].as<int>();
     if (p < 0 || p > 255 || !isValidGpioPin(static_cast<uint8_t>(p), currentPinProfile(), true)) {
       if (strictValidation) {
-        outError = "Ongeldige I2C SDA-pin voor dit hardwaretype";
+        OTN_ASSIGN(outError, "Ongeldige I2C SDA-pin voor dit hardwaretype");
         return false;
       }
       appendWarn("ongeldige i2c_sda_pin teruggezet naar standaard");
@@ -498,7 +503,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
     const int p = doc["i2c_scl_pin"].as<int>();
     if (p < 0 || p > 255 || !isValidGpioPin(static_cast<uint8_t>(p), currentPinProfile(), true)) {
       if (strictValidation) {
-        outError = "Ongeldige I2C SCL-pin voor dit hardwaretype";
+        OTN_ASSIGN(outError, "Ongeldige I2C SCL-pin voor dit hardwaretype");
         return false;
       }
       appendWarn("ongeldige i2c_scl_pin teruggezet naar standaard");
@@ -510,7 +515,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if ((doc["i2c_sda_pin"].is<int>() || doc["i2c_scl_pin"].is<int>()) &&
       next.i2cSdaPin == next.i2cSclPin) {
     if (strictValidation) {
-      outError = "I2C SDA- en SCL-pin mogen niet gelijk zijn";
+      OTN_ASSIGN(outError, "I2C SDA- en SCL-pin mogen niet gelijk zijn");
       return false;
     }
     appendWarn("gelijke I2C SDA/SCL teruggezet naar standaard");
@@ -542,7 +547,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if (!doc["wifi_tx_power"].isNull()) {
     if (!doc["wifi_tx_power"].is<int>()) {
       if (strictValidation) {
-        outError = "Ongeldige waarde voor WiFi-zendvermogen";
+        OTN_ASSIGN(outError, "Ongeldige waarde voor WiFi-zendvermogen");
         return false;
       }
       appendWarn("ongeldig wifi_tx_power teruggezet naar standaard");
@@ -551,7 +556,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
       const int pwr = doc["wifi_tx_power"].as<int>();
       if (pwr < 0 || pwr > 255 || !isValidWifiTxPower(static_cast<uint8_t>(pwr))) {
         if (strictValidation) {
-          outError = "Ongeldige waarde voor WiFi-zendvermogen (kies 0, 8, 11, 13, 15, 17 of 19 dBm)";
+          OTN_ASSIGN(outError, "Ongeldige waarde voor WiFi-zendvermogen (kies 0, 8, 11, 13, 15, 17 of 19 dBm)");
           return false;
         }
         appendWarn("ongeldig wifi_tx_power teruggezet naar standaard");
@@ -572,7 +577,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if (!doc["api_port"].isNull()) {
     if (!doc["api_port"].is<int>()) {
       if (strictValidation) {
-        outError = "Ongeldige API-poort (1-65535)";
+        OTN_ASSIGN(outError, "Ongeldige API-poort (1-65535)");
         return false;
       }
       appendWarn("ongeldige api_port teruggezet naar standaard");
@@ -581,7 +586,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
       const long port = doc["api_port"].as<long>();
       if (port < 1 || port > 65535) {
         if (strictValidation) {
-          outError = "API-poort moet tussen 1 en 65535 liggen";
+          OTN_ASSIGN(outError, "API-poort moet tussen 1 en 65535 liggen");
           return false;
         }
         appendWarn("api_port buiten bereik teruggezet naar standaard");
@@ -607,10 +612,11 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   }
   if (doc["auth_mode"].is<const char*>()) next.authMode = doc["auth_mode"].as<const char*>();
   if (doc["api_hmac"].is<bool>()) next.apiUseHmac = doc["api_hmac"].as<bool>();
+  if (doc["buffer_enabled"].is<bool>()) next.bufferEnabled = doc["buffer_enabled"].as<bool>();
   if (!doc["interval_sec"].isNull()) {
     if (!doc["interval_sec"].is<int>() && !doc["interval_sec"].is<uint32_t>()) {
       if (strictValidation) {
-        outError = "Ongeldig meetinterval (30-86400 sec)";
+        OTN_ASSIGN(outError, "Ongeldig meetinterval (30-86400 sec)");
         return false;
       }
       appendWarn("ongeldig interval_sec teruggezet naar standaard");
@@ -620,7 +626,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
       if (iv < static_cast<long>(defaults::kMinIntervalSec) ||
           iv > static_cast<long>(defaults::kMaxIntervalSec)) {
         if (strictValidation) {
-          outError = "Meetinterval moet tussen 30 en 86400 seconden liggen";
+          OTN_ASSIGN(outError, "Meetinterval moet tussen 30 en 86400 seconden liggen");
           return false;
         }
         appendWarn("interval_sec begrensd op 30-86400");
@@ -635,7 +641,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if (!doc["timeout_sec"].isNull()) {
     if (!doc["timeout_sec"].is<int>()) {
       if (strictValidation) {
-        outError = "Ongeldige HTTP time-out (3-60 sec)";
+        OTN_ASSIGN(outError, "Ongeldige HTTP time-out (3-60 sec)");
         return false;
       }
       appendWarn("ongeldige timeout_sec teruggezet naar standaard");
@@ -645,7 +651,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
       if (to < static_cast<long>(defaults::kMinTimeoutSec) ||
           to > static_cast<long>(defaults::kMaxTimeoutSec)) {
         if (strictValidation) {
-          outError = "HTTP time-out moet tussen 3 en 60 seconden liggen";
+          OTN_ASSIGN(outError, "HTTP time-out moet tussen 3 en 60 seconden liggen");
           return false;
         }
         appendWarn("timeout_sec begrensd op 3-60");
@@ -702,7 +708,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if (!doc["ota_check_days"].isNull()) {
     if (!doc["ota_check_days"].is<int>()) {
       if (strictValidation) {
-        outError = "Controle-interval moet een geheel getal tussen 1 en 93 dagen zijn";
+        OTN_ASSIGN(outError, "Controle-interval moet een geheel getal tussen 1 en 93 dagen zijn");
         return false;
       }
       appendWarn("ongeldige ota_check_days teruggezet naar standaard");
@@ -712,7 +718,7 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
       if (d < static_cast<int>(defaults::kMinOtaCheckDays) ||
           d > static_cast<int>(defaults::kMaxOtaCheckDays)) {
         if (strictValidation) {
-          outError = "Controle-interval moet tussen 1 en 93 dagen liggen";
+          OTN_ASSIGN(outError, "Controle-interval moet tussen 1 en 93 dagen liggen");
           return false;
         }
         appendWarn("ota_check_days begrensd op 1-93");

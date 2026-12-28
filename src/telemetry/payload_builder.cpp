@@ -70,6 +70,11 @@ bool buildCompatV1Payload(const CompatMeasurement& m, std::string& outJson) {
   doc["wifi_ssid"] = m.wifiSsid;
   doc["uptime_s"] = m.uptimeSec;
 
+  if (m.measuredAtEpoch > 0) {
+    doc["measured_at"] = m.measuredAtEpoch;
+    doc["buffered"] = m.buffered;
+  }
+
   JsonArray values = doc["sensordatavalues"].to<JsonArray>();
 
   auto addValue = [&](const char* type, const std::string& val) {
@@ -99,11 +104,13 @@ bool buildCompatV1Payload(const CompatMeasurement& m, std::string& outJson) {
   } else {
     addValue("DS18B20_temperature", tempBuf);
   }
-  addValue("samples", std::to_string(m.loopSamples));
-  addValue("min_micro", std::to_string(m.minLoopMicros));
-  addValue("max_micro", std::to_string(m.maxLoopMicros));
+  if (!m.buffered) {
+    addValue("samples", std::to_string(m.loopSamples));
+    addValue("min_micro", std::to_string(m.minLoopMicros));
+    addValue("max_micro", std::to_string(m.maxLoopMicros));
+  }
   addValue("interval", std::to_string(m.intervalMs));
-  addValue("signal", std::to_string(m.rssiDbm));
+  if (!m.buffered) addValue("signal", std::to_string(m.rssiDbm));
 
   outJson.clear();
   return serializeJson(doc, outJson) > 0;

@@ -1,6 +1,6 @@
 {
   "name": "OpenTempNode Firmware",
-  "version": "OTN-1.5.0",
+  "version": "OTN-1.5.3",
   "new_install_prompt_erase": true,
   "new_install_improv_wait_time": 0,
   "builds": [

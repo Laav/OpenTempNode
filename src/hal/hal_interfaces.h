@@ -84,14 +84,18 @@ HttpResponse httpGet(bool useHttps, const std::string& url, uint16_t timeoutSec)
 // OTA helpers (ESP32 supports native dual-slot rollback; ESP8266 returns no-op)
 bool hasPendingOtaVerify();
 bool confirmOtaValid();
+// Reboots into the previous firmware. Only returns when no valid previous firmware exists.
 void rejectOtaAndRollback();
+// True when the inactive slot holds an update that failed its health check or crashed.
+bool wasOtaRolledBack();
 bool supportsOta();
 bool supportsHardwareRollback();
 std::string getActivePartitionName();
 
-// Optional pull-OTA update from an HTTPS URL (verified TLS)
+// Pull-OTA from an HTTPS URL (verified TLS). SHA-256 and size must come from a manifest whose
+// signature has been verified; the image is only activated when both match.
 bool performPullOta(const std::string& url, const std::string& expectedSha256Hex,
-                    uint16_t timeoutSec, std::string& outError);
+                    uint32_t expectedSizeBytes, uint16_t timeoutSec, std::string& outError);
 
 }  // namespace hal
 }  // namespace otn

@@ -2,24 +2,19 @@
 
 #include <ArduinoJson.h>
 #include <algorithm>
-#include <cctype>
 #include <cstring>
 
 #include "ota/fw_image_check.h"
+#include "ota/semver.h"
+#include "flash_string.h"
 
 namespace otn {
 namespace ota {
 
 namespace {
 
-int base64CharValue(char c) {
-  if (c >= 'A' && c <= 'Z') return c - 'A';
-  if (c >= 'a' && c <= 'z') return (c - 'a') + 26;
-  if (c >= '0' && c <= '9') return (c - '0') + 52;
-  if (c == '+') return 62;
-  if (c == '/') return 63;
-  return -1;
-}
+constexpr char kTrailerMagic[8] = {'O', 'T', 'N', 'S', 'I', 'G', '1', '\0'};
+constexpr size_t kMaxManifestBuilds = 8;
 
 bool checkDerPositiveInt(const uint8_t* data, size_t totalLen, size_t& pos) {
   if (pos + 2 > totalLen || data[pos] != 0x02) return false;
@@ -33,10 +28,100 @@ bool checkDerPositiveInt(const uint8_t* data, size_t totalLen, size_t& pos) {
   return true;
 }
 
+// Signed strings are limited to printable ASCII without '"' and '\\', so the canonical JSON never
+// needs escaping and the firmware and tools/ota_sign.py always produce the same bytes.
+bool isCanonicalSafe(const std::string& s, size_t maxLen) {
+  if (s.empty() || s.size() > maxLen) return false;
+  for (char c : s) {
+    if (c < 0x21 || c > 0x7E || c == '"' || c == '\\') return false;
+  }
+  return true;
+}
+
+// Reads a NUL-padded field; rejects missing terminators, non-zero padding and unsafe characters.
+bool readPaddedField(const uint8_t* p, size_t width, std::string& out) {
+  size_t len = 0;
+  while (len < width && p[len] != 0) ++len;
+  if (len == width) return false;
+  for (size_t i = len; i < width; ++i) {
+    if (p[i] != 0) return false;
+  }
+  out.assign(reinterpret_cast<const char*>(p), len);
+  return isCanonicalSafe(out, width);
+}
+
+int hexNibble(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+OtaSigStatus toSigStatus(security::EcdsaResult result) {
+  switch (result) {
+    case security::EcdsaResult::Valid: return OtaSigStatus::Valid;
+    case security::EcdsaResult::Unavailable: return OtaSigStatus::Unavailable;
+    default: return OtaSigStatus::InvalidSignature;
+  }
+}
+
 }  // namespace
 
-bool isSignatureEnforcementEnabled() {
-  return false;
+std::string otaSigStatusMessage(OtaSigStatus status) {
+  switch (status) {
+    case OtaSigStatus::Valid: return "Handtekening geldig";
+    case OtaSigStatus::InvalidFormat: return OTN_STR("Handtekening of manifest heeft een ongeldig formaat");
+    case OtaSigStatus::UnknownKey: return OTN_STR("Ondertekend met een onbekende sleutel");
+    case OtaSigStatus::RevokedKey: return OTN_STR("Ondertekend met een ingetrokken sleutel");
+    case OtaSigStatus::InvalidSignature: return OTN_STR("Digitale handtekening klopt niet");
+    case OtaSigStatus::WrongHardware: return OTN_STR("Firmware is ondertekend voor ander hardwaretype");
+    case OtaSigStatus::WrongChannel: return OTN_STR("Manifest is ondertekend voor een ander updatekanaal");
+    case OtaSigStatus::Missing:
+      return OTN_STR("Geen digitale handtekening gevonden (firmware ouder dan OTN-1.5.3 kan alleen via USB)");
+    case OtaSigStatus::Unavailable: return OTN_STR("Handtekening kon niet worden gecontroleerd (te weinig geheugen)");
+  }
+  return OTN_STR("Handtekening ongeldig");
+}
+
+const SignedManifestBuildEntry* SignedManifestV2::findBuild(const std::string& hwName) const {
+  for (const auto& b : builds) {
+    if (b.hwName == hwName) return &b;
+  }
+  return nullptr;
+}
+
+bool parseSignedManifestV2(const std::string& json, SignedManifestV2& out) {
+  out = SignedManifestV2{};
+  JsonDocument doc;
+  if (deserializeJson(doc, json) || !doc.is<JsonObject>()) return false;
+  if (!doc["schema"].is<uint16_t>() || !doc["version"].is<const char*>() ||
+      !doc["channel"].is<const char*>() || !doc["issued_at"].is<uint32_t>() ||
+      !doc["key_id"].is<const char*>() || !doc["builds"].is<JsonObject>() ||
+      !doc["signature_ecdsa_p256_sha256"].is<const char*>()) {
+    return false;
+  }
+  out.schema = doc["schema"].as<uint16_t>();
+  out.version = doc["version"].as<const char*>();
+  out.channel = doc["channel"].as<const char*>();
+  out.issuedAtEpoch = doc["issued_at"].as<uint32_t>();
+  out.keyId = doc["key_id"].as<const char*>();
+  out.signatureBase64 = doc["signature_ecdsa_p256_sha256"].as<const char*>();
+  const JsonObject builds = doc["builds"].as<JsonObject>();
+  if (builds.size() == 0 || builds.size() > kMaxManifestBuilds) return false;
+  for (JsonPair kv : builds) {
+    const JsonObject b = kv.value().as<JsonObject>();
+    if (b.isNull() || !b["url"].is<const char*>() || !b["sha256"].is<const char*>() ||
+        !b["size"].is<uint32_t>()) {
+      return false;
+    }
+    SignedManifestBuildEntry entry;
+    entry.hwName = kv.key().c_str();
+    entry.url = b["url"].as<const char*>();
+    entry.sha256Hex = b["sha256"].as<const char*>();
+    entry.sizeBytes = b["size"].as<uint32_t>();
+    out.builds.push_back(entry);
+  }
+  return true;
 }
 
 std::string buildCanonicalManifestV2Payload(const SignedManifestV2& manifest) {
@@ -66,51 +151,6 @@ std::string buildCanonicalManifestV2Payload(const SignedManifestV2& manifest) {
   return out;
 }
 
-bool decodeBase64Strict(const std::string& input, std::vector<uint8_t>& out) {
-  out.clear();
-  if (input.empty() || (input.size() % 4) != 0) return false;
-
-  const size_t n = input.size();
-  out.reserve((n / 4) * 3);
-
-  for (size_t i = 0; i < n; i += 4) {
-    const char c0 = input[i];
-    const char c1 = input[i + 1];
-    const char c2 = input[i + 2];
-    const char c3 = input[i + 3];
-
-    const int v0 = base64CharValue(c0);
-    const int v1 = base64CharValue(c1);
-    if (v0 < 0 || v1 < 0) return false;
-
-    const bool pad2 = (c2 == '=');
-    const bool pad3 = (c3 == '=');
-    if (pad2 && !pad3) return false;
-    if ((pad2 || pad3) && (i + 4 != n)) return false;
-
-    const int v2 = pad2 ? 0 : base64CharValue(c2);
-    const int v3 = pad3 ? 0 : base64CharValue(c3);
-    if (v2 < 0 || v3 < 0) return false;
-
-    out.push_back(static_cast<uint8_t>((v0 << 2) | (v1 >> 4)));
-    if (!pad2) {
-      out.push_back(static_cast<uint8_t>(((v1 & 0x0F) << 4) | (v2 >> 2)));
-    } else if ((v1 & 0x0F) != 0) {
-      // Non-canonical trailing pad bits.
-      out.clear();
-      return false;
-    }
-    if (!pad3) {
-      out.push_back(static_cast<uint8_t>(((v2 & 0x03) << 6) | v3));
-    } else if (!pad2 && (v2 & 0x03) != 0) {
-      // Non-canonical trailing pad bits.
-      out.clear();
-      return false;
-    }
-  }
-  return true;
-}
-
 bool validateEcdsaDerSignatureStructure(const uint8_t* der, size_t len) {
   if (!der || len < 8 || len > 72) return false;
   if (der[0] != 0x30) return false;
@@ -122,49 +162,154 @@ bool validateEcdsaDerSignatureStructure(const uint8_t* der, size_t len) {
   return pos == len;
 }
 
-OtaSigStatus findTrustedKey(const std::string& keyId, uint32_t nowEpoch,
-                            const TrustedPublicKey* keys, size_t keyCount,
-                            const TrustedPublicKey*& outKey) {
-  outKey = nullptr;
-  if (keyId.empty() || !keys || keyCount == 0) return OtaSigStatus::UnknownKey;
-  for (size_t i = 0; i < keyCount; ++i) {
-    if (keys[i].keyId && keyId == keys[i].keyId) {
-      if (keys[i].revoked) return OtaSigStatus::RevokedKey;
-      if (keys[i].notBeforeEpoch > 0 && nowEpoch < keys[i].notBeforeEpoch) {
-        return OtaSigStatus::UnknownKey;
-      }
-      if (keys[i].uncompressedPoint[0] != 0x04) return OtaSigStatus::InvalidFormat;
-      outKey = &keys[i];
-      return OtaSigStatus::Valid;
+bool ecdsaDerToRaw(const uint8_t* der, size_t len, uint8_t out[security::kP256SignatureBytes]) {
+  if (!validateEcdsaDerSignatureStructure(der, len)) return false;
+  std::memset(out, 0, security::kP256SignatureBytes);
+  size_t pos = 2;
+  for (size_t part = 0; part < 2; ++part) {
+    size_t intLen = der[pos + 1];
+    const uint8_t* value = der + pos + 2;
+    pos += 2 + intLen;
+    if (value[0] == 0x00) {
+      ++value;
+      --intLen;
     }
+    if (intLen > 32) return false;
+    std::memcpy(out + part * 32 + (32 - intLen), value, intLen);
+  }
+  return true;
+}
+
+OtaSigStatus findTrustedKey(const std::string& keyId, const TrustedPublicKey* keys, size_t keyCount,
+                            uint8_t outPoint[security::kP256PointBytes]) {
+  if (keyId.empty() || !keys) return OtaSigStatus::UnknownKey;
+  for (size_t i = 0; i < keyCount; ++i) {
+    if (!keys[i].keyId || keyId != keys[i].keyId) continue;
+    if (keys[i].revoked) return OtaSigStatus::RevokedKey;
+    const char* hex = keys[i].pointHex;
+    if (!hex || std::strlen(hex) != security::kP256PointBytes * 2) return OtaSigStatus::InvalidFormat;
+    for (size_t b = 0; b < security::kP256PointBytes; ++b) {
+      const int hi = hexNibble(hex[b * 2]);
+      const int lo = hexNibble(hex[b * 2 + 1]);
+      if (hi < 0 || lo < 0) return OtaSigStatus::InvalidFormat;
+      outPoint[b] = static_cast<uint8_t>((hi << 4) | lo);
+    }
+    return outPoint[0] == 0x04 ? OtaSigStatus::Valid : OtaSigStatus::InvalidFormat;
   }
   return OtaSigStatus::UnknownKey;
 }
 
-OtaSigStatus checkManifestV2Envelope(const SignedManifestV2& manifest, uint32_t nowEpoch,
-                                     const TrustedPublicKey* keys, size_t keyCount) {
-  if (manifest.schema != 2 || manifest.version.empty() || manifest.keyId.empty() ||
-      manifest.builds.empty() || manifest.signatureBase64.empty()) {
+OtaSigStatus verifySignedManifestV2(const SignedManifestV2& manifest,
+                                    const std::string& configuredChannel,
+                                    const TrustedPublicKey* keys, size_t keyCount) {
+  if (manifest.signatureBase64.empty()) return OtaSigStatus::Missing;
+  if (manifest.schema != 2 || !isCanonicalSafe(manifest.version, 31) ||
+      !parseSemVer(manifest.version).valid || !isCanonicalSafe(manifest.keyId, 23) ||
+      (manifest.channel != "stable" && manifest.channel != "beta") ||
+      manifest.builds.empty() || manifest.builds.size() > kMaxManifestBuilds) {
     return OtaSigStatus::InvalidFormat;
   }
   for (const auto& b : manifest.builds) {
-    if (b.hwName.empty() || b.url.rfind("https://", 0) != 0 ||
-        !isValidSha256Hex(b.sha256Hex) || b.sizeBytes == 0) {
+    if (!isCanonicalSafe(b.hwName, 23) || !isCanonicalSafe(b.url, 192) ||
+        b.url.rfind("https://", 0) != 0 || !isValidSha256Hex(b.sha256Hex) || b.sizeBytes == 0) {
       return OtaSigStatus::InvalidFormat;
     }
   }
-  std::vector<uint8_t> derSig;
-  if (!decodeBase64Strict(manifest.signatureBase64, derSig) ||
-      !validateEcdsaDerSignatureStructure(derSig.data(), derSig.size())) {
+
+  std::vector<uint8_t> der;
+  uint8_t raw[security::kP256SignatureBytes];
+  if (!decodeBase64Strict(manifest.signatureBase64, der) ||
+      !ecdsaDerToRaw(der.data(), der.size(), raw)) {
     return OtaSigStatus::InvalidFormat;
   }
-  const TrustedPublicKey* key = nullptr;
-  const OtaSigStatus keySt = findTrustedKey(manifest.keyId, nowEpoch, keys, keyCount, key);
-  if (keySt != OtaSigStatus::Valid) {
-    return keySt;
+  uint8_t point[security::kP256PointBytes];
+  const OtaSigStatus keyStatus = findTrustedKey(manifest.keyId, keys, keyCount, point);
+  if (keyStatus != OtaSigStatus::Valid) return keyStatus;
+
+  uint8_t digest[32];
+  security::Sha256 hasher;
+  hasher.update(buildCanonicalManifestV2Payload(manifest));
+  hasher.final(digest);
+  const OtaSigStatus sig = toSigStatus(security::verifyEcdsaP256(point, digest, raw));
+  if (sig != OtaSigStatus::Valid) return sig;
+
+  // Beta devices may follow a promoted stable release, but never the other way around.
+  if (manifest.channel == "beta" && configuredChannel != "beta") return OtaSigStatus::WrongChannel;
+  return OtaSigStatus::Valid;
+}
+
+OtaSigStatus verifyFirmwareTrailer(const uint8_t trailer[kFwTrailerBytes],
+                                   const uint8_t imageSha256[32], uint32_t imageSize,
+                                   const std::string& targetHwName,
+                                   const TrustedPublicKey* keys, size_t keyCount,
+                                   FirmwareTrailerInfo& outInfo) {
+  outInfo = FirmwareTrailerInfo{};
+  if (std::memcmp(trailer, kTrailerMagic, sizeof(kTrailerMagic)) != 0) return OtaSigStatus::Missing;
+  if (!readPaddedField(trailer + 8, 24, outInfo.keyId) ||
+      !readPaddedField(trailer + 32, 24, outInfo.hwName) ||
+      !readPaddedField(trailer + 56, 32, outInfo.version)) {
+    return OtaSigStatus::InvalidFormat;
   }
-  // Cryptographic ECDSA P-256 verify (BearSSL / mbedTLS) will be enabled in OTN-1.6.0.
-  return OtaSigStatus::NotImplemented;
+  outInfo.imageSize = static_cast<uint32_t>(trailer[88]) | (static_cast<uint32_t>(trailer[89]) << 8) |
+                      (static_cast<uint32_t>(trailer[90]) << 16) |
+                      (static_cast<uint32_t>(trailer[91]) << 24);
+  if ((trailer[92] | trailer[93] | trailer[94] | trailer[95]) != 0 || outInfo.imageSize != imageSize) {
+    return OtaSigStatus::InvalidFormat;
+  }
+
+  uint8_t point[security::kP256PointBytes];
+  const OtaSigStatus keyStatus = findTrustedKey(outInfo.keyId, keys, keyCount, point);
+  if (keyStatus != OtaSigStatus::Valid) return keyStatus;
+
+  uint8_t digest[32];
+  security::Sha256 hasher;
+  hasher.update(trailer, kFwTrailerSignedBytes);
+  hasher.update(imageSha256, 32);
+  hasher.final(digest);
+  const OtaSigStatus sig =
+      toSigStatus(security::verifyEcdsaP256(point, digest, trailer + kFwTrailerSignedBytes));
+  if (sig != OtaSigStatus::Valid) return sig;
+  return outInfo.hwName == targetHwName ? OtaSigStatus::Valid : OtaSigStatus::WrongHardware;
+}
+
+void FirmwareTrailerSplitter::reset() {
+  tailLen_ = 0;
+  imageBytes_ = 0;
+  hasher_ = security::Sha256();
+}
+
+bool FirmwareTrailerSplitter::emit(const uint8_t* data, size_t len, const Sink& sink) {
+  if (len == 0) return true;
+  hasher_.update(data, len);
+  imageBytes_ += static_cast<uint32_t>(len);
+  return sink(data, len);
+}
+
+bool FirmwareTrailerSplitter::feed(const uint8_t* data, size_t len, const Sink& sink) {
+  if (len >= kFwTrailerBytes) {
+    // Everything held back so far plus all but the last kFwTrailerBytes of this chunk is image.
+    if (!emit(tail_, tailLen_, sink) || !emit(data, len - kFwTrailerBytes, sink)) return false;
+    std::memcpy(tail_, data + (len - kFwTrailerBytes), kFwTrailerBytes);
+    tailLen_ = kFwTrailerBytes;
+    return true;
+  }
+  const size_t total = tailLen_ + len;
+  const size_t release = total > kFwTrailerBytes ? total - kFwTrailerBytes : 0;
+  if (!emit(tail_, release, sink)) return false;
+  std::memmove(tail_, tail_ + release, tailLen_ - release);
+  tailLen_ -= release;
+  if (len > 0) std::memcpy(tail_ + tailLen_, data, len);
+  tailLen_ += len;
+  return true;
+}
+
+OtaSigStatus FirmwareTrailerSplitter::finish(const std::string& targetHwName,
+                                             const TrustedPublicKey* keys, size_t keyCount,
+                                             FirmwareTrailerInfo& outInfo) {
+  if (tailLen_ != kFwTrailerBytes || imageBytes_ == 0) return OtaSigStatus::Missing;
+  uint8_t digest[32];
+  hasher_.final(digest);
+  return verifyFirmwareTrailer(tail_, digest, imageBytes_, targetHwName, keys, keyCount, outInfo);
 }
 
 }  // namespace ota

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <string>
 
 #if defined(OTN_TARGET_ESP8266)
@@ -15,6 +16,8 @@ using PlatformWebServer = WebServer;
 #include "diagnostics/diag_log.h"
 #include "network/network_manager.h"
 #include "ota/fw_image_check.h"
+#include "ota/ota_signature.h"
+#include "security/http_auth.h"
 #include "sensors/temp_service.h"
 #include "telemetry/telemetry_client.h"
 
@@ -39,8 +42,21 @@ struct OtaUpdateInfo {
   std::string channel;
   std::string downloadUrl;
   std::string sha256Hex;
+  uint32_t sizeBytes = 0;
   std::string message;
   uint32_t lastCheckEpoch = 0;
+};
+
+// Planning, buffer and update state shown on the status page
+struct RuntimeInfo {
+  uint32_t nextMeasurementSec = 0;
+  uint32_t missedMeasurements = 0;
+  bool sending = false;
+  uint32_t bufferCount = 0;
+  uint32_t bufferCapacity = 0;
+  uint32_t bufferDropped = 0;
+  bool otaPendingVerify = false;
+  bool otaRolledBack = false;
 };
 
 class WebServerApp {
@@ -50,6 +66,7 @@ class WebServerApp {
   using TestSendStatusProvider = std::function<TestSendStatus()>;
   using OtaCheckCallback = std::function<OtaUpdateInfo()>;
   using OtaInfoProvider = std::function<OtaUpdateInfo()>;
+  using RuntimeInfoProvider = std::function<RuntimeInfo()>;
   using HeapWatermarkProvider = std::function<void(uint32_t&, uint32_t&)>;
 
   WebServerApp(ConfigStore& configStore, NetworkManager& network, TempService& tempService,
@@ -64,7 +81,13 @@ class WebServerApp {
   void setTestSendStatusProvider(TestSendStatusProvider cb) { testSendStatusProvider_ = cb; }
   void setOnOtaCheck(OtaCheckCallback cb) { onOtaCheck_ = cb; }
   void setOtaInfoProvider(OtaInfoProvider cb) { otaInfoProvider_ = cb; }
+  // Called right before a planned restart, except after a factory reset
+  void setOnBeforeRestart(ActionCallback cb) { onBeforeRestart_ = cb; }
+  void setRuntimeInfoProvider(RuntimeInfoProvider cb) { runtimeInfoProvider_ = cb; }
   void setHeapWatermarkProvider(HeapWatermarkProvider cb) { heapWatermarkProvider_ = cb; }
+
+  // True once an administrator has logged in since boot
+  bool adminSeen() const { return adminSeen_; }
 
  private:
   bool needsInitialSetup() const;
@@ -73,9 +96,15 @@ class WebServerApp {
   bool isAuthLockedOut(uint32_t& outRetryAfterSec) const;
   void recordAuthFailure();
   void resetAuthFailures();
-  bool isAuthenticatedSilent();
+  // Checks the credentials without sending a response. Call once per request: every digest counter
+  // is only accepted once.
+  bool authenticateRequest();
+  void sendAuthFailure();
   bool checkSameOrigin();
+  bool writeOtaImage(const uint8_t* data, size_t len);
+  void finishOtaUpload();
   void abortActiveOta();
+  void scheduleRestart();
   void sendJson(int code, const std::string& json);
   void sendMessage(int code, bool ok, const std::string& msg);
   void registerRoutes();
@@ -113,19 +142,27 @@ class WebServerApp {
   OtaCheckCallback onOtaCheck_;
   OtaInfoProvider otaInfoProvider_;
   HeapWatermarkProvider heapWatermarkProvider_;
+  ActionCallback onBeforeRestart_;
+  RuntimeInfoProvider runtimeInfoProvider_;
 
   bool pendingReboot_ = false;
   uint32_t rebootAtMs_ = 0;
   bool pendingConfigApply_ = false;
   uint32_t applyConfigAtMs_ = 0;
+  security::HttpAuthenticator authenticator_;
+  security::HttpAuthResult authResult_ = security::HttpAuthResult::Missing;
+  bool adminSeen_ = false;
   uint8_t authFailCount_ = 0;
   bool authLocked_ = false;
   uint32_t authLockUntilMs_ = 0;
+  bool otaAuthorized_ = false;
   bool otaOk_ = false;
   bool otaStarted_ = false;
   bool otaHeaderChecked_ = false;
   size_t otaHeaderLen_ = 0;
   uint8_t otaHeaderBuf_[ota::kFwHeaderCheckBytes] = {};
+  uint32_t otaMaxImageBytes_ = 0;
+  std::unique_ptr<ota::FirmwareTrailerSplitter> otaSplitter_;  // Only allocated during an upload
   std::string otaError_;
 };
 

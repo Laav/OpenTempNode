@@ -1,6 +1,6 @@
 # OpenTempNode
 
-**OpenTempNode** (`OTN-1.5.2`) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**-, **DHT22/AM2302**- en **BMP280**-sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
+**OpenTempNode** (`OTN-1.5.3`) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**-, **DHT22/AM2302**- en **BMP280**-sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
 
 Direct installeren via de browser: **[OpenTempNode Firmware Flasher](https://laav.github.io/OpenTempNode/)** *(getest op Microsoft Edge)*.
 
@@ -10,10 +10,11 @@ Direct installeren via de browser: **[OpenTempNode Firmware Flasher](https://laa
 
 - **Multi-target:** één codebase voor `esp8266_nodemcu` (4 MB), `esp8266_1m` *(zonder OTA)*, `esp32dev` en `esp32s3`.
 - **Sensoren:** ondersteuning voor DS18B20, DHT22/AM2302 en BMP280 met optionele calibratie en GPIO-pinbeveiliging.
-- **Veilige API-koppeling:** HTTP en HTTPS met strikte TLS-certificaatvalidatie, configureerbare server/API-instellingen, fail-closed HMAC-ondertekening, retry-backoff en Sensor Portal / v1 JSON-compatibiliteit.
-- **Beveiliging & beheer:** WPA2-setuphotspot met uniek USB-wachtwoord, verplicht beheerwachtwoord met brute-forcebeperking, offline webinterface (licht/donker, status-favicons, compacte log) en veilige config export/import zonder geheimen.
-- **OTA-updates:** controleert op nieuwe `stable`- of `beta`-releases (alleen melden, nooit automatisch installeren), met header- en SHA-256-verificatie vóór installatie.
-- **CI & tests:** geautomatiseerde native unit tests, reproduceerbare builds en flash-/RAM-budgetcontrole via GitHub Actions.
+- **Veilige API-koppeling:** HTTP en HTTPS met strikte TLS-certificaatvalidatie, configureerbare server/API-instellingen, fail-closed HMAC-ondertekening, retry-backoff, een optionele buffer voor metingen tijdens storingen en Sensor Portal / v1 JSON-compatibiliteit.
+- **Beveiliging & beheer:** WPA2-setuphotspot met uniek USB-wachtwoord, verplicht beheerwachtwoord met brute-forcebeperking (HTTP Digest: het wachtwoord gaat niet leesbaar over het netwerk), offline webinterface (licht/donker, status-favicons, compacte log) en veilige config export/import zonder geheimen.
+- **OTA-updates:** controleert op nieuwe `stable`- of `beta`-releases (alleen melden, nooit automatisch installeren), met controle van een digitale handtekening (ECDSA P-256) vóór installatie en automatisch terugdraaien op ESP32.
+- **Vast meetschema:** een traag netwerk of een storing verschuift het meetinterval niet.
+- **CI & tests:** geautomatiseerde unit-, fuzz- en simulatietests, reproduceerbare builds en flash-/RAM-budgetcontrole via GitHub Actions.
 
 ## Aanbevolen hardware (2026/2027)
 
@@ -33,12 +34,13 @@ Direct installeren via de browser: **[OpenTempNode Firmware Flasher](https://laa
 - [Architectuur](docs/architectuur.md)
 - [Backend-aansluiting & migratie](docs/backend-migratie.md)
 - [Hardwaretestplan](docs/hardwaretestplan.md)
-- [Voorstel OTA-ondertekening](docs/ota-ondertekening-voorstel.md)
+- [OTA-ondertekening, sleutelbeheer, rollback & herstel](docs/ota-ondertekening.md)
 
 ## Zelf bouwen & testen
 
 ```bash
 python certs/update_certs.py
+sudo apt install libmbedtls-dev   # alleen voor de tests
 pio test -e native
 pio run -e esp8266_nodemcu
 ```
