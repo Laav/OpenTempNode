@@ -65,6 +65,9 @@ struct DeviceConfig {
   bool dnsExternal = false;
   std::string dnsServer1 = defaults::kDefaultDns1;
   std::string dnsServer2 = defaults::kDefaultDns2;  // May be empty
+
+  // Answer to http://<device name>.local (ESP32 only)
+  bool mdnsEnabled = defaults::kDefaultMdnsEnabled;
 };
 
 void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId);

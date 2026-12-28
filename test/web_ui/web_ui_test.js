@@ -12,7 +12,7 @@ const html = source.split('R"HTML(')[1].split(')HTML"')[0];
 
 const baseStatus = {
   device_name: 'Serre', device_id: '1', chip_id: '123456', mac: '00:11:22:33:44:55', hardware_type: 'esp32',
-  firmware_version: 'OTN-1.5.5', ip: '192.168.1.50', uptime_sec: 1000, free_heap: 1, max_alloc: 1, heap_frag: 0,
+  mdns_name: '', firmware_version: 'OTN-1.5.5', ip: '192.168.1.50', uptime_sec: 1000, free_heap: 1, max_alloc: 1, heap_frag: 0,
   sensor_ok: true, sensor_status: 'OK', has_reading: true, temp_c: 21.5, raw_temp_c: 21.5, temp_min: 20, temp_max: 22,
   valid_reads: 3, temp_errors: 0, wifi_connected: true, ip_ok: true, wifi_status: 'Verbonden', wifi_phase: 'connected',
   wifi_mode: 'sta', wifi_dhcp: 'ok', wifi_test: 'none', reached_via: 'network', ap_active: false, ap_reason: 'none',
@@ -24,11 +24,14 @@ const baseConfig = {
   api_host: 'meting.example.org', api_https: true, admin_password_set: true, admin_user: 'admin', interval_sec: 900,
   dns_external: false, dns_server_1: '9.9.9.9', dns_server_2: '149.112.112.112',
 };
+const courseOf = (temps, more = {}) => ({
+  slot_sec: 900, capacity: 96, interval_sec: 900, current_slot_age_sec: 300, second: '', temp_centi: temps, second_deci: [], ...more,
+});
 
 async function main() {
   const dev = {};
   const reset = () => Object.assign(dev, {
-    status: { ...baseStatus }, config: { ...baseConfig }, setup: false, down: false, hang: false, calls: [], routes: {},
+    status: { ...baseStatus }, config: { ...baseConfig }, history: courseOf([]), setup: false, down: false, hang: false, calls: [], routes: {},
     overlap: 0, active: 0,
   });
   reset();
@@ -52,6 +55,7 @@ async function main() {
         dev.active--;
         return send(200, dev.status);
       }
+      if (key === 'GET /api/history') return send(200, dev.history);
       if (key === 'GET /api/config') return send(200, dev.config);
       return send(404, { error: 'Niet gevonden' });
     });
@@ -215,6 +219,90 @@ async function main() {
       await page.waitForSelector('#msg.ok');
       assert.deepEqual(JSON.parse(dev.calls.find(c => c.key === 'POST /api/config').body),
         { dns_external: true, dns_server_1: '9.9.9.9', dns_server_2: '149.112.112.112' });
+    },
+    async 'course: empty, one point, line, gap and trend'(page) {
+      const text = id => page.evaluate(i => document.getElementById(i).textContent.trim(), id);
+      const reload = async temps => { dev.history = temps; await page.evaluate(async () => { _histAt = 0; _histKey = ''; await loadHist(); }); };
+      const moves = () => page.evaluate(() => document.querySelector('#hPlot path').getAttribute('d').split('M').length - 1);
+      await page.goto(base);
+      await page.waitForFunction(() => _hist);
+      assert.equal(await page.isVisible('#hEmpty'), true);
+      assert.equal(await page.isVisible('#hPlot'), false);
+      assert.equal(await page.isVisible('#hSpan'), false);
+      await reload(courseOf([2150]));
+      assert.equal(await page.isVisible('#hEmpty'), false);
+      assert.equal(await text('hStat'), 'Laagste 21,5 °C Gemiddeld 21,5 °C Hoogste 21,5 °C');
+      assert.equal(await page.isVisible('#sTrend'), false);
+      // One missed quarter is bridged, an outage is not
+      await reload(courseOf([2000, null, 2000, 2010, 2020, 2030, 2040, 2050, 2060, 2070]));
+      assert.equal(await moves(), 1);
+      assert.equal(await text('sTrend'), '↗ 0,4 °C per uur');
+      await reload(courseOf([2000, 2000, null, null, null, null, -550, -550, -550, -550, -550, -550, -550, -550, -550, -550]));
+      assert.equal(await moves(), 2);
+      assert.equal(await text('sTrend'), '→ stabiel');
+      assert.match(await text('hStat'), /^Laagste -5,5 °C/);
+      // Keyboard and pointer show one point
+      await page.focus('#hPlot');
+      await page.keyboard.press('Home');
+      assert.equal(await page.innerText('.h-tip strong'), '20,0 °C');
+      await page.keyboard.press('End');
+      assert.equal(await page.innerText('.h-tip strong'), '-5,5 °C');
+      await page.keyboard.press('Escape');
+      assert.equal(await page.isVisible('.h-tip'), false);
+      await page.hover('#hPlot', { position: { x: 40, y: 60 } });
+      assert.equal(await page.innerText('.h-tip strong'), '20,0 °C');
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.waitForFunction(() => +document.querySelector('#hPlot svg').getAttribute('viewBox').split(' ')[2] < 320);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    },
+    async 'course: a week, second value and CSV'(page) {
+      const temps = Array.from({ length: 672 }, (_, i) => (i < 560 ? 1500 : 2000));
+      dev.history = courseOf(temps, { capacity: 672, second: 'humidity', second_deci: temps.map((_, i) => (i === 671 ? null : 455)) });
+      dev.status.sensor_type = 'dht22';
+      await page.goto(base);
+      await page.waitForSelector('#hPlot path', { state: 'attached' });
+      assert.match(await page.innerText('#hStat'), /Laagste 20,0/);
+      await page.click('text=7 dagen');
+      assert.equal(await page.innerText('#hTitle'), 'Temperatuur, laatste 7 dagen');
+      assert.match(await page.innerText('#hStat'), /Laagste 15,0/);
+      await page.click('#hSecond');
+      assert.equal(await page.innerText('#hTitle'), 'Luchtvochtigheid, laatste 7 dagen');
+      assert.match(await page.innerText('#hStat'), /Laagste 46 %/);
+      const [file] = await Promise.all([page.waitForEvent('download'), page.click('text=Downloaden als CSV')]);
+      const lines = fs.readFileSync(await file.path(), 'utf8').split('\r\n');
+      assert.equal(lines[0], '\uFEFFBegin kwartier;Temperatuur (°C);Luchtvochtigheid (%)');
+      assert.match(lines[1], /^\d{4}-\d\d-\d\d \d\d:\d\d;15,00;45,5$/);
+      assert.match(lines[672], /;20,00;$/);
+      assert.equal(lines.length, 674);
+    },
+    async 'course: is not asked for with every status, and a failure keeps the graph'(page) {
+      const asked = () => dev.calls.filter(c => c.key === 'GET /api/history').length;
+      dev.history = courseOf([2000, 2010, 2020]);
+      await page.goto(base);
+      await page.waitForSelector('#hPlot path', { state: 'attached' });
+      await page.evaluate(async () => { await poll(); await poll(); });
+      assert.equal(asked(), 1);
+      dev.routes['GET /api/history'] = send => send(503, { error: 'bezig' });
+      dev.status.uptime_sec = 5;  // Restarted
+      await page.evaluate(() => poll());
+      assert.equal(asked(), 2);
+      assert.equal(await page.isVisible('#hPlot'), true);
+    },
+    async 'name on the network: only where supported'(page) {
+      await page.goto(base);
+      await page.waitForFunction(() => _last);
+      await page.click('nav >> text=Netwerk');
+      assert.equal(await page.isVisible('#mdnsCard'), false);
+      Object.assign(dev.status, { mdns_supported: true, mdns_name: 'serre.local' });
+      dev.config.mdns_enabled = true;
+      dev.routes['POST /api/config'] = (send, { body }) => { Object.assign(dev.config, JSON.parse(body)); send(200, { message: 'ok' }); };
+      await page.evaluate(async () => { await loadStatus(); await loadCfg(); });
+      assert.match(await page.innerText('#mdnsNow'), /http:\/\/serre\.local\//);
+      await page.uncheck('#mdns_enabled');
+      await page.click('#mdnsCard button');
+      await page.waitForSelector('#msg.ok:not(.hide)');
+      assert.equal(dev.config.mdns_enabled, false);
+      assert.equal(await page.isChecked('#mdns_enabled'), false);
     },
     async 'update check waits while the device is busy'(page) {
       let n = 0;

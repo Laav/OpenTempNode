@@ -1,4 +1,4 @@
-# Hardwaretestplan – OpenTempNode `OTN-1.5.5`
+# Hardwaretestplan – OpenTempNode `OTN-2.0.0-beta.1`
 
 **Belangrijk:** Deze tests zijn in de ontwikkelomgeving van deze update **niet** op fysieke hardware uitgevoerd (geen toegang tot ESP8266/ESP32/ESP32-S3-borden). Voer de tests uit [Vrijgave van `OTN-1.5.5`](#vrijgave-van-otn-155) en de rest van de matrix vóór een brede uitrol.
 
@@ -62,9 +62,9 @@ Markeer per kolom: `[ ]` nog niet uitgevoerd, `[x]` geslaagd, `[!]` gefaald.
 | 38 | Meetbuffer aan, tijdens een storing herstarten via de webinterface | Metingen blijven behouden; `/telemetry.buf` wordt eenmalig gebruikt | [ ] | [ ] | [ ] | [ ] |
 | 39 | HTTPS-verzending met een volle meetbuffer | Geen TLS- of geheugenfouten | [ ] | [ ] | [ ] | [ ] |
 
-## Vrijgave van `OTN-1.5.5`
+## Vrijgave van `OTN-1.5.5` en `OTN-2.0.0`
 
-De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden ook voor deze versie. Minimaal nodig: één `esp8266_nodemcu` en één ESP32 of ESP32-S3. Installeer de testfirmware via USB, zónder wissen. De bestanden staan als artefact `firmware-<bord>` bij de CI-run van het pull request.
+De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden ook voor deze versies. Tests 57 en 58 kunnen met de testversie `OTN-2.0.0-beta.1`; 60 tot en met 68 zijn nieuw in `OTN-2.0.0`. Minimaal nodig: één `esp8266_nodemcu` en één ESP32 of ESP32-S3. Installeer de testfirmware via USB, zónder wissen. De bestanden staan als artefact `firmware-<bord>` bij de CI-run van het pull request.
 
 **Noteer vooraf en achteraf** uit *Systeem*: vrij geheugen (min), max blok (min), uptime en reset-reden. Download bij elke afwijking het diagnosebestand.
 
@@ -92,6 +92,15 @@ De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden o
 | 57 | Pull-OTA vanaf `1.5.5` naar een nieuwere versie, 3× (kan pas als die er is) | Slaagt binnen enkele minuten; noteer de duur | [ ] | n.v.t. | [ ] | [ ] |
 | 58 | Als 57, met de WiFi of internetverbinding halverwege 5 s weg | Download gaat verder, of duidelijke fout en huidige versie blijft draaien | [ ] | n.v.t. | [ ] | [ ] |
 | 59 | Webinterface in Edge en op een telefoon, licht en donker | Status en themaknop vormen één geheel; niets valt buiten beeld | [ ] | [ ] | [ ] | [ ] |
+| 60 | Update `1.5.5` → `OTN-2.0.0-beta.1` via het betakanaal, met API en HTTPS actief | Instellingen blijven; verzenden via HTTPS werkt. Noteer vrij geheugen en grootste blok, en vergelijk met `1.5.5` | [ ] | n.v.t. | [ ] | [ ] |
+| 61 | Terug naar `1.5.5` via *Handmatig bijwerken* | Slaagt; instellingen blijven | [ ] | n.v.t. | [ ] | [ ] |
+| 62 | Bordje 24 uur laten meten en de grafiek vergelijken met een andere thermometer | Verloop, laagste en hoogste kloppen; geen onverklaarde gaten | [ ] | [ ] | [ ] | [ ] |
+| 63 | Herstarten via *Onderhoud* | Binnen enkele minuten staat het verloop er weer, met hooguit een klein gat | [ ] | [ ] | [ ] | [ ] |
+| 64 | Stekker eruit en erin | Grafiek begint opnieuw; verder werkt alles | [ ] | [ ] | [ ] | [ ] |
+| 65 | Sensor een uur loskoppelen | Gat in de grafiek; daarna loopt hij door | [ ] | [ ] | [ ] | [ ] |
+| 66 | `/api/reading` elke minuut laten opvragen door Home Assistant, 24 uur lang | Waarden kloppen; geen inlogblokkade; geheugen blijft stabiel | [ ] | [ ] | [ ] | [ ] |
+| 67 | `http://<naam>.local` openen, ook nadat de router uit en aan is geweest | Pagina opent; na uitzetten van het vinkje niet meer | n.v.t. | n.v.t. | [ ] | [ ] |
+| 68 | Eén dag de statuspagina open laten staan | Grafiek loopt mee; metingen en verzending gaan door | [ ] | [ ] | [ ] | [ ] |
 
 ### 72-uurstest (doorlopend)
 

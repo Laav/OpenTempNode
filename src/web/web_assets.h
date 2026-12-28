@@ -133,6 +133,29 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
 .site-ftr{max-width:960px;margin:0 auto 28px;padding:12px 16px 0;border-top:1px solid var(--bdr);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 14px;font-size:.78rem;color:var(--mut)}
 .site-ftr a{color:var(--mut);font-weight:500}.site-ftr a:hover{color:var(--pri)}
 .cal-adv{margin-top:12px}
+.hero-row{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 12px}
+.trend{margin:0;font-weight:600}
+.h-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;margin-bottom:10px}
+.card .h-head h3{margin:0;padding:0;border:0}
+.h-ctl{display:flex;flex-wrap:wrap;gap:8px}
+.seg{display:inline-flex;border:1px solid var(--bdr);border-radius:7px;overflow:hidden}
+.seg button{background:var(--card);color:var(--mut);border:0;padding:6px 12px;min-height:32px;font-size:.8rem;font-weight:600;cursor:pointer}
+.seg button+button{border-left:1px solid var(--bdr)}
+.seg button:hover{color:var(--fg)}
+.seg button[aria-pressed=true]{background:var(--card2);color:var(--fg)}
+.seg button:focus-visible{outline:2px solid var(--pri);outline-offset:-2px}
+.plot{position:relative;height:190px;touch-action:pan-y}
+.plot:focus-visible{outline:2px solid var(--pri);outline-offset:4px;border-radius:4px}
+.plot svg{display:block;width:100%;height:100%;overflow:visible}
+.plot text{font-size:11.5px;fill:var(--mut);font-variant-numeric:tabular-nums}
+.h-tip{position:absolute;top:0;padding:5px 9px;border:1px solid var(--bdr);border-radius:7px;background:var(--card);box-shadow:var(--shd);font-size:.78rem;color:var(--mut);white-space:nowrap;pointer-events:none}
+.h-tip strong{display:block;font-size:.92rem;color:var(--fg);font-variant-numeric:tabular-nums}
+.h-foot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 14px;margin-top:10px;font-size:.83rem;color:var(--mut);font-variant-numeric:tabular-nums}
+.h-foot b{color:var(--fg);font-weight:600}
+.h-foot span span{margin-right:14px;white-space:nowrap}
+.lnk{background:none;border:0;padding:4px 0;color:var(--pri);font-size:.83rem;font-weight:500;cursor:pointer}
+.lnk:hover{text-decoration:underline}
+.lnk:focus-visible{outline:2px solid var(--pri);outline-offset:2px;border-radius:3px}
 .card-tight{margin-bottom:14px}
 @media(max-width:780px){.grid{grid-template-columns:1fr 1fr}.kpi-hero strong{font-size:1.75rem}}
 @media(max-width:600px){
@@ -245,10 +268,22 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
 
   <section id="tab-status">
     <div class="grid kpi-gap">
-      <div class="kpi kpi-hero"><label id="sTempLbl">Actuele temperatuur</label><strong id="sTemp">-</strong><span id="sTempCal" class="hint hide" style="margin-top:4px;font-size:.73rem"></span></div>
-      <div class="kpi"><label>Min / Max</label><strong id="sMinMax">-</strong></div>
+      <div class="kpi kpi-hero"><label id="sTempLbl">Actuele temperatuur</label><div class="hero-row"><strong id="sTemp">-</strong><span id="sTrend" class="hint trend hide"></span></div><span id="sTempCal" class="hint hide" style="margin-top:4px;font-size:.73rem"></span></div>
+      <div class="kpi"><label>Min / Max sinds start</label><strong id="sMinMax">-</strong></div>
       <div class="kpi"><label>Geldige metingen</label><strong id="sCount">0</strong></div>
       <div class="kpi"><label>WiFi signaal (RSSI)</label><strong id="sRssi">-</strong></div>
+    </div>
+    <div class="card">
+      <div class="h-head">
+        <h3 id="hTitle">Temperatuurverloop</h3>
+        <div class="h-ctl">
+          <div id="hWhat" class="seg hide" role="group" aria-label="Meetwaarde"><button type="button" onclick="setHist('what',0)">Temperatuur</button><button type="button" id="hSecond" onclick="setHist('what',1)">-</button></div>
+          <div id="hSpan" class="seg hide" role="group" aria-label="Periode"><button type="button" onclick="setHist('span',0)">24 uur</button><button type="button" onclick="setHist('span',1)">7 dagen</button></div>
+        </div>
+      </div>
+      <div id="hEmpty" class="hint">Het verloop verschijnt hier na de eerste metingen.</div>
+      <div id="hPlot" class="plot hide" tabindex="0" role="img"></div>
+      <div id="hFoot" class="h-foot hide"><span id="hStat"></span><button class="lnk" type="button" onclick="exportCsv()">Downloaden als CSV</button></div>
     </div>
     <div class="card tbl-card">
       <h3>Meet- &amp; verzendstatus</h3>
@@ -346,6 +381,12 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
       </div>
       <div class="hint">Standaard ingevuld: Quad9. Namen die alleen je router kent (zoals <code>server.lan</code>) werken dan niet meer; gebruik daarvoor een IP-adres. Blokkeert je netwerk externe DNS, dan zijn de API en de tijdserver onbereikbaar. Deze webinterface blijft altijd werken.</div>
       <div class="btn-bar"><button class="btn" onclick="saveDns()">DNS opslaan</button></div>
+    </div>
+    <div id="mdnsCard" class="card hide">
+      <h3>Naam op je netwerk</h3>
+      <label class="chk"><input type="checkbox" id="mdns_enabled"> Bereikbaar via een vaste naam (mDNS)</label>
+      <div class="hint"><span id="mdnsNow"></span> Handig als het IP-adres wisselt. De naam komt van de apparaatnaam en is zichtbaar voor iedereen op hetzelfde netwerk; inloggen blijft verplicht.</div>
+      <div class="btn-bar"><button class="btn" onclick="saveCfg({mdns_enabled:$('mdns_enabled').checked})">Opslaan</button></div>
     </div>
   </section>
 
@@ -494,7 +535,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
     </div>
     <div class="card">
       <h3>Recente meldingen</h3>
-      <div id="yDebugNote" class="note-box hide" style="margin:0 0 10px"><strong>BETA DEBUG actief:</strong> uitgebreide sensor-, netwerk- en heap-logging (24 regels + RTC/flash snapshot).</div>
+      <div id="yDebugNote" class="note-box hide" style="margin:0 0 10px"><strong>BETA DEBUG actief:</strong> uitgebreide sensor-, netwerk- en heap-logging.</div>
       <pre id="yLog">Laden...</pre>
       <div class="hint" style="margin-top:6px">Toont maximaal de laatste 10 meldingen met bordtijd (<code>HH:MM:SS</code>) zodra NTP actief is; daarvóór uptime in seconden. <code>(3x)</code>: dezelfde melding kwam drie keer voor.</div>
       <div id="yPrevLogWrap" class="hide" style="margin-top:12px">
@@ -713,6 +754,8 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
     <div class="card">
       <h3>Veelgestelde vragen</h3>
       <ul class="faq-list">
+        <li><strong>Temperatuurverloop:</strong> elk punt in de grafiek is het gemiddelde over een kwartier. Het verloop staat in het werkgeheugen: een update of geplande herstart overleeft het, stroomuitval niet.</li>
+        <li><strong>Uitlezen met Home Assistant:</strong> op <code>/api/reading</code> staat de laatste meting als kleine JSON, met dezelfde inlog als deze pagina. <a href="https://github.com/Laav/OpenTempNode/blob/main/docs/home-assistant.md" target="_blank" rel="noopener">Voorbeeld en uitleg</a>.</li>
         <li><strong>Juiste firmware-update kiezen:</strong> gebruik bij handmatige upload op het tabblad <em>Onderhoud</em> altijd exact het bestand voor jouw bord (<code>opentempnode-esp8266-nodemcu.bin</code>, <code>opentempnode-esp32dev.bin</code> of <code>opentempnode-esp32s3.bin</code>) &mdash; nooit een <code>-merged.bin</code> (die is alleen voor eerste USB-installatie).</li>
         <li><strong>HTTPS werkt niet:</strong> controleer op <em>Systeem</em> of <strong>NTP gesynchroniseerd</strong> op <em>Ja</em> staat (de sensor heeft internettoegang nodig op poort UDP 123).</li>
         <li><strong>Andere pin gebruiken:</strong> gebruik je een andere GPIO-pin dan standaard? Pas die dan aan onder <em>Sensor &amp; API</em>; ongeldige flash- of bootpinnen worden automatisch geweigerd.</li>
@@ -896,7 +939,7 @@ async function fetchStatus(){
 }
 async function poll(){
   clearTimeout(_pollTimer);
-  if(!_waiting&&!document.hidden)await loadStatus();
+  if(!_waiting&&!document.hidden&&await loadStatus())await loadHist();
   clearTimeout(_pollTimer);
   _pollTimer=setTimeout(poll,(_fails||_testing)?3000:10000);
 }
@@ -950,17 +993,17 @@ function renderStatus(d){
   if($('ftrVer'))$('ftrVer').textContent=`OpenTempNode ${d.firmware_version||''}`.trim();
   window._txPowSupported=!!d.wifi_tx_power_supported;
   if($('wifiTxPowerWrap'))$('wifiTxPowerWrap').classList.toggle('hide',!window._txPowSupported);
-  $('sTemp').textContent=d.has_reading?d.temp_c.toFixed(2)+' °C':'-';
+  $('sTemp').textContent=d.has_reading?nl(d.temp_c,2)+' °C':'-';
   if($('sTempLbl'))$('sTempLbl').textContent=(d.has_reading&&d.reading_stale)?'Laatste meting (verouderd)':'Actuele temperatuur';
   const tOff=Number(d.temp_offset_c||0);
   if(d.has_reading&&Math.abs(tOff)>=0.05){
-    $('sTempCal').textContent=`Gemeten ${Number(d.raw_temp_c??d.temp_c).toFixed(2)} °C (corr. ${tOff>0?'+':''}${tOff.toFixed(1)} °C)`;
+    $('sTempCal').textContent=`Gemeten ${nl(d.raw_temp_c??d.temp_c,2)} °C (corr. ${tOff>0?'+':''}${nl(tOff,1)} °C)`;
     $('sTempCal').classList.remove('hide');
   }else{$('sTempCal').classList.add('hide');}
   if(d.has_reading&&$('calPreview')){
-    $('calPreview').textContent=`Gemeten: ${Number(d.raw_temp_c??d.temp_c).toFixed(2)} °C • Correctie: ${tOff>0?'+':''}${tOff.toFixed(1)} °C • Gecorrigeerd: ${d.temp_c.toFixed(2)} °C`;
+    $('calPreview').textContent=`Gemeten: ${nl(d.raw_temp_c??d.temp_c,2)} °C • Correctie: ${tOff>0?'+':''}${nl(tOff,1)} °C • Gecorrigeerd: ${nl(d.temp_c,2)} °C`;
   }
-  $('sMinMax').textContent=d.has_reading?`${d.temp_min.toFixed(1)} / ${d.temp_max.toFixed(1)} °C`:'-';
+  $('sMinMax').textContent=d.has_reading?`${nl(d.temp_min,1)} / ${nl(d.temp_max,1)} °C`:'-';
   $('sCount').textContent=`${d.valid_reads} (${d.temp_errors} fouten)`;
   $('sRssi').textContent=d.wifi_connected?d.rssi+' dBm':'-';
   setPill($('sSensor'),d.sensor_status||'-',d.sensor_ok?(d.reading_stale?'pill-warn':'pill-ok'):'pill-bad');
@@ -970,8 +1013,8 @@ function renderStatus(d){
   const showPres=(st==='BMP280'||!!d.has_pressure);
   $('rowHum').classList.toggle('hide',!showHum);
   $('rowPres').classList.toggle('hide',!showPres);
-  $('sHum').textContent=d.has_humidity?`${d.humidity_pct.toFixed(1)} % (min ${d.humidity_min.toFixed(1)} / max ${d.humidity_max.toFixed(1)} %)`:'-';
-  $('sPres').textContent=d.has_pressure?`${d.pressure_hpa.toFixed(1)} hPa (min ${d.pressure_min_hpa.toFixed(1)} / max ${d.pressure_max_hpa.toFixed(1)})`:'-';
+  $('sHum').textContent=d.has_humidity?`${nl(d.humidity_pct,1)} % (min ${nl(d.humidity_min,1)} / max ${nl(d.humidity_max,1)} %)`:'-';
+  $('sPres').textContent=d.has_pressure?`${nl(d.pressure_hpa,1)} hPa (min ${nl(d.pressure_min_hpa,1)} / max ${nl(d.pressure_max_hpa,1)})`:'-';
   $('sLastRead').textContent=fmtTime(d.last_read_epoch,d.last_read_uptime);
   $('sLastSend').textContent=fmtTime(d.last_send_epoch,d.last_send_uptime);
   const hasFail=(d.last_fail_epoch>0||d.last_fail_uptime>0);
@@ -1018,6 +1061,8 @@ function renderStatus(d){
   $('btnInstallOta').classList.toggle('hide',!showInstall);
   updateOtaAdminUi();
   setPill($('wStatus'),d.wifi_status||'-',d.wifi_connected?'pill-ok':(d.ap_active?'pill-warn':'pill-mut'));
+  $('mdnsCard').classList.toggle('hide',!d.mdns_supported);
+  $('mdnsNow').textContent=d.mdns_name?`Nu: http://${d.mdns_name}/.`:'';
   $('wIp').textContent=d.ip;$('wRssi').textContent=d.wifi_connected?fmtRssi(d.rssi):'-';
   $('wDisc').textContent=d.wifi_disconnects??0;
   $('wLastConn').textContent=fmtTime(d.last_wifi_connect_epoch||0,d.last_wifi_connect_uptime||0);
@@ -1063,12 +1108,154 @@ function renderStatus(d){
     dl.append(s1,a1,s2,a2);
   }
 }
+// --- Course of the measurements ---
+const nl=(v,d)=>Number(v).toLocaleString('nl-NL',{minimumFractionDigits:d,maximumFractionDigits:d,useGrouping:false});
+const _hSel={what:0,span:0};
+const _hKinds={temp:{name:'Temperatuur',unit:'°C',dec:1,min:2},humidity:{name:'Luchtvochtigheid',unit:'%',dec:0,min:10},pressure:{name:'Luchtdruk',unit:'hPa',dec:1,min:4}};
+const HOUR=3600000;
+let _hist=null,_histKey='',_histAt=0,_hView=null,_hCur=-1;
+// Only asks for the course again when it can have changed: it is larger than the status
+async function loadHist(){
+  const d=_last,key=`${d.sensor_type} ${d.valid_reads}`,age=Date.now()-_histAt;
+  if(_hist&&_hist.pts.length&&_hist.type===d.sensor_type&&d.uptime_sec>=_hist.up&&(key===_histKey?age<300000:age<60000))return;
+  let r;try{r=await api('/api/history');}catch{return;}
+  if(!r.ok)return;
+  _histAt=Date.now();_histKey=key;
+  const h=r.d,slot=(h.slot_sec||900)*1000,n=(h.temp_centi||[]).length,cur=_histAt-(h.current_slot_age_sec||0)*1000;
+  const at=i=>cur-(n-1-i)*slot;
+  _hist={type:d.sensor_type,up:d.uptime_sec,slot,second:h.second||'',week:h.capacity*slot>24*HOUR,
+    // A line may bridge one missed quarter, or the measuring interval when that is longer
+    gap:Math.max(2.5*slot,2.5*(h.interval_sec||0)*1000),
+    pts:(h.temp_centi||[]).map((t,i)=>({from:at(i),t:Math.min(at(i)+slot/2,(at(i)+Math.min(at(i)+slot,_histAt))/2),temp:t===null?null:t/100,second:h.second_deci&&h.second_deci[i]!=null?h.second_deci[i]/10:null})).filter(p=>p.temp!==null)};
+  renderHist();
+}
+function setHist(k,v){_hSel[k]=v;_hCur=-1;renderHist();}
+// Degrees per hour over the last two hours; null when there is too little to go on
+function trend(pts,now){
+  const p=pts.filter(x=>x.t>now-2.1*HOUR);
+  if(p.length<3||p[p.length-1].t-p[0].t<0.7*HOUR||now-p[p.length-1].t>0.75*HOUR)return null;
+  const mt=p.reduce((a,x)=>a+x.t,0)/p.length,mv=p.reduce((a,x)=>a+x.temp,0)/p.length;
+  return p.reduce((a,x)=>a+(x.t-mt)*(x.temp-mv),0)/p.reduce((a,x)=>a+(x.t-mt)**2,0)*HOUR;
+}
+function renderHist(){
+  const h=_hist;if(!h)return;
+  const tr=trend(h.pts,_histAt),el=$('sTrend');
+  el.classList.toggle('hide',tr===null);
+  if(tr!==null)el.textContent=Math.abs(tr)<0.2?'→ stabiel':`${tr>0?'↗':'↘'} ${nl(Math.abs(tr),1)} °C per uur`;
+  if(!h.second)_hSel.what=0;
+  if(!h.week)_hSel.span=0;
+  $('hWhat').classList.toggle('hide',!h.second);$('hSpan').classList.toggle('hide',!h.week);
+  if(h.second)$('hSecond').textContent=_hKinds[h.second].name;
+  [['hWhat','what'],['hSpan','span']].forEach(([id,k])=>[...$(id).children].forEach((b,i)=>b.setAttribute('aria-pressed',String(_hSel[k]===i))));
+  const kind=_hKinds[_hSel.what?h.second:'temp'],span=(_hSel.span?168:24)*HOUR,now=_histAt;
+  const pts=h.pts.map(p=>({t:p.t,from:p.from,v:_hSel.what?p.second:p.temp})).filter(p=>p.v!==null&&p.t>=now-span);
+  $('hTitle').textContent=`${kind.name}, laatste ${_hSel.span?'7 dagen':'24 uur'}`;
+  const none=!pts.length;
+  $('hEmpty').classList.toggle('hide',!none);$('hPlot').classList.toggle('hide',none);$('hFoot').classList.toggle('hide',!h.pts.length);
+  const vs=pts.map(p=>p.v),lo=Math.min(...vs),hi=Math.max(...vs);
+  $('hStat').textContent='';
+  if(none){_hView=null;return;}
+  [['Laagste',lo],['Gemiddeld',vs.reduce((a,b)=>a+b,0)/vs.length],['Hoogste',hi]].forEach(([n,v])=>{
+    const o=document.createElement('span'),b=document.createElement('b');
+    b.textContent=`${nl(v,kind.dec)} ${kind.unit}`;o.append(n+' ',b);$('hStat').append(o,' ');
+  });
+  _hView={pts,kind,lo,hi,now,gap:h.gap,slot:h.slot,
+    // The first hours fill the width too, instead of a sliver at the right edge
+    from:Math.max(now-span,Math.min(now-2*HOUR,pts[0].t-h.slot/2))};
+  drawHist();
+}
+function svg(tag,attrs,parent){
+  const e=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for(const k in attrs)e.setAttribute(k,attrs[k]);
+  if(parent)parent.append(e);return e;
+}
+function timeTicks(from,to,width){
+  const max=Math.max(2,Math.floor(width/72)),hours=(to-from)/HOUR,out=[];
+  const step=[1,2,3,4,6,12,24,48].find(x=>hours/x<=max)||48;
+  const d=new Date(from);d.setHours(0,0,0,0);
+  // By calendar day and hour, so that a clock change does not shift the labels
+  for(let day=0;;day+=Math.max(1,step/24)){
+    const base=new Date(d);base.setDate(d.getDate()+day);if(base>to)break;
+    for(let hr=0;hr<24;hr+=step){const x=new Date(base);x.setHours(hr);if(x>=from&&x<=to)out.push(x);}
+  }
+  return out.map(x=>({t:+x,label:x.getHours()||hours<=24?x.toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'}):x.toLocaleDateString('nl-NL',{weekday:'short',day:'numeric'})}));
+}
+function drawHist(){
+  const v=_hView,box=$('hPlot'),W=box.clientWidth,H=box.clientHeight;
+  if(!v||!W)return;  // Tab is hidden; the size observer draws it later
+  box.textContent='';
+  const mid=(v.lo+v.hi)/2,half=Math.max(v.hi-v.lo,v.kind.min)/2;
+  const step=[.5,1,2,5,10,20,50].find(x=>2*half/x<=4)||100;
+  let y0=Math.floor((mid-half)/step+1e-9)*step,y1=Math.ceil((mid+half)/step-1e-9)*step;
+  if(v.kind.unit==='%'){y0=Math.max(0,y0);y1=Math.min(100,y1);}
+  const L=v.kind.unit==='hPa'?42:34,R=8,T=8,B=24;
+  const X=t=>L+(t-v.from)/(v.now-v.from)*(W-L-R),Y=n=>T+(y1-n)/(y1-y0)*(H-T-B);
+  const g=svg('svg',{viewBox:`0 0 ${W} ${H}`,'aria-hidden':'true'},box);
+  for(let n=y0;n<=y1+1e-9;n+=step){
+    svg('line',{x1:L,x2:W-R,y1:Y(n),y2:Y(n),stroke:'var(--bdr-s)'},g);
+    svg('text',{x:L-8,y:Y(n)+4,'text-anchor':'end'},g).textContent=nl(n,step<1?1:0)+(v.kind.unit==='hPa'?'':v.kind.unit==='%'?'%':'°');
+  }
+  timeTicks(v.from,v.now,W-L-R).forEach(k=>{
+    const x=X(k.t);if(x<L+14||x>W-R-14)return;
+    svg('line',{x1:x,x2:x,y1:H-B,y2:H-B+4,stroke:'var(--bdr)'},g);
+    svg('text',{x,y:H-5,'text-anchor':'middle'},g).textContent=k.label;
+  });
+  let path='';
+  v.pts.forEach((p,i)=>{
+    const a=v.pts[i-1],b=v.pts[i+1],joined=a&&p.t-a.t<=v.gap,next=b&&b.t-p.t<=v.gap;
+    path+=`${joined?'L':'M'}${X(p.t).toFixed(1)} ${Y(p.v).toFixed(1)}`;
+    if(!joined&&!next)svg('circle',{cx:X(p.t),cy:Y(p.v),r:2.5,fill:'var(--pri)'},g);
+  });
+  svg('path',{d:path,fill:'none',stroke:'var(--pri)','stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'},g);
+  const line=svg('line',{y1:T,y2:H-B,stroke:'var(--mut)','stroke-width':1,visibility:'hidden'},g);
+  const dot=svg('circle',{r:4.5,fill:'var(--pri)',stroke:'var(--card)','stroke-width':2},g);
+  const tip=document.createElement('div');tip.className='h-tip hide';box.append(tip);
+  const last=v.pts.length-1;
+  v.mark=i=>{
+    _hCur=i;const on=i>=0,p=v.pts[on?i:last],x=X(p.t);
+    dot.setAttribute('cx',x);dot.setAttribute('cy',Y(p.v));
+    line.setAttribute('x1',x);line.setAttribute('x2',x);line.setAttribute('visibility',on?'visible':'hidden');
+    tip.classList.toggle('hide',!on);if(!on)return;
+    const b=document.createElement('strong');b.textContent=`${nl(p.v,v.kind.dec)} ${v.kind.unit}`;
+    const when=new Date(p.t);
+    tip.replaceChildren(b,when.toLocaleString('nl-NL',{weekday:'short',hour:'2-digit',minute:'2-digit'}));
+    // Next to the crosshair, on the side with room
+    const w=tip.offsetWidth;tip.style.left=`${x+12+w>W?Math.max(0,x-12-w):x+12}px`;
+    box.setAttribute('aria-label',`${tip.lastChild.textContent}: ${b.textContent}`);
+  };
+  v.near=x=>{let best=0;v.pts.forEach((p,i)=>{if(Math.abs(X(p.t)-x)<Math.abs(X(v.pts[best].t)-x))best=i;});return best;};
+  box.setAttribute('aria-label',`${$('hTitle').textContent}. ${$('hStat').textContent.trim()}. Gebruik de pijltjestoetsen voor losse punten.`);
+  v.mark(Math.min(_hCur,last));
+}
+{
+  const box=$('hPlot'),mark=i=>{if(_hView&&_hView.mark)_hView.mark(i);};
+  ['pointermove','pointerdown'].forEach(e=>box.addEventListener(e,ev=>{if(_hView&&_hView.near)mark(_hView.near(ev.clientX-box.getBoundingClientRect().left));}));
+  ['pointerleave','blur'].forEach(e=>box.addEventListener(e,()=>mark(-1)));
+  box.addEventListener('keydown',ev=>{
+    const n=_hView?_hView.pts.length:0,c=_hCur<0?n-1:_hCur;
+    const to={ArrowLeft:Math.max(0,c-1),ArrowRight:Math.min(n-1,c+1),Home:0,End:n-1,Escape:-1}[ev.key];
+    if(to===undefined||!n)return;
+    ev.preventDefault();mark(to);
+  });
+  let w=0;
+  if(window.ResizeObserver)new ResizeObserver(()=>{if(box.clientWidth!==w){w=box.clientWidth;drawHist();}}).observe(box);
+}
+function exportCsv(){
+  const h=_hist;if(!h||!h.pts.length)return;
+  const k=h.second&&_hKinds[h.second],two=n=>String(n).padStart(2,'0');
+  const rows=h.pts.map(p=>{
+    const d=new Date(p.from);
+    return [`${d.getFullYear()}-${two(d.getMonth()+1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`,nl(p.temp,2)].concat(k?[p.second===null?'':nl(p.second,1)]:[]).join(';');
+  });
+  // Semicolons, decimal commas and a BOM: opens directly in a Dutch spreadsheet
+  download('opentempnode-verloop.csv','\uFEFF'+['Begin kwartier;Temperatuur (°C)'+(k?`;${k.name} (${k.unit})`:'')].concat(rows).join('\r\n')+'\r\n','text/csv;charset=utf-8');
+}
 // With `only`, just the fields that were saved are refreshed: input elsewhere on the page stays
 async function loadCfg(only){
   let r;try{r=await api('/api/config');}catch{return false;}
   if(!r.ok)return false;const c=r.d,want=k=>!only||only.includes(k);
   ['device_name','device_id','sensor_type','onewire_pin','i2c_sda_pin','i2c_scl_pin','temp_offset_c','hum_offset_pct','pres_offset_hpa','interval_sec','api_host','api_path','api_port','timeout_sec','auth_mode','wifi_ssid','wifi_tx_power','admin_user','ota_manifest_url','ota_check_days','ota_channel','dns_server_1','dns_server_2'].forEach(k=>{if($(k)&&want(k))$(k).value=c[k]??'';});
-  ['api_enabled','buffer_enabled','api_hmac','ota_check_enabled','ota_report_header','dns_external'].forEach(k=>{if(want(k))$(k).checked=!!c[k];});
+  ['api_enabled','buffer_enabled','api_hmac','ota_check_enabled','ota_report_header','dns_external','mdns_enabled'].forEach(k=>{if(want(k))$(k).checked=!!c[k];});
   if(want('api_https'))$('api_https').value=c.api_https?'true':'false';
   ['wifi_password','api_key','hmac_secret','admin_password'].forEach(k=>{if(want(k))$(k).value='';});
   _savedSsid=c.wifi_ssid||'';
@@ -1115,9 +1302,9 @@ function saveApi(){saveCfg({
   api_key:val('api_key'),hmac_secret:val('hmac_secret'),auth_mode:val('auth_mode'),api_hmac:$('api_hmac').checked,
   buffer_enabled:$('buffer_enabled').checked
 });}
-function download(name,text){
+function download(name,text,type='application/json'){
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+  a.href=URL.createObjectURL(new Blob([text],{type}));
   a.download=name;document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
@@ -1132,7 +1319,7 @@ function exportDiag(){return once('diag',async()=>{
   const d=_last,out={};
   // Only named fields leave the device, so a new status field cannot leak by accident
   ('hardware_type firmware_version uptime_sec reset_reason config_warning partition free_heap max_alloc min_free_heap min_max_alloc heap_frag ntp_status wifi_connected wifi_phase wifi_mode wifi_channel wifi_dhcp wifi_attempts wifi_last_fail wifi_disconnect_reason wifi_disconnects wifi_outage_sec wifi_next_retry_sec wifi_test wifi_test_fail rssi reached_via ap_active ap_reason ap_clients ap_uptime_sec ap_start_failures dns_external sensor_type sensor_ok sensor_status valid_reads temp_errors reading_age_sec next_measurement_sec missed_measurements tx_busy tx_background tx_ok tx_fail last_http_status last_error_kind last_error_permanent retry_delay_sec api_reachability tls_status last_mfln buffer_enabled buffer_count buffer_capacity buffer_dropped buffer_without_time ota_update_available ota_channel ota_message ota_pending_verify ota_rolled_back').split(' ').forEach(k=>{if(k in d)out[k]=d[k];});
-  const hide=[d.device_name,d.device_id,d.chip_id,d.ap_ssid,_savedSsid,val('api_host')].filter(x=>x&&x.length>2);
+  const hide=[d.device_name,d.device_id,d.chip_id,d.ap_ssid,d.mdns_name,_savedSsid,val('api_host')].filter(x=>x&&x.length>2);
   const clean=t=>hide.reduce((x,h)=>x.split(h).join('***'),String(t)).replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g,'x.x.x.x').replace(/\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi,'xx:xx');
   ['config_warning','ota_message'].forEach(k=>{if(out[k])out[k]=clean(out[k]);});
   out.log=(d.logs||[]).map(l=>`${l.up}s ${l.lvl} ${clean(l.msg)}`);

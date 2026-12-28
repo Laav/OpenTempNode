@@ -17,7 +17,7 @@ const status = {
   hardware_type: 'esp8266-nodemcu', firmware_version: version, partition: 'esp8266-single-ota', hw_rollback: false,
   ip: '192.168.1.42', ip_ok: true, server_epoch: now, uptime_sec: 94235, reset_reason: 'Software/System restart',
   free_heap: 27264, min_free_heap: 25400, max_alloc: 21232, min_max_alloc: 17776, heap_frag: 20,
-  has_reading: true, temp_c: 19, raw_temp_c: 19.4, temp_offset_c: -0.4, temp_min: 17.2, temp_max: 21.5,
+  has_reading: true, temp_c: 20, raw_temp_c: 20.4, temp_offset_c: -0.4, temp_min: 17.2, temp_max: 21.5,
   valid_reads: 142, temp_errors: 0, sensor_ok: true, sensor_status: 'OK', sensor_type: 'ds18b20',
   sensor_addr: '28FF1234567890AB', onewire_pin: 13, last_read_epoch: now - 240, last_send_epoch: now - 238,
   next_measurement_sec: 660, missed_measurements: 0, last_http_status: 200, last_tls: true, last_mfln: true,
@@ -43,6 +43,19 @@ const config = {
   ntp_server_2: 'time.cloudflare.com', dns_external: false, dns_server_1: '9.9.9.9', dns_server_2: '149.112.112.112',
 };
 
+// A day in a living room: cool night, heating at seven and at five, a window open for a while
+const course = [[0, 18.1], [3, 17.5], [6.5, 17.2], [7, 17.4], [9, 19.8], [12, 20], [14.5, 19.7], [15, 18.6], [16, 19.2],
+  [17, 19.4], [19, 21.3], [21, 21.5], [22.5, 20.6], [24, 18.1]];
+function demoTemp(hour) {
+  const i = course.findIndex(([h]) => h > hour), [h0, t0] = course[i - 1], [h1, t1] = course[i];
+  const x = (hour - h0) / (h1 - h0);
+  return t0 + (t1 - t0) * x * x * (3 - 2 * x) + 0.04 * Math.sin(hour * 9) * Math.sin(hour * 2.3);
+}
+const history = {
+  slot_sec: 900, capacity: 96, interval_sec: 900, current_slot_age_sec: 235, second: '', second_deci: [],
+  temp_centi: Array.from({ length: 96 }, (_, i) => Math.round(demoTemp((((12 - (95 - i) / 4) % 24) + 24) % 24) * 100)),
+};
+
 async function main() {
   const browser = await playwright.chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
 
@@ -51,10 +64,11 @@ async function main() {
       viewport: { width, height }, deviceScaleFactor: 2, locale: 'nl-NL', timezoneId: 'Europe/Amsterdam', colorScheme: theme,
     });
     const page = await context.newPage();
+    await page.clock.setFixedTime(now * 1000);
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
       const answers = {
-        '/api/status': status, '/api/config': config,
+        '/api/status': status, '/api/history': history, '/api/config': config,
         '/api/setup/status': {
           needs_admin_password: setup, needs_wifi: setup, device_name: status.device_name,
           hardware_type: status.hardware_type, firmware_version: version,
@@ -71,13 +85,13 @@ async function main() {
   const save = (page, name) => page.screenshot({ path: path.join(out, name) });
 
   for (const [name, height, tab, theme] of [
-    ['01-status', 1010, 'status', 'light'], ['02-netwerk', 1000, 'wifi', 'light'], ['03-api-auth', 1100, 'api', 'light'],
+    ['01-status', 1330, 'status', 'light'], ['02-netwerk', 1000, 'wifi', 'light'], ['03-api-auth', 1100, 'api', 'light'],
     ['04-systeem', 1100, 'sys', 'light'], ['05-onderhoud', 1180, 'maint', 'light'], ['07-hulp', 1040, 'help', 'light'],
-    ['09-status-donker', 1010, 'status', 'dark'],
+    ['09-status-donker', 1330, 'status', 'dark'],
   ]) {
     const page = await open(1080, height, { theme });
     await page.goto('http://otn.test/');
-    await page.waitForFunction(() => document.getElementById('hdrBadge').textContent === 'OK');
+    await page.waitForFunction(() => document.getElementById('hdrBadge').textContent === 'OK' && document.querySelector('#hPlot path'));
     await page.click(`#tabs [data-t=${tab}]`);
     await page.mouse.move(0, 0);
     await page.waitForTimeout(400);
@@ -100,7 +114,7 @@ async function main() {
   for (const theme of ['light', 'dark']) {
     const page = await open(390, 844, { theme });
     await page.goto('http://otn.test/');
-    await page.waitForFunction(() => document.getElementById('hdrBadge').textContent === 'OK');
+    await page.waitForFunction(() => document.getElementById('hdrBadge').textContent === 'OK' && document.querySelector('#hPlot path'));
     shots.push(`data:image/png;base64,${(await page.screenshot()).toString('base64')}`);
   }
   const frame = await open(860, 900);

@@ -1,8 +1,10 @@
 # OpenTempNode
 
-**OpenTempNode** (`OTN-1.5.5`) is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**-, **DHT22/AM2302**- en **BMP280**-sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
+**OpenTempNode** is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**-, **DHT22/AM2302**- en **BMP280**-sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
 
-Direct installeren via de browser: **[OpenTempNode Firmware Flasher](https://laav.github.io/OpenTempNode/)** *(getest op Microsoft Edge)*.
+Stabiele versie: **`OTN-1.5.5`**. Testversie: **`OTN-2.0.0-beta.1`**, met het temperatuurverloop op het bordje zelf. De schermafbeeldingen tonen de testversie.
+
+Direct installeren via de browser (stabiele versie): **[OpenTempNode Firmware Flasher](https://laav.github.io/OpenTempNode/)** *(getest op Microsoft Edge)*.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/09-status-donker.png">
@@ -15,6 +17,8 @@ Alle tabbladen en de eerste installatie staan met schermafbeeldingen in de **[ha
 
 - **Multi-target:** één codebase voor `esp8266_nodemcu` (4 MB), `esp8266_1m` *(zonder OTA)*, `esp32dev` en `esp32s3`.
 - **Sensoren:** ondersteuning voor DS18B20, DHT22/AM2302 en BMP280 met optionele calibratie en GPIO-pinbeveiliging.
+- **Temperatuurverloop** *(testversie)*: grafiek van de laatste 24 uur (ESP8266) of 7 dagen (ESP32), trend en CSV-download, zonder server of cloud.
+- **Home Assistant** *(testversie)*: de laatste meting als [kleine JSON](docs/home-assistant.md), en bereikbaar op naam (ESP32).
 - **Veilige API-koppeling:** HTTP en HTTPS met strikte TLS-certificaatvalidatie, configureerbare server/API-instellingen, fail-closed HMAC-ondertekening, retry-backoff, een optionele buffer voor metingen tijdens storingen en Sensor Portal / v1 JSON-compatibiliteit.
 - **Beveiliging & beheer:** WPA2-setuphotspot met uniek USB-wachtwoord, verplicht beheerwachtwoord met brute-forcebeperking (HTTP Digest: het wachtwoord gaat niet leesbaar over het netwerk), webinterface zonder externe bestanden (licht en donker) en veilige config export/import zonder geheimen.
 - **OTA-updates:** controleert op nieuwe `stable`- of `beta`-releases (alleen melden, nooit automatisch installeren), met controle van een digitale handtekening (ECDSA P-256) vóór installatie en automatisch terugdraaien op ESP32. De ESP8266 haalt de firmware in kleine stukken op en gaat na een onderbreking verder.
@@ -37,6 +41,7 @@ Alle tabbladen en de eerste installatie staan met schermafbeeldingen in de **[ha
 - **[Flashen met Microsoft Edge & inloggen](docs/flashen-en-ingebruikname.md)**
 - **[Changelog / release-notes](CHANGELOG.md)**
 - **[Beveiligingsbeleid & restrisico's](SECURITY.md)**
+- [Uitlezen met Home Assistant](docs/home-assistant.md)
 - [Foutcodes](docs/foutcodes.md)
 - [Architectuur](docs/architectuur.md)
 - [Backend-aansluiting & migratie](docs/backend-migratie.md)

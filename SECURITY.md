@@ -4,6 +4,7 @@
 
 | Versie | Beveiligingsupdates |
 | :--- | :--- |
+| `OTN-2.0.0` | Testversie op het betakanaal (`OTN-2.0.0-beta.1`) |
 | **`OTN-1.5.x`** | Actief ondersteund (huidige release: `OTN-1.5.5`) |
 | `OTN-1.4.x` en ouder | Niet meer actief ondersteund — upgrade naar `OTN-1.5.x` |
 
@@ -42,6 +43,10 @@ Heb je een beveiligingsprobleem ontdekt in OpenTempNode? Meld dit **niet** in ee
 - Dit wachtwoord staat uitsluitend op flash en wordt nooit via HTTP-API of web-diagnoselog blootgesteld — alleen lokaal over USB (`OTN?AP`). USB toont altijd het wachtwoord van de hotspot die nu actief is, ook als opslaan op flash mislukt.
 - De hotspot is nooit open: zonder geldig WPA2-wachtwoord start hij niet.
 - Het diagnosebestand (*Systeem → Diagnose downloaden*) bevat alleen vooraf aangewezen velden, zonder wachtwoorden, sleutels, netwerknamen of adressen.
+
+### Naam op het netwerk (mDNS)
+- ESP32 en ESP32-S3 melden vanaf `OTN-2.0.0` hun apparaatnaam op het lokale netwerk, zodat `http://<naam>.local` werkt. Iedereen op dat netwerk kan de naam zien. Uitzetten kan onder *Netwerk*.
+- mDNS kent geen echtheidscontrole: een ander apparaat kan zich met dezelfde naam melden. Gebruik op een netwerk met onbekenden het IP-adres. Inloggen blijft altijd verplicht, ook voor `/api/reading` en `/api/history`.
 
 ### DNS
 - Met **Alleen externe DNS-servers gebruiken** (standaard uit, Quad9 ingevuld) bepaalt de router niet meer welke DNS-server antwoordt. De vragen zelf zijn **niet versleuteld** en dus leesbaar en vervalsbaar op het netwerk. De bescherming tegen een verkeerd adres blijft de TLS-certificaatcontrole; gebruik daarom HTTPS.

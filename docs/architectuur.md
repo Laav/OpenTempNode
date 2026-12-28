@@ -2,13 +2,14 @@
 
 Clean-room C++ implementatie (MIT) zonder code uit `opendata-stuttgart/sensors-software`.
 
-## Structuur (bijgewerkt t/m `OTN-1.5.5`)
+## Structuur (bijgewerkt t/m `OTN-2.0.0-beta.1`)
 
 - `src/app/`: Niet-blokkerende `millis()`-state machine, overflow-safe monotone `UptimeClock` (`uptime_clock.h`), lichtgewicht heap-watermark diagnostiek (`min_free_heap` / `min_max_alloc`), vast meetschema (`interval_scheduler.h`), asynchrone `Test API-verzending` (uitgevoerd vanuit `loop()`), watchdog, `serial_cmd.*` (`OTN?AP` → `OTN:AP {...}` alleen over USB-serieel; op `esp32s3` op zowel `Serial` als `Serial0`), loopstatistieken (`samples`, `min_micro`, `max_micro`), epoch-gebaseerde updatecontrole (`1–93` dagen met chip-id jitter, 6 uur retry bij fout, nooit automatisch installeren) en ESP32 OTA health-check.
   - Zie [Meten en verzenden](#meten-en-verzenden-otn-153) voor het meetschema en de meetbuffer.
 - `src/ota/`: `semver.*` (overflow-safe pure C++ SemVer 2.0.0 comparator + manifest-URL resolver), `fw_image_check.*` (36-byte header- & flashgroottevalidatie + SHA-256 hex check) , `ota_signature.*` (ECDSA P-256-controle van v2-manifesten en van het ondertekende blok in elke `.bin`) en `ota_health.h` (beslissing bevestigen/terugdraaien na een update). Zie [ota-ondertekening.md](ota-ondertekening.md).
 - `src/sensors/`:
   - `temp_filter.*`: Pure C++ validatie & min/max-statistieken voor DS18B20, DHT22 en BMP280.
+  - `reading_history.*`: het verloop als gemiddelden per kwartier. Zie [Verloop](#verloop-otn-200).
   - `bmp280_driver.*`: Compacte zero-dependency Bosch I2C-driver (auto `0x76`/`0x77`, herkent ook `BME280` `0x60`).
   - `temp_service.*`: Geïntegreerde uitlezing via `OneWireNg` / `DSTherm` (DS18B20), `DHTesp` (DHT22) en `Bmp280Driver` (BMP280).
 - `src/telemetry/`: `api_response.*` (pure C++ classificatie van HTTP `200/201/204/400/401/403/404/408/429/500/502/503` + DNS/connect/TLS/time-out, bereikbaarheid en retry-backoff `5→15→30→60→300s` met jitter), `payload_builder.*` (Sensor.Community v1 JSON voor DS18B20, DHT22 en BMP280 + `formatCompatSensorHeader`) + `telemetry_client.*` (`bearer` en `hmac_only`-modus; `hmac_only` vereist apart `hmac_secret`).
@@ -85,6 +86,26 @@ De ESP8266 heeft één kern en te weinig RAM voor een tweede TLS-stack. Zet daar
 - Zonder buffer is het gedrag zoals voorheen: na een storing wordt één verse meting gestuurd.
 
 **Herstart bij storingen.** Na 24 mislukte *verbindingen* op rij herstart het apparaat één keer, als het de server sinds de start al eens had bereikt. Een HTTP-antwoord zoals `500` telt niet mee: dan werkt het netwerk en lost een herstart niets op. Een verzoek dat na 7 minuten nog niet terug is, leidt ook tot een herstart.
+
+## Verloop (`OTN-2.0.0`)
+
+`ReadingHistory` (`src/sensors/reading_history.*`) bewaart per kwartier het gemiddelde van de temperatuur en van de tweede waarde (vochtigheid of druk) in een vaste ringbuffer van 4 bytes per kwartier.
+
+| | Kwartieren | Periode | RAM |
+| :--- | :---: | :---: | :---: |
+| ESP32 / ESP32-S3 | 672 | 7 dagen | 2,7 KB |
+| ESP8266 | 96 | 24 uur | 0,4 KB |
+
+- **Tijd:** de buffer rekent met de uptime en werkt dus ook zonder kloktijd. De webpagina rekent terug vanaf het moment van ophalen.
+- **Herstart:** vóór een geplande herstart of update gaat het verloop één keer naar `/history.dat` (met SHA-256). Na de start wordt het teruggezet zodra de klok gelijk loopt, op een kwartier nauwkeurig, en daarna gewist. In normaal bedrijf wordt er niets naar flash geschreven; bij stroomuitval is het verloop weg.
+- **Ander sensortype:** het verloop begint opnieuw. **Fabrieksinstellingen** wissen ook `/history.dat`.
+
+| Route (inloggen verplicht) | Antwoord |
+| :--- | :--- |
+| `GET /api/reading` | Laatste meting, zie [home-assistant.md](home-assistant.md) |
+| `GET /api/history` | `temp_centi` (0,01 °C) en `second_deci` (0,1 % of 0,1 hPa), van oud naar nieuw; `null` is een kwartier zonder meting. Het laatste element is het lopende kwartier, `current_slot_age_sec` geleden begonnen. |
+
+**mDNS** draait alleen op ESP32 en ESP32-S3. Op ESP8266 zou de responder geheugen kosten dat TLS nodig heeft.
 
 ## Beveiligings- & CA-notities
 

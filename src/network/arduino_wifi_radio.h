@@ -24,6 +24,10 @@ class ArduinoWifiRadio final : public WifiRadio {
   void setDns(const uint32_t* servers);
   // Keeps the pointers: the names must stay valid until the next call.
   void startNtp(const char* server1, const char* server2);
+  // Answers to http://<name>.local on the local network. Always false on ESP8266: the responder
+  // would cost memory there that TLS needs.
+  bool mdnsStart(const std::string& name);
+  void mdnsStop();
 
   void staBegin(const std::string& ssid, const std::string& password, bool keepAp) override;
   void staStop() override;
