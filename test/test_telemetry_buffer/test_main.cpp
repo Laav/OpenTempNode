@@ -187,6 +187,31 @@ void test_lost_measurements_are_counted_in_the_file() {
   TEST_ASSERT_EQUAL_UINT32(2, b.droppedCount());
 }
 
+void test_second_temperature_survives_a_restart() {
+  TempStats stats;
+  stats.currentC = 20.0f;
+  stats.hasSecond = true;
+  stats.secondC = -4.5f;
+  stats.lastValidEpoch = 1800000000UL;
+  TelemetryBuffer a;
+  a.enable(4);
+  a.push(makeTelemetrySample(stats, SensorType::Ds18b20));
+  stats.hasSecond = false;
+  a.push(makeTelemetrySample(stats, SensorType::Ds18b20));
+  TelemetryBuffer b;
+  b.enable(4);
+  TEST_ASSERT_TRUE(b.restore(a.serialize("id"), "id"));
+  TelemetrySample s;
+  uint32_t seq = 0;
+  TEST_ASSERT_TRUE(b.front(s, seq));
+  TEST_ASSERT_EQUAL_INT(-450, s.temperature2Centi);
+  TEST_ASSERT_EQUAL_UINT32(0, s.pressurePa);
+  b.pop(seq);
+  TEST_ASSERT_TRUE(b.front(s, seq));
+  TEST_ASSERT_EQUAL_INT(TelemetrySample::kNoTemperature, s.temperature2Centi);
+  TEST_ASSERT_LESS_OR_EQUAL(20, sizeof(TelemetrySample));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_sample_from_stats);
@@ -198,5 +223,6 @@ int main() {
   RUN_TEST(test_snapshot_rejects_damage_and_other_device);
   RUN_TEST(test_week_long_outage_stays_bounded_and_ordered);
   RUN_TEST(test_lost_measurements_are_counted_in_the_file);
+  RUN_TEST(test_second_temperature_survives_a_restart);
   return UNITY_END();
 }

@@ -591,6 +591,7 @@ void test_largest_settings_still_fit() {
   cfg.adminUser = std::string(32, 'u');
   cfg.adminPassword = std::string(64, 'w');
   cfg.otaManifestUrl = "https://" + std::string(184, 'm');
+  cfg.sensor2Id = std::string(16, 'A');
   cfg.ntpServer1 = cfg.ntpServer2 = std::string(64, 't');
   std::string json;
   TEST_ASSERT_TRUE(serializeConfigJson(cfg, json, true));
@@ -598,6 +599,38 @@ void test_largest_settings_still_fit() {
   TEST_ASSERT_TRUE(serializeConfigExportJson(cfg, json));
   printf("export max %zu\n", json.size());
   TEST_ASSERT_LESS_OR_EQUAL(defaults::kMaxImportBodyBytes, json.size());
+}
+
+void test_led_second_sensor_and_portal_settings() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "1");
+  TEST_ASSERT_FALSE(cfg.ledEnabled);
+  TEST_ASSERT_FALSE(cfg.portalConfigEnabled);
+  TEST_ASSERT_TRUE(cfg.sensor2Id.empty());
+  std::string err;
+  TEST_ASSERT_TRUE(deserializeConfigJson(
+      "{\"led_enabled\":true,\"portal_config_enabled\":true,\"sensor2_id\":\"28FF1234567890AB\"}", cfg, true, err));
+  std::string json;
+  serializeConfigExportJson(cfg, json);
+  DeviceConfig copy;
+  initDefaultConfig(copy, "2");
+  TEST_ASSERT_TRUE(deserializeConfigImportJson(json, copy, err));
+  TEST_ASSERT_TRUE(copy.ledEnabled && copy.portalConfigEnabled);
+  TEST_ASSERT_EQUAL_STRING("28FF1234567890AB", copy.sensor2Id.c_str());
+
+  for (const char* bad : {"{\"sensor2_id\":\"28ff1234567890ab\"}", "{\"sensor2_id\":\"28\"}", "{\"led_pin\":6}",
+                          "{\"led_pin\":300}", "{\"led_pin\":13}", "{\"onewire_pin\":2}",
+                          "{\"sensor_type\":\"bmp280\",\"i2c_sda_pin\":2}"}) {
+    TEST_ASSERT_FALSE(deserializeConfigJson(bad, cfg, true, err));
+  }
+  // The pin only counts for the sensor in use, and not at all while the LED is off
+  TEST_ASSERT_TRUE(deserializeConfigJson("{\"led_enabled\":false,\"onewire_pin\":2}", cfg, true, err));
+  TEST_ASSERT_FALSE(isLedPinFree(cfg));
+  // A damaged file on flash never leads to a refused configuration
+  TEST_ASSERT_TRUE(deserializeConfigJson("{\"led_enabled\":true,\"led_pin\":6,\"sensor2_id\":\"x\"}", cfg, false, err, false));
+  TEST_ASSERT_FALSE(cfg.ledEnabled);
+  TEST_ASSERT_TRUE(cfg.sensor2Id.empty());
+  TEST_ASSERT_TRUE(deserializeConfigJson("{\"sensor2_id\":\"\"}", cfg, true, err));
 }
 
 int main() {
@@ -626,5 +659,6 @@ int main() {
   RUN_TEST(test_too_long_secrets_are_refused_instead_of_cut_off);
   RUN_TEST(test_spare_wifi_and_portal_options);
   RUN_TEST(test_largest_settings_still_fit);
+  RUN_TEST(test_led_second_sensor_and_portal_settings);
   return UNITY_END();
 }

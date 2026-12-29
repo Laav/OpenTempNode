@@ -54,6 +54,7 @@ const TrustedPublicKey kSimKeys[] = {{"test-active", kActivePoint, false}, {"tes
 #define OTN_NATIVE_TEST 1
 #include "ota/ota_signature.cpp"
 #include "ota/fw_image_check.cpp"
+#include "app/portal_config.cpp"
 #include "ota/portal_update.cpp"
 #include "ota/semver.cpp"
 #include "security/base64.cpp"
@@ -141,6 +142,12 @@ struct World {
   bool badFirmware = false;     // The new version does not start
   uint32_t dnsAtRequest = 0;
   uint32_t requestsDuringScan = 0;
+  bool ledLit = false;
+  uint32_t ledFlashes = 0;
+  int releasedPin = -1;
+  bool pressFind = false;
+  bool findOk = false;
+  bool secondOk = true;
 };
 World w;
 
@@ -269,6 +276,11 @@ uint32_t getFreeContStack() { return 0; }
 std::string getResetReason() { return "SIM"; }
 std::string getResetInfo() { return "SIM"; }
 void restartDevice() { throw Restart{}; }
+void ledWrite(uint8_t, bool on) {
+  w.ledFlashes += on && !w.ledLit ? 1 : 0;
+  w.ledLit = on;
+}
+void ledRelease(uint8_t pin) { w.releasedPin = pin; }
 void enableEntropySource() {}
 void fillRandomBytes(uint8_t* out, size_t len) { std::memset(out, 1, len); }
 void setCrashBreadcrumb(const char*) {}
@@ -387,6 +399,7 @@ void TempService::begin(SensorType type, uint8_t pin, uint8_t sda, uint8_t scl) 
   sclPin_ = scl;
 }
 void TempService::setCalibration(float, float, float) {}
+void TempService::setSecondSensor(const std::string& id) { secondAddrHex_ = id; }
 bool TempService::readNow() {
   if (!w.sensorOk) {
     stats_.status = TempSensorStatus::NotFound;
@@ -398,6 +411,9 @@ bool TempService::readNow() {
   stats_.currentC = static_cast<float>(temperatureAt(epoch));
   stats_.lastValidEpoch = w.ntp ? epoch : 0;
   stats_.lastValidUptimeSec = uptime::nowSeconds32();
+  stats_.hasSecond = !secondAddrHex_.empty() && w.secondOk;
+  stats_.secondStatus = w.secondOk ? TempSensorStatus::Ok : TempSensorStatus::NotFound;
+  stats_.secondC = stats_.currentC - 10.0f;
   // The reading 2 s after boot only fills the status page and is never sent.
   if (millis() >= 5000) w.measuredAtMs.push_back(w.nowMs);
   return true;
@@ -433,6 +449,10 @@ void WebServerApp::loop() {
     w.pressRestart = false;
     onBeforeRestart_();
     hal::restartDevice();
+  }
+  if (w.pressFind) {
+    w.pressFind = false;
+    w.findOk = onFindBoard_();
   }
   if (w.history == "?") w.history = historyProvider_();
   w.scanning = network_.wifi().scanBusy();
@@ -1171,6 +1191,119 @@ void test_server_cannot_get_around_the_signature() {
   TEST_ASSERT_EQUAL_STRING("https_required", lastUpdate.error.c_str());
 }
 
+// Answers every measurement with the same request and remembers the last report.
+static std::string lastConfigReport;
+static void startConfigWorld(bool enabled, const char* answer) {
+  startWorld(false, false, 900);
+  lastConfigReport.clear();
+  w.answer = answer;
+  w.server = [](const HttpRequest& req) {
+    JsonDocument doc;
+    deserializeJson(doc, req.payload);
+    lastConfigReport.clear();
+    if (!doc["config"].isNull()) {
+      lastConfigReport = std::string(doc["config"]["status"] | "") + " " + (doc["config"]["id"] | "-") + " " +
+                         std::to_string(doc["config"]["interval_s"].as<int>()) + " " + (doc["restart"]["id"] | "-");
+    }
+    return storeMeasurement(req);
+  };
+  w.edit = [enabled](DeviceConfig& c) { c.portalConfigEnabled = enabled; };
+}
+
+void test_server_settings_are_applied_once() {
+  startConfigWorld(true, "{\"config\":{\"id\":\"23\",\"interval_s\":600}}");
+  runUntil(2 * kMinute);
+  TEST_ASSERT_EQUAL_STRING("applied 23 600 -", lastConfigReport.c_str());  // Reported at once
+  const uint32_t writes = w.fileWrites;
+  const size_t before = w.received.size();
+  runUntil(2 * kMinute + 10 * kHour);
+  TEST_ASSERT_INT_WITHIN(1, 60, static_cast<int>(w.received.size() - before));
+  TEST_ASSERT_EQUAL_UINT32(writes, w.fileWrites);
+  // Changed on the device itself: the repeated request does not undo that, also not after a restart
+  w.edit = [](DeviceConfig& c) { c.intervalSec = 1800; };
+  runUntil(w.nowMs + kHour);
+  w.pressRestart = true;
+  runUntil(w.nowMs + 2 * kHour);
+  TEST_ASSERT_EQUAL_STRING("applied 23 1800 -", lastConfigReport.c_str());
+}
+
+void test_server_settings_and_restart_are_ignored_by_default() {
+  startConfigWorld(false, "{\"config\":{\"id\":\"23\",\"interval_s\":600},\"restart\":{\"id\":\"24\"}}");
+  runUntil(kDay);
+  TEST_ASSERT_EQUAL_STRING("", lastConfigReport.c_str());
+  TEST_ASSERT_EQUAL_UINT32(0, w.restarts);
+  TEST_ASSERT_EQUAL_UINT32(0, w.files.count(defaults::kPortalConfigPath));
+}
+
+void test_server_restart_happens_once() {
+  startConfigWorld(true, "{\"config\":{\"id\":\"23\",\"interval_s\":60},\"restart\":{\"id\":\"24\"}}");
+  runUntil(4 * kMinute);
+  TEST_ASSERT_EQUAL_UINT32(0, w.restarts);  // Not right after the start
+  runUntil(kDay);
+  TEST_ASSERT_EQUAL_UINT32(1, w.restarts);
+  TEST_ASSERT_EQUAL_STRING("applied 23 60 24", lastConfigReport.c_str());
+  // Without a working flash the id cannot be kept, so there is no restart
+  startConfigWorld(true, "{\"restart\":{\"id\":\"24\"}}");
+  runUntil(kMinute);
+  w.failWrites = true;
+  runUntil(kDay);
+  TEST_ASSERT_EQUAL_UINT32(0, w.restarts);
+}
+
+void test_second_sensor_is_sent_and_buffered() {
+  startWorld(false, true, 600);
+  static uint32_t withSecond;
+  withSecond = 0;
+  w.server = [](const HttpRequest& req) {
+    JsonDocument doc;
+    deserializeJson(doc, req.payload);
+    const JsonVariant second = doc["sensordatavalues"][1];
+    if (second["value_type"] == "temperature_2") {
+      ++withSecond;
+      TEST_ASSERT_FLOAT_WITHIN(0.02, std::atof(doc["sensordatavalues"][0]["value"] | "0") - 10.0,
+                               std::atof(second["value"] | "0"));
+    }
+    return storeMeasurement(req);
+  };
+  w.edit = [](DeviceConfig& c) { c.sensor2Id = "28FF1234567890AB"; };
+  runUntil(kHour);
+  w.wifi = false;
+  runUntil(4 * kHour);
+  w.wifi = true;
+  runUntil(5 * kHour);
+  TEST_ASSERT_GREATER_THAN(25, withSecond);
+  TEST_ASSERT_EQUAL_UINT32(w.received.size(), withSecond);
+  w.secondOk = false;  // The main sensor goes on
+  const uint32_t before = withSecond;
+  runUntil(7 * kHour);
+  TEST_ASSERT_EQUAL_UINT32(before, withSecond);
+  TEST_ASSERT_GREATER_THAN(before + 10, w.received.size());
+}
+
+void test_led_is_opt_in_and_find_works_without_it() {
+  startWorld(false, false, 600);
+  runUntil(kHour);
+  TEST_ASSERT_EQUAL_UINT32(0, w.ledFlashes);
+  w.pressFind = true;
+  runUntil(w.nowMs + 2 * kMinute, 50);
+  TEST_ASSERT_TRUE(w.findOk);
+  TEST_ASSERT_GREATER_THAN(200, w.ledFlashes);
+  TEST_ASSERT_FALSE(w.ledLit);
+  const uint32_t after = w.ledFlashes;
+  runUntil(w.nowMs + 5 * kMinute, 50);
+  TEST_ASSERT_EQUAL_UINT32(after, w.ledFlashes);
+  w.edit = [](DeviceConfig& c) { c.ledEnabled = true; };
+  runUntil(w.nowMs + 5 * kMinute, 20);
+  TEST_ASSERT_GREATER_THAN(after + 50, w.ledFlashes);
+  // The sensor moves to the pin of the LED: hands off
+  w.edit = [](DeviceConfig& c) { c.ledEnabled = false; c.oneWirePin = c.ledPin; };
+  runUntil(w.nowMs + kMinute, 50);
+  TEST_ASSERT_EQUAL_INT(defaults::kDefaultLedPin, w.releasedPin);
+  w.pressFind = true;
+  runUntil(w.nowMs + kMinute, 50);
+  TEST_ASSERT_FALSE(w.findOk);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_slow_network_does_not_stretch_the_interval);
@@ -1209,5 +1342,10 @@ int main() {
   RUN_TEST(test_update_that_does_not_start_is_not_repeated);
   RUN_TEST(test_failed_downloads_stop_after_three_attempts);
   RUN_TEST(test_server_cannot_get_around_the_signature);
+  RUN_TEST(test_server_settings_are_applied_once);
+  RUN_TEST(test_server_settings_and_restart_are_ignored_by_default);
+  RUN_TEST(test_server_restart_happens_once);
+  RUN_TEST(test_second_sensor_is_sent_and_buffered);
+  RUN_TEST(test_led_is_opt_in_and_find_works_without_it);
   return UNITY_END();
 }

@@ -192,6 +192,41 @@ void test_sign_of_life_without_measurement_has_no_temperature() {
   }
 }
 
+void test_second_sensor_and_settings_report() {
+  CompatMeasurement m;
+  m.deviceId = "1";
+  std::string json;
+  TEST_ASSERT_TRUE(buildCompatV1Payload(m, json));
+  for (const char* absent : {"temperature_2", "config", "restart", "sensor2_status"}) {
+    TEST_ASSERT_TRUE(json.find(absent) == std::string::npos);
+  }
+  m.temperatureC = 19.25f;
+  m.hasTemperature2 = true;
+  m.temperature2C = -4.5f;
+  m.health.enabled = true;
+  m.health.sensor2Status = "ok";
+  m.config.enabled = true;
+  m.config.intervalSec = 600;
+  m.config.limitMinC = 5.1f;
+  m.config.limitMaxC = 40.0f;
+  m.config.status = "applied";
+  m.config.id = "23";
+  TEST_ASSERT_TRUE(buildCompatV1Payload(m, json));
+  JsonDocument doc;
+  TEST_ASSERT_FALSE(deserializeJson(doc, json));
+  TEST_ASSERT_EQUAL_STRING("DS18B20_temperature", doc["sensordatavalues"][0]["value_type"].as<const char*>());
+  TEST_ASSERT_EQUAL_STRING("19.25", doc["sensordatavalues"][0]["value"].as<const char*>());
+  TEST_ASSERT_EQUAL_STRING("temperature_2", doc["sensordatavalues"][1]["value_type"].as<const char*>());
+  TEST_ASSERT_EQUAL_STRING("-4.50", doc["sensordatavalues"][1]["value"].as<const char*>());
+  TEST_ASSERT_EQUAL_STRING("ok", doc["health"]["sensor2_status"].as<const char*>());
+  TEST_ASSERT_TRUE(json.find("\"limit_min\":5.1,") != std::string::npos);
+  TEST_ASSERT_TRUE(doc["config"]["error"].isNull());
+  TEST_ASSERT_TRUE(doc["restart"].isNull());
+  m.config.restartId = "24";
+  TEST_ASSERT_TRUE(buildCompatV1Payload(m, json));
+  TEST_ASSERT_TRUE(json.find("\"restart\":{\"id\":\"24\",\"status\":\"done\"}") != std::string::npos);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_compat_v1_payload_includes_portal_fields_and_runtime_meta);
@@ -201,5 +236,6 @@ int main() {
   RUN_TEST(test_measured_at_only_with_offline_buffer);
   RUN_TEST(test_health_and_update_only_when_enabled);
   RUN_TEST(test_sign_of_life_without_measurement_has_no_temperature);
+  RUN_TEST(test_second_sensor_and_settings_report);
   return UNITY_END();
 }

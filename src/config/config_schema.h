@@ -19,6 +19,13 @@ struct DeviceConfig {
   uint8_t i2cSdaPin = defaults::kDefaultSdaPin;
   uint8_t i2cSclPin = defaults::kDefaultSclPin;
 
+  // 1-Wire address of an optional second DS18B20 on the same wire (16 hex digits, empty = none)
+  std::string sensor2Id;
+
+  // Status LED on the board (off by default)
+  bool ledEnabled = false;
+  uint8_t ledPin = defaults::kDefaultLedPin;
+
   // Sensor calibration offsets (applied only to valid readings, step 0.1)
   float tempOffsetC = 0.0f;     // DS18B20, DHT22, BMP280 (-10.0 .. +10.0)
   float humOffsetPct = 0.0f;    // DHT22 only (-20.0 .. +20.0)
@@ -85,6 +92,8 @@ struct DeviceConfig {
   bool healthEnabled = false;
   // Carry out a signed update that the server asks for in its answer to a measurement
   bool portalUpdatesEnabled = false;
+  // Accept a measuring interval, temperature limits and a restart from the server
+  bool portalConfigEnabled = false;
 };
 
 void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId);
@@ -122,6 +131,12 @@ bool isValidGpioPin(uint8_t pin, PinProfile profile = currentPinProfile(), bool 
 
 // Helper: validates hostname or IPv4 string (no scheme/path/whitespace).
 bool isValidHost(const std::string& host);
+
+// Range and distance of the temperature limits
+bool areValidLimits(float minC, float maxC);
+
+// The LED cannot share a pin with the sensor in use
+bool isLedPinFree(const DeviceConfig& cfg);
 
 // Helper: validates ESP32 WiFi TX power limit (0 = default/max, or 8/11/13/15/17/19 dBm).
 bool isValidWifiTxPower(uint8_t dbm);

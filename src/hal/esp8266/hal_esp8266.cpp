@@ -547,6 +547,15 @@ CrashBreadcrumb getPreviousCrashBreadcrumb() {
   return g_prevBreadcrumb;
 }
 
+void ledWrite(uint8_t pin, bool on) {
+  // The LED of the ESP-12 module (GPIO2) and of the NodeMCU board (GPIO16) light up when low
+  const bool activeLow = pin == 2 || pin == 16;
+  pinMode(pin, OUTPUT);
+  digitalWrite(pin, on != activeLow ? HIGH : LOW);
+}
+
+void ledRelease(uint8_t pin) { pinMode(pin, INPUT); }
+
 void restartDevice() {
   setCrashBreadcrumb("REBOOT:CLEAN");
   delay(150);
