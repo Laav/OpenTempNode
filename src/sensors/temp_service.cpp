@@ -66,6 +66,7 @@ void TempService::begin(SensorType type, uint8_t pin, uint8_t sdaPin, uint8_t sc
   sclPin_ = sclPin;
   stats_ = TempStats{};
   sensorAddrHex_.clear();
+  foundAddrs_.clear();
   lastDiag_.clear();
   lastDhtReadMs_ = 0;
 
@@ -97,6 +98,13 @@ void TempService::setCalibration(float tempOffsetC, float humOffsetPct, float pr
   }
 }
 
+void TempService::setSecondSensor(const std::string& addressHex) {
+  if (addressHex == secondAddrHex_) return;
+  secondAddrHex_ = addressHex;
+  stats_.hasSecond = false;
+  stats_.secondStatus = TempSensorStatus::Uninitialized;
+}
+
 bool TempService::readNow() {
   if (!initialized_) return false;
   switch (type_) {
@@ -117,6 +125,8 @@ bool TempService::readDs18b20() {
   delayMicroseconds(50);
   const int rawInt = digitalRead(pin_);
 
+  bool foundSecond = false;
+  OneWireNg::Id secondId{};
   auto scanBus = [&](bool useIntPullUp, OneWireNg::ErrorCode& outResetEc,
                      bool& outFoundAny, bool& outFoundDallas,
                      OneWireNg::Id& outTargetId, uint8_t& outFirstFam,
@@ -128,6 +138,8 @@ bool TempService::readDs18b20() {
     outFoundDallas = false;
     outFirstFam = 0;
     outDevCount = 0;
+    foundSecond = false;
+    foundAddrs_.clear();
 
     ow.searchReset();
     OneWireNg::Id id;
@@ -143,7 +155,15 @@ bool TempService::readDs18b20() {
       if (!outFoundAny) outFirstFam = id[0];
       outFoundAny = true;
       ++outDevCount;
-      if (!outFoundDallas && isSupportedDallasFamily(id[0])) {
+      if (!isSupportedDallasFamily(id[0])) continue;
+      const std::string address = formatRomId(id);
+      if (!foundAddrs_.empty()) foundAddrs_ += ' ';
+      foundAddrs_ += address;
+      // The second sensor never takes the place of a failing first one
+      if (address == secondAddrHex_) {
+        foundSecond = true;
+        std::memcpy(secondId, id, sizeof(OneWireNg::Id));
+      } else if (!outFoundDallas) {
         outFoundDallas = true;
         std::memcpy(outTargetId, id, sizeof(OneWireNg::Id));
       }
@@ -194,13 +214,18 @@ bool TempService::readDs18b20() {
   const uint32_t epochSec = currentEpochIfValid();
   char diagBuf[128];
 
+  const float previousSecondC = stats_.secondC;
+  const bool hadSecond = stats_.hasSecond;
+  stats_.hasSecond = false;
+  stats_.secondStatus = secondAddrHex_.empty() ? TempSensorStatus::Uninitialized : TempSensorStatus::NotFound;
   if (!foundDallas) {
     sensorAddrHex_.clear();
     if (foundAny) {
       snprintf(diagBuf, sizeof(diagBuf),
-               "pin=%u ext=%s int=%s rst=%s devs=%d fam=0x%02X%s (geen Dallas)",
+               "pin=%u ext=%s int=%s rst=%s devs=%d fam=0x%02X%s (%s)",
                pin_, rawExt ? "H" : "L", rawInt ? "H" : "L",
-               owErrStr(resetEc), devCount, firstFam, retriedNoDevs ? " retry=1" : "");
+               owErrStr(resetEc), devCount, firstFam, retriedNoDevs ? " retry=1" : "",
+               foundSecond ? "alleen tweede sensor" : "geen Dallas");
     } else {
       snprintf(diagBuf, sizeof(diagBuf),
                "pin=%u ext=%s int=%s rst=%s pull=%s%s",
@@ -220,18 +245,18 @@ bool TempService::readDs18b20() {
   // Best-effort 12-bit config: do NOT abort if a clone sensor ignores writeScratchpad.
   const OneWireNg::ErrorCode wsEc = drv.writeScratchpadAll(0, 0, DSTherm::RES_12_BIT);
 
-  auto tryConvert = [&](int convTime, bool parasitic, bool& outCrcErr, long& outMilliC) {
+  auto tryConvert = [&](const OneWireNg::Id& id, int convTime, bool parasitic, bool& outCrcErr, long& outMilliC) {
     hal::feedWatchdog();
     outCrcErr = false;
     outMilliC = -127000L;
-    const OneWireNg::ErrorCode cEc = drv.convertTemp(targetId, convTime, parasitic);
+    const OneWireNg::ErrorCode cEc = drv.convertTemp(id, convTime, parasitic);
     if (cEc != OneWireNg::EC_SUCCESS) {
       outCrcErr = true;
       return false;
     }
     hal::feedWatchdog();
     Placeholder<DSTherm::Scratchpad> scrpd;
-    const OneWireNg::ErrorCode rEc = drv.readScratchpad(targetId, scrpd);
+    const OneWireNg::ErrorCode rEc = drv.readScratchpad(id, scrpd);
     if (rEc != OneWireNg::EC_SUCCESS) {
       outCrcErr = true;
       return false;
@@ -240,18 +265,28 @@ bool TempService::readDs18b20() {
     return true;
   };
 
+  if (foundSecond) {
+    bool failed = false;
+    long milliC = -127000L;
+    tryConvert(secondId, DSTherm::MAX_CONV_TIME, false, failed, milliC);
+    stats_.secondStatus = failed ? TempSensorStatus::CrcError
+                                 : validateDs18b20MilliC(milliC, hadSecond, previousSecondC, false);
+    stats_.hasSecond = stats_.secondStatus == TempSensorStatus::Ok;
+    if (stats_.hasSecond) stats_.secondC = static_cast<float>(milliC) / 1000.0f;
+  }
+
   bool crcFailed = false;
   long readingMilliC = -127000L;
   bool confirmed85 = false;
   const char* mode = "scan";
 
-  bool ok = tryConvert(DSTherm::SCAN_BUS, false, crcFailed, readingMilliC);
+  bool ok = tryConvert(targetId, DSTherm::SCAN_BUS, false, crcFailed, readingMilliC);
   const bool firstSaw85 = (ok && readingMilliC == 85000L);
   if (!ok || firstSaw85 || readingMilliC <= -127000L) {
     // Fallback 1: explicit 750ms wait (resolves power-on-reset 85 C glitches and clones
     // that misreport busy status during SCAN_BUS).
     mode = "750ms";
-    ok = tryConvert(DSTherm::MAX_CONV_TIME, false, crcFailed, readingMilliC);
+    ok = tryConvert(targetId, DSTherm::MAX_CONV_TIME, false, crcFailed, readingMilliC);
     if (firstSaw85 && ok && readingMilliC == 85000L && stats_.hasValidReading) {
       confirmed85 = true;
     }
@@ -260,7 +295,7 @@ bool TempService::readDs18b20() {
     // Fallback 2: parasite power 750ms (helps 2-wire DS18B20 wiring).
     const bool prevSaw85 = (ok && readingMilliC == 85000L);
     mode = "para";
-    ok = tryConvert(DSTherm::MAX_CONV_TIME, true, crcFailed, readingMilliC);
+    ok = tryConvert(targetId, DSTherm::MAX_CONV_TIME, true, crcFailed, readingMilliC);
     if (prevSaw85 && ok && readingMilliC == 85000L && stats_.hasValidReading) {
       confirmed85 = true;
     }

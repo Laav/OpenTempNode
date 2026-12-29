@@ -50,6 +50,11 @@ struct TempStats {
   float pressureMinPa = 0.0f;
   float pressureMaxPa = 0.0f;
 
+  // Second DS18B20 on the same wire
+  bool hasSecond = false;
+  float secondC = 0.0f;
+  TempSensorStatus secondStatus = TempSensorStatus::Uninitialized;
+
   uint32_t validReadCount = 0;
   uint32_t errorCount = 0;
   uint32_t lastValidEpoch = 0;

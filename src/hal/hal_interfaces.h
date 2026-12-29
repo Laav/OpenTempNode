@@ -60,6 +60,10 @@ void restartDevice();
 void enableEntropySource();
 void fillRandomBytes(uint8_t* out, size_t len);
 
+// Status LED on the board. Off means dark, also on boards where the LED is active low.
+void ledWrite(uint8_t pin, bool on);
+void ledRelease(uint8_t pin);  // Input again
+
 // Zero-wear RTC crash breadcrumb (survives Software/System restart, exceptions, WDT).
 struct CrashBreadcrumb {
   bool valid = false;

@@ -20,8 +20,10 @@ class ReadingHistory {
   static constexpr uint32_t kSlotSec = 900;
   static constexpr int16_t kNoTemperature = INT16_MIN;
   static constexpr uint16_t kNoSecond = 0xFFFF;
+  static constexpr int32_t kSecondOffset = 10000;
 
-  // Second quantity of the sensor: humidity in 0.1 % (DHT22) or pressure in 0.1 hPa (BMP280)
+  // Second quantity of the sensor: humidity in 0.1 % (DHT22), pressure in 0.1 hPa (BMP280) or the
+  // temperature of a second DS18B20 in 0.1 degree, raised by kSecondOffset to stay positive
   struct Point {
     int16_t temperatureCenti = kNoTemperature;
     uint16_t second = kNoSecond;

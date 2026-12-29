@@ -295,6 +295,19 @@ CrashBreadcrumb getPreviousCrashBreadcrumb() {
   return g_prevBreadcrumb;
 }
 
+void ledWrite(uint8_t pin, bool on) {
+#if defined(OTN_TARGET_ESP32S3)
+  if (pin == 48 || pin == 38) {  // RGB LED of the DevKitC-1 (v1.0 and v1.1)
+    neopixelWrite(pin, on ? 10 : 0, on ? 10 : 0, on ? 10 : 0);
+    return;
+  }
+#endif
+  pinMode(pin, OUTPUT);
+  digitalWrite(pin, on ? HIGH : LOW);
+}
+
+void ledRelease(uint8_t pin) { pinMode(pin, INPUT); }
+
 void restartDevice() {
   setCrashBreadcrumb("REBOOT:CLEAN");
   delay(150);

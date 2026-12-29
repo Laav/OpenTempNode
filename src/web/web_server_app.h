@@ -99,6 +99,8 @@ class WebServerApp {
   // Called right before a planned restart, except after a factory reset
   void setOnBeforeRestart(ActionCallback cb) { onBeforeRestart_ = cb; }
   void setRuntimeInfoProvider(RuntimeInfoProvider cb) { runtimeInfoProvider_ = cb; }
+  // Flashes the LED on the board; false when its pin belongs to the sensor
+  void setOnFindBoard(RequestTestSendCallback cb) { onFindBoard_ = cb; }
   void setHistoryProvider(HistoryProvider cb) { historyProvider_ = cb; }
   void setHeapWatermarkProvider(HeapWatermarkProvider cb) { heapWatermarkProvider_ = cb; }
 
@@ -152,6 +154,7 @@ class WebServerApp {
   void handleWifiScan();
   void handleManualRead();
   void handleTestSend();
+  void handleFindBoard();
   void handleGetTestSendStatus();
   void handleReboot();
   void handleFactoryReset();
@@ -170,6 +173,7 @@ class WebServerApp {
   ActionCallback onConfigChanged_;
   ActionCallback onManualRead_;
   RequestTestSendCallback onRequestTestSend_;
+  RequestTestSendCallback onFindBoard_;
   TestSendStatusProvider testSendStatusProvider_;
   OtaCheckCallback onOtaCheck_;
   OtaInstallCallback onOtaInstall_;

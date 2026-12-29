@@ -2,6 +2,7 @@
 
 #include <ArduinoJson.h>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -84,6 +85,7 @@ bool buildCompatV1Payload(const CompatMeasurement& m, std::string& outJson) {
     o["min_max_block"] = h.minMaxBlock;
     o["reset_reason"] = h.resetReason;
     o["sensor_status"] = h.sensorStatus;
+    if (h.sensor2Status) o["sensor2_status"] = h.sensor2Status;
     o["sensor_errors"] = h.sensorErrors;
     o["wifi_disconnects"] = h.wifiDisconnects;
     o["wifi_spare"] = h.spareWifi;
@@ -98,6 +100,25 @@ bool buildCompatV1Payload(const CompatMeasurement& m, std::string& outJson) {
     if (!u.id.empty()) o["id"] = u.id;
     if (!u.error.empty()) o["error"] = u.error;
     if (!u.detail.empty()) o["detail"] = u.detail;
+  }
+
+  if (m.config.enabled) {
+    const ConfigReport& c = m.config;
+    const auto tenth = [](float v) { return std::lround(v * 10.0f) / 10.0; };
+    JsonObject o = doc["config"].to<JsonObject>();
+    o["interval_s"] = c.intervalSec;
+    o["limits_enabled"] = c.limitsEnabled;
+    o["limit_min"] = tenth(c.limitMinC);
+    o["limit_max"] = tenth(c.limitMaxC);
+    o["status"] = c.status;
+    if (!c.id.empty()) o["id"] = c.id;
+    if (!c.error.empty()) o["error"] = c.error;
+    if (!c.detail.empty()) o["detail"] = c.detail;
+    if (!c.restartId.empty()) {
+      JsonObject r = doc["restart"].to<JsonObject>();
+      r["id"] = c.restartId;
+      r["status"] = "done";
+    }
   }
 
   JsonArray values = doc["sensordatavalues"].to<JsonArray>();
@@ -130,6 +151,10 @@ bool buildCompatV1Payload(const CompatMeasurement& m, std::string& outJson) {
     }
   } else {
     addValue("DS18B20_temperature", tempBuf);
+    if (m.hasTemperature2) {
+      std::snprintf(tempBuf, sizeof(tempBuf), "%.2f", static_cast<double>(m.temperature2C));
+      addValue("temperature_2", tempBuf);
+    }
   }
   if (!m.buffered && m.hasTemperature) {
     addValue("samples", std::to_string(m.loopSamples));

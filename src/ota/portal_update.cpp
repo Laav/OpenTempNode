@@ -10,14 +10,6 @@ namespace ota {
 
 namespace {
 
-bool isPlain(const std::string& s, size_t maxLen) {
-  if (s.size() > maxLen) return false;
-  for (const char c : s) {
-    if (!std::isalnum(static_cast<unsigned char>(c)) && c != '.' && c != '-' && c != '_') return false;
-  }
-  return true;
-}
-
 bool sameVersion(const std::string& a, const std::string& b) {
   const SemVer va = parseSemVer(a);
   const SemVer vb = parseSemVer(b);
@@ -25,6 +17,14 @@ bool sameVersion(const std::string& a, const std::string& b) {
 }
 
 }  // namespace
+
+bool isPlainToken(const std::string& s, size_t maxLen) {
+  if (s.size() > maxLen) return false;
+  for (const char c : s) {
+    if (!std::isalnum(static_cast<unsigned char>(c)) && c != '.' && c != '-' && c != '_') return false;
+  }
+  return true;
+}
 
 const char* portalUpdateStateName(PortalUpdate::State state) {
   switch (state) {
@@ -59,7 +59,7 @@ void PortalUpdate::onAnswer(const std::string& body, bool verified, const std::s
   } else if (update["id"].is<uint32_t>()) {
     id = std::to_string(update["id"].as<uint32_t>());
   }
-  if (version.empty() || !isPlain(version, kMaxVersionLen) || !isPlain(id, kMaxIdLen)) return;
+  if (version.empty() || !isPlainToken(version, kMaxVersionLen) || !isPlainToken(id, kMaxIdLen)) return;
 
   if (version != version_ || id != id_) {
     version_ = version;
@@ -134,7 +134,7 @@ void PortalUpdate::restore(const std::string& json, const std::string& current, 
   const std::string version = doc["version"] | "";
   const std::string id = doc["id"] | "";
   const uint8_t state = doc["state"] | uint8_t{255};
-  if (version.empty() || !isPlain(version, kMaxVersionLen) || !isPlain(id, kMaxIdLen) ||
+  if (version.empty() || !isPlainToken(version, kMaxVersionLen) || !isPlainToken(id, kMaxIdLen) ||
       state > static_cast<uint8_t>(State::RolledBack)) {
     return;
   }

@@ -64,6 +64,9 @@ class PortalUpdate {
   bool due_ = false;
 };
 
+// Letters, digits, dot, hyphen and underscore only; empty is allowed
+bool isPlainToken(const std::string& s, size_t maxLen);
+
 const char* portalUpdateStateName(PortalUpdate::State state);
 
 }  // namespace ota

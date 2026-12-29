@@ -2,6 +2,31 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-2.0.0-beta.4` (testversie)
+
+**Een nieuwe webpagina, en zien of het werkt zonder computer.** De pagina is vanaf nul opnieuw opgebouwd. Een lampje, een tweede sensor en instellingen vanuit je portal zijn erbij gekomen en staan standaard uit.
+
+> **Dit is een testversie.** `OTN-1.5.5` blijft de stabiele versie. Deze versie is nog niet op echte bordjes getest.
+
+### Nieuw
+- **Nieuwe webpagina** met drie onderdelen. *Overzicht* toont de temperatuur en of sensor, WiFi en server werken, met een link naar de plek waar je een probleem oplost. *Instellingen* is verdeeld in Bordje, Sensor, WiFi, Server en Toegang, elk met één knop om op te slaan. *Onderhoud* heeft de updates, meldingen, reservekopie en herstart. Alle bestaande functies zijn er nog; de [handleiding](docs/flashen-en-ingebruikname.md) laat zien waar.
+- **Installatiecontrole:** meet, bekijkt de WiFi en stuurt een testmeting, en zegt per onderdeel of het werkt. Opent na de eerste installatie en is daarna altijd te starten.
+- **Naam van het bordje** direct in te vullen bij de eerste installatie. Daar zie je ook al of de sensor meet.
+- **Statuslampje** (*Instellingen → Bordje*): toont of alles werkt, of dat de WiFi, de server of de sensor een probleem heeft. Bij elke meting brandt het één seconde.
+- **Zoek dit bordje:** laat het lampje een minuut snel knipperen.
+- **Tweede DS18B20** (*Instellingen → Sensor*) op dezelfde draden. De temperatuur staat op het overzicht, in de grafiek en CSV, en gaat als `temperature_2` mee naar de server.
+- **Instellingen vanuit de portal** (*Instellingen → Server*): meetinterval, temperatuurgrenzen en een herstart. Alleen via HTTPS; WiFi, serveradres, wachtwoorden en sleutels kan de portal niet wijzigen. Zie [`docs/portal-koppeling.md`](docs/portal-koppeling.md).
+
+### Goed om te weten
+- Met de vinkjes uit is het bericht aan de server gelijk aan dat van eerdere versies.
+- Niet elk bordje heeft een lampje. Op een ESP32-S3 zit het op pin 48 of 38.
+- Zit de sensor op dezelfde pin als het lampje, dan blijft het lampje uit.
+- Kies je een andere tweede sensor, dan begint de grafiek opnieuw.
+
+### CI & tests
+- Nieuw: tests voor de verzoeken van de portal, het lampje en de tweede sensor. De tests van de webpagina zijn herschreven voor de nieuwe indeling, ook op een scherm van 320 pixels breed.
+- **Niet uitgevoerd:** tests op fysieke hardware. Zie [`docs/hardwaretestplan.md`](docs/hardwaretestplan.md).
+
 ## `OTN-2.0.0-beta.3` (testversie)
 
 **Voor bordjes op afstand.** Een reservenetwerk, inzicht in hoe het met het bordje gaat, en updates die je vanuit je eigen portal klaarzet. Alles zit achter een vinkje en staat standaard uit.

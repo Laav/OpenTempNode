@@ -119,5 +119,5 @@ Let op: valt de WiFi of stroom vlak na een update uit, dan kan ook een goede upd
 | :--- | :--- |
 | Update geweigerd | Download de `.bin` voor jouw bordje opnieuw van de officiële release. |
 | *Updatemanifest geweigerd* | Controleer de manifest-URL: die moet naar een ondertekend v2-manifest wijzen. |
-| Vorige versie draait weer na een update | Bekijk het logboek onder *Systeem*, controleer WiFi en probeer opnieuw. |
+| Vorige versie draait weer na een update | Bekijk het logboek onder *Onderhoud*, controleer WiFi en probeer opnieuw. |
 | Bordje start niet meer | Installeer opnieuw via USB met de flasherpagina, zonder *Erase device* om de instellingen te behouden. |

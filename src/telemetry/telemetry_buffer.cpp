@@ -15,6 +15,9 @@ constexpr size_t kRecordBytes = 13;
 constexpr size_t kChecksumLen = 64;
 // Sensor type of a record that holds the number of lost measurements. Older versions skip it.
 constexpr uint8_t kLostRecord = 0xFF;
+// A DS18B20 has no pressure: its field holds the second temperature, marked by this bit. Older
+// versions ignore it.
+constexpr uint32_t kSecondTemperatureFlag = 0x10000;
 
 void putLe(std::string& out, uint32_t v, size_t bytes) {
   for (size_t i = 0; i < bytes; ++i) out.push_back(static_cast<char>((v >> (8 * i)) & 0xFF));
@@ -35,6 +38,7 @@ TelemetrySample makeTelemetrySample(const TempStats& stats, SensorType type) {
   s.temperatureCenti = static_cast<int16_t>(std::lround(stats.currentC * 100.0f));
   if (stats.hasHumidity) s.humidityDeci = static_cast<uint16_t>(std::lround(std::fmax(stats.humidityPct, 0.0f) * 10.0f));
   if (stats.hasPressure) s.pressurePa = static_cast<uint32_t>(std::lround(std::fmax(stats.pressurePa, 0.0f)));
+  if (stats.hasSecond) s.temperature2Centi = static_cast<int16_t>(std::lround(stats.secondC * 100.0f));
   s.sensorType = type;
   return s;
 }
@@ -105,7 +109,9 @@ std::string TelemetryBuffer::serialize(const std::string& deviceId) const {
     const TelemetrySample& s = at(i);
     if (s.epoch == 0) continue;
     putLe(body, s.epoch, 4);
-    putLe(body, s.pressurePa, 4);
+    putLe(body, s.temperature2Centi == TelemetrySample::kNoTemperature
+                    ? s.pressurePa
+                    : kSecondTemperatureFlag | static_cast<uint16_t>(s.temperature2Centi), 4);
     putLe(body, static_cast<uint16_t>(s.temperatureCenti), 2);
     putLe(body, s.humidityDeci, 2);
     putLe(body, static_cast<uint8_t>(s.sensorType), 1);
@@ -142,6 +148,10 @@ bool TelemetryBuffer::restore(const std::string& data, const std::string& device
     s.temperatureCenti = static_cast<int16_t>(getLe(p + 8, 2));
     s.humidityDeci = static_cast<uint16_t>(getLe(p + 10, 2));
     s.sensorType = static_cast<SensorType>(getLe(p + 12, 1));
+    if (s.sensorType == SensorType::Ds18b20 && (s.pressurePa & kSecondTemperatureFlag)) {
+      s.temperature2Centi = static_cast<int16_t>(s.pressurePa & 0xFFFF);
+      s.pressurePa = 0;
+    }
     push(s);
   }
   return true;

@@ -1,4 +1,4 @@
-# Hardwaretestplan – OpenTempNode `OTN-2.0.0-beta.3`
+# Hardwaretestplan – OpenTempNode `OTN-2.0.0-beta.4`
 
 **Belangrijk:** Deze tests zijn in de ontwikkelomgeving van deze update **niet** op fysieke hardware uitgevoerd (geen toegang tot ESP8266/ESP32/ESP32-S3-borden). Voer de tests uit [Vrijgave van `OTN-1.5.5`](#vrijgave-van-otn-155) en de rest van de matrix vóór een brede uitrol.
 
@@ -37,7 +37,7 @@ Markeer per kolom: `[ ]` nog niet uitgevoerd, `[x]` geslaagd, `[!]` gefaald.
 | 18 | Brute-force login (6× fout wachtwoord) | Na 5 fouten volgt `HTTP 429` met `Retry-After` (15s → 30s → 60s → 300s) voor dat IP-adres; een tweede computer kan gewoon inloggen | [ ] | [ ] | [ ] | [ ] |
 | 19 | CSRF / cross-origin POST | POST met vreemde `Origin` of `Referer` krijgt `HTTP 403` | [ ] | [ ] | [ ] | [ ] |
 | 20 | Langdurige belasting webinterface + TLS | 50× `/api/status` tijdens HTTPS-POST; let op `free_heap`, `min_free_heap`, `max_alloc`, `min_max_alloc`, `heap_frag` en afwezigheid van WDT-resets | [ ] | [ ] | [ ] | [ ] |
-| 21 | Plaintext HTTP API-key waarschuwing | Bij `api_enabled=true`, `api_https=false` en ingestelde `api_key` toont *Sensor & API* de waarschuwing (`warn_plaintext_api_creds: true`) zonder verzending te breken | [ ] | [ ] | [ ] | [ ] |
+| 21 | Plaintext HTTP API-key waarschuwing | Bij `api_enabled=true`, `api_https=false` en ingestelde `api_key` toont *Instellingen → Server* de waarschuwing (`warn_plaintext_api_creds: true`) zonder verzending te breken | [ ] | [ ] | [ ] | [ ] |
 | 22 | Chunked / grote manifest-response | `httpGet()` met > 4096 B chunked response retourneert netjes `-102` zonder OOM of WDT-reset | [ ] | [ ] | [ ] | [ ] |
 
 ### Nieuw in `OTN-1.5.3`
@@ -50,7 +50,7 @@ Markeer per kolom: `[ ]` nog niet uitgevoerd, `[x]` geslaagd, `[!]` gefaald.
 | 26 | `.bin` van `1.5.2`, `.bin` met één gewijzigde byte, afgekapte `.bin` | Geweigerd; apparaat blijft op de huidige versie, ook na een stroomonderbreking | [ ] | n.v.t. | [ ] | [ ] |
 | 27 | Manifest met gewijzigde versie of onbekende sleutel | `Updatemanifest geweigerd`; niets geïnstalleerd | [ ] | [ ] | [ ] | [ ] |
 | 28 | Duur en stack van de handtekeningcontrole | Geen WDT-reset; noteer `max_alloc` ervoor en erna | [ ] | [ ] | [ ] | [ ] |
-| 29 | Rollback: na een update de WiFi 6 minuten uitschakelen zonder in te loggen | Vorige versie start; *Systeem* toont dat de update is teruggedraaid | n.v.t. | n.v.t. | [ ] | [ ] |
+| 29 | Rollback: na een update de WiFi 6 minuten uitschakelen zonder in te loggen | Vorige versie start; *Technische gegevens* bij *Onderhoud* toont dat de update is teruggedraaid | n.v.t. | n.v.t. | [ ] | [ ] |
 | 30 | Rollback: binnen 60 s na een update de stroom onderbreken | Vorige versie start | n.v.t. | n.v.t. | [ ] | [ ] |
 | 31 | Update via de hotspot terwijl het WiFi-netwerk weg is, daarna inloggen | Update blijft actief | n.v.t. | n.v.t. | [ ] | [ ] |
 | 32 | Stroomuitval tijdens het downloaden of uploaden van een update | Huidige versie start | [ ] | n.v.t. | [ ] | [ ] |
@@ -64,9 +64,9 @@ Markeer per kolom: `[ ]` nog niet uitgevoerd, `[x]` geslaagd, `[!]` gefaald.
 
 ## Vrijgave van `OTN-1.5.5` en `OTN-2.0.0`
 
-De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden ook voor deze versies. Tests 57 en 58 kunnen met de testversie `OTN-2.0.0-beta.3`; 60 tot en met 80 zijn nieuw in `OTN-2.0.0`. Minimaal nodig: één `esp8266_nodemcu` en één ESP32 of ESP32-S3. Installeer de testfirmware via USB, zónder wissen. De bestanden staan als artefact `firmware-<bord>` bij de CI-run van het pull request.
+De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden ook voor deze versies. Tests 57 en 58 kunnen met de testversie `OTN-2.0.0-beta.4`; 60 tot en met 92 zijn nieuw in `OTN-2.0.0`. Minimaal nodig: één `esp8266_nodemcu` en één ESP32 of ESP32-S3. Installeer de testfirmware via USB, zónder wissen. De bestanden staan als artefact `firmware-<bord>` bij de CI-run van het pull request.
 
-**Noteer vooraf en achteraf** uit *Systeem*: vrij geheugen (min), max blok (min), uptime en reset-reden. Download bij elke afwijking het diagnosebestand.
+**Noteer vooraf en achteraf** uit *Technische gegevens* (bij *Onderhoud*): vrij geheugen (min), max blok (min), uptime en reset-reden. Download bij elke afwijking het diagnosebestand.
 
 ### Dag 1: gerichte tests (circa 2 uur per bord)
 
@@ -91,9 +91,9 @@ De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden o
 | 56 | BMP280 loskoppelen en door een ander exemplaar vervangen | Na hooguit één foutmelding juiste waarden | [ ] | [ ] | [ ] | [ ] |
 | 57 | Pull-OTA vanaf `1.5.5` naar een nieuwere versie, 3× (kan pas als die er is) | Slaagt binnen enkele minuten; noteer de duur | [ ] | n.v.t. | [ ] | [ ] |
 | 58 | Als 57, met de WiFi of internetverbinding halverwege 5 s weg | Download gaat verder, of duidelijke fout en huidige versie blijft draaien | [ ] | n.v.t. | [ ] | [ ] |
-| 59 | Webinterface in Edge en op een telefoon, licht en donker | Status en themaknop vormen één geheel; niets valt buiten beeld | [ ] | [ ] | [ ] | [ ] |
-| 60 | Update `1.5.5` → `OTN-2.0.0-beta.3` via het betakanaal, met API en HTTPS actief | Instellingen blijven; verzenden via HTTPS werkt. Noteer vrij geheugen en grootste blok, en vergelijk met `1.5.5` | [ ] | n.v.t. | [ ] | [ ] |
-| 61 | Terug naar `1.5.5` via *Handmatig bijwerken* | Slaagt; instellingen blijven | [ ] | n.v.t. | [ ] | [ ] |
+| 59 | Webinterface in Edge en op een telefoon, licht en donker | Alles is leesbaar; niets valt buiten beeld; de terugknop werkt | [ ] | [ ] | [ ] | [ ] |
+| 60 | Update `1.5.5` → `OTN-2.0.0-beta.4` via het betakanaal, met API en HTTPS actief | Instellingen blijven; verzenden via HTTPS werkt. Noteer vrij geheugen en grootste blok, en vergelijk met `1.5.5` | [ ] | n.v.t. | [ ] | [ ] |
+| 61 | Terug naar `1.5.5` via *Zelf een bestand installeren* | Slaagt; instellingen blijven | [ ] | n.v.t. | [ ] | [ ] |
 | 62 | Bordje 24 uur laten meten en de grafiek vergelijken met een andere thermometer | Verloop, laagste en hoogste kloppen; geen onverklaarde gaten | [ ] | [ ] | [ ] | [ ] |
 | 63 | Herstarten via *Onderhoud* | Binnen enkele minuten staat het verloop er weer, met hooguit een klein gat | [ ] | [ ] | [ ] | [ ] |
 | 64 | Stekker eruit en erin | Grafiek begint opnieuw; verder werkt alles | [ ] | [ ] | [ ] | [ ] |
@@ -109,10 +109,23 @@ De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden o
 | 74 | Beide netwerken uit | Nood-hotspot na ongeveer 45 s; na inschakelen van een van beide weer verbonden | [ ] | [ ] | [ ] | [ ] |
 | 75 | *Gezondheid meesturen* aan, 24 uur, HTTPS | `health` komt aan; vrij geheugen en grootste blok niet lager dan met het vinkje uit | [ ] | [ ] | [ ] | [ ] |
 | 76 | Sensor losmaken met *Gezondheid meesturen* aan | Per meetinterval één bericht zonder meting, met `not_found`; na aansluiten weer gewone metingen | [ ] | [ ] | [ ] | [ ] |
-| 77 | Update vanuit de portal klaarzetten (vraagt een versie na `beta.3`) | Installatie na de eerstvolgende meting; één herstart; verslag `installed`; instellingen blijven | [ ] | n.v.t. | [ ] | [ ] |
+| 77 | Update vanuit de portal klaarzetten (bordje op `beta.3`, portal vraagt `beta.4`) | Installatie na de eerstvolgende meting; één herstart; verslag `installed`; instellingen blijven | [ ] | n.v.t. | [ ] | [ ] |
 | 78 | Tijdens zo'n update de WiFi uitzetten | Oude versie blijft werken; verslag `retrying` met `download_failed`; nieuwe poging na een uur | [ ] | n.v.t. | [ ] | [ ] |
 | 79 | Een versie vragen die niet in het kanaal staat | Geen installatie; verslag `not_in_channel` | [ ] | n.v.t. | [ ] | [ ] |
 | 80 | Vinkje *Updates uitvoeren die de server klaarzet* uit, verzoek blijft staan | Er gebeurt niets | [ ] | n.v.t. | [ ] | [ ] |
+
+| 81 | Nieuw bordje instellen: naam, WiFi, wachtwoord, daarna de installatiecontrole | Naam staat bovenaan en in de router; elk onderdeel krijgt een juist oordeel | [ ] | [ ] | [ ] | [ ] |
+| 82 | Installatiecontrole met losse sensor, en met een verkeerde sleutel | Kruisje bij het juiste onderdeel, met uitleg | [ ] | [ ] | [ ] | [ ] |
+| 83 | Lampje aanzetten en een meting afwachten | Kort flitsje elke 5 s; één seconde aan bij de meting. Noteer bord en pin | [ ] | [ ] | [ ] | [ ] |
+| 84 | Router uit, daarna server onbereikbaar, daarna sensor los | 2, 3 en 4 keer knipperen | [ ] | [ ] | [ ] | [ ] |
+| 85 | *Zoek dit bordje*, met het lampje aan en uit | Een minuut snel knipperen, daarna weer zoals ervoor | [ ] | [ ] | [ ] | [ ] |
+| 86 | Bordje met sensor op pin 2 (D4) en *Zoek dit bordje* | Melding; metingen blijven goed | [ ] | [ ] | [ ] | [ ] |
+| 87 | Tweede DS18B20 op dezelfde draden aansluiten en kiezen | Beide temperaturen kloppen op het bordje en in de portal | [ ] | [ ] | [ ] | [ ] |
+| 88 | Tweede sensor losmaken | Hoofdmeting gaat door; melding over de tweede sensor | [ ] | [ ] | [ ] | [ ] |
+| 89 | Interval en grenzen wijzigen vanuit de portal | Actief na de eerstvolgende meting; portal toont de nieuwe waarden | [ ] | [ ] | [ ] | [ ] |
+| 90 | Herstart vanuit de portal | Precies één herstart; portal toont dat het gelukt is | [ ] | [ ] | [ ] | [ ] |
+| 91 | Vinkje *Instellingen en herstart vanuit de server toestaan* uit, verzoek blijft staan | Er gebeurt niets | [ ] | [ ] | [ ] | [ ] |
+| 92 | Alles aan (lampje, tweede sensor, gezondheid, portal), HTTPS, 24 uur | Geen herstarts; grootste vrije blok vergelijkbaar met `beta.3` | [ ] | [ ] | [ ] | [ ] |
 
 ### 72-uurstest (doorlopend)
 

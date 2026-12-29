@@ -121,6 +121,8 @@ void AppController::begin() {
     if (portalUpdate_.serialize() != savedUpdate) storePortalUpdate();
   }
 #endif
+  std::string savedConfig;
+  if (hal::storageReadFile(defaults::kPortalConfigPath, savedConfig, 512)) portalConfig_.restore(savedConfig);
   if (otaRolledBack_) {
     diag_.add(LogLevel::Warn, OTN_STR("Laatste update startte niet goed en is teruggedraaid naar deze versie"));
   }
@@ -130,6 +132,7 @@ void AppController::begin() {
 
   const auto& cfg = configStore_.config();
   tempService_.setCalibration(cfg.tempOffsetC, cfg.humOffsetPct, cfg.presOffsetHpa);
+  tempService_.setSecondSensor(cfg.sensor2Id);
   tempService_.begin(parseSensorType(cfg.sensorType), cfg.oneWirePin, cfg.i2cSdaPin, cfg.i2cSclPin);
   network_.setLogger([this](LogLevel level, const std::string& msg) { diag_.add(level, msg); });
   network_.setOnWifiAccepted([this](const std::string& ssid, const std::string& password) {
@@ -178,6 +181,7 @@ void AppController::begin() {
     persistBuffer();
     persistHistory();
   });
+  web_.setOnFindBoard([this]() { return findBoard(); });
   web_.setHistoryProvider([this]() {
     return history_.toJson(uptime::nowSeconds32(), configStore_.config().intervalSec);
   });
@@ -250,6 +254,10 @@ bool AppController::radioReserved() const {
 void AppController::applyRuntimeConfig() {
   const auto& cfg = configStore_.config();
   tempService_.setCalibration(cfg.tempOffsetC, cfg.humOffsetPct, cfg.presOffsetHpa);
+  if (cfg.sensor2Id != tempService_.secondAddressHex()) {
+    tempService_.setSecondSensor(cfg.sensor2Id);
+    history_.clear();  // The sensors may have changed places
+  }
   const SensorType desiredType = parseSensorType(cfg.sensorType);
   if (cfg.oneWirePin != tempService_.pin() ||
       cfg.i2cSdaPin != tempService_.sdaPin() ||
@@ -280,6 +288,7 @@ void AppController::applyRuntimeConfig() {
   statusPending_ = false;
   statusQueued_ = false;
   portalUpdate_.cancel();
+  portalRestartDue_ = false;
   nextLiveMs_ = millis();
   schedule_.start(millis(), 5000UL, cfg.intervalSec * 1000UL);
   // Reset cached update info when channel/URL changes.
@@ -556,7 +565,10 @@ __attribute__((noinline)) void AppController::logTxDiag(const HttpResponse& res,
 }
 
 bool AppController::readSensor() {
+  led_.measured(millis());
+  updateLed();
   const bool ok = tempService_.readNow();
+  led_.measured(millis());
   if (!ok) return false;
   history_.add(uptime::nowSeconds32(), tempService_.stats());
   const auto& cfg = configStore_.config();
@@ -720,6 +732,7 @@ void AppController::addReports(CompatMeasurement& m) const {
     h.minMaxBlock = std::min(minMaxAlloc_, h.maxBlock);
     h.resetReason = hal::getResetReason();
     h.sensorStatus = tempStatusCode(tempService_.stats().status);
+    if (!cfg.sensor2Id.empty()) h.sensor2Status = tempStatusCode(tempService_.stats().secondStatus);
     h.sensorErrors = tempService_.stats().errorCount;
     h.wifiDisconnects = network_.wifi().disconnects();
     h.spareWifi = network_.wifi().onSpare();
@@ -737,6 +750,19 @@ void AppController::addReports(CompatMeasurement& m) const {
     u.detail = portalUpdate_.detail();
   }
 #endif
+  if (cfg.portalConfigEnabled) {
+    ConfigReport& c = m.config;
+    c.enabled = true;
+    c.intervalSec = cfg.intervalSec;
+    c.limitsEnabled = cfg.limitsEnabled;
+    c.limitMinC = cfg.limitMinC;
+    c.limitMaxC = cfg.limitMaxC;
+    c.status = portalConfig_.status();
+    c.id = portalConfig_.id();
+    c.error = portalConfig_.error();
+    c.detail = portalConfig_.detail();
+    c.restartId = portalConfig_.restartId();
+  }
 }
 
 void AppController::startRequest(TxKind kind, const TelemetrySample& sample) {
@@ -758,6 +784,8 @@ void AppController::startRequest(TxKind kind, const TelemetrySample& sample) {
   m.hasTemperature = kind != TxKind::Status;
   m.sensorType = sensorTypeToString(m.hasTemperature ? txSample_.sensorType : tempService_.sensorType());
   m.temperatureC = txSample_.temperatureCenti / 100.0f;
+  m.hasTemperature2 = m.hasTemperature && txSample_.temperature2Centi != TelemetrySample::kNoTemperature;
+  m.temperature2C = m.hasTemperature2 ? txSample_.temperature2Centi / 100.0f : 0.0f;
   m.hasHumidity = txSample_.humidityDeci != TelemetrySample::kNoHumidity;
   m.humidityPct = m.hasHumidity ? txSample_.humidityDeci / 10.0f : 0.0f;
   m.hasPressure = txSample_.pressurePa > 0;
@@ -790,6 +818,10 @@ void AppController::startRequest(TxKind kind, const TelemetrySample& sample) {
   hal::resetFreeContStack();
   network_.enforceDns();
   hal::setCrashBreadcrumb("TX:PREP");
+  if (!http_.isAsync() && ledActive_ && ledLit_) {  // The loop stands still during the request
+    hal::ledWrite(ledPin_, false);
+    ledLit_ = false;
+  }
   http_.start(std::move(req));
   hal::setCrashBreadcrumb("IDLE");
 }
@@ -816,7 +848,106 @@ void AppController::pollTransfer() {
     portalUpdate_.onAnswer(res->body, res->tlsUsed, kFirmwareVersion, uptime::nowSeconds32());
   }
 #endif
+  const bool fresh = res->ok && (txKind_ == TxKind::Live || txKind_ == TxKind::Status);
   finishTransfer(*res);
+  if (fresh) handlePortalAnswer(*res);
+}
+
+bool AppController::storePortalConfig() {
+  return hal::storageWriteFileAtomic(defaults::kPortalConfigPath, nullptr, portalConfig_.serialize());
+}
+
+// Carries out what the server asks for, within the ranges of the settings page.
+void AppController::handlePortalAnswer(const HttpResponse& res) {
+  portalRestartDue_ = false;  // The server withdraws a request by leaving it out
+  const DeviceConfig& active = configStore_.config();
+  if (!active.portalConfigEnabled || web_.restartPending()) return;
+  PortalSettings s;
+  s.intervalSec = active.intervalSec;
+  s.limitsEnabled = active.limitsEnabled;
+  s.limitMinC = active.limitMinC;
+  s.limitMaxC = active.limitMaxC;
+  const std::string previousId = portalConfig_.id();
+  const PortalConfig::Action action =
+      portalConfig_.onAnswer(res.body, res.tlsUsed, uptime::nowSeconds32(), s);
+  if (action == PortalConfig::Action::Restart) {
+    portalRestartDue_ = true;
+    return;
+  }
+  if (action != PortalConfig::Action::Apply) {
+    if (portalConfig_.id() != previousId) {
+      diag_.add(LogLevel::Warn, OTN_STR("Instellingen van de server geweigerd: ") + portalConfig_.error());
+    }
+    return;
+  }
+  std::unique_ptr<DeviceConfig> next(new DeviceConfig(active));
+  next->intervalSec = s.intervalSec;
+  next->limitsEnabled = s.limitsEnabled;
+  next->limitMinC = s.limitMinC;
+  next->limitMaxC = s.limitMaxC;
+  const bool changed = next->intervalSec != active.intervalSec || next->limitsEnabled != active.limitsEnabled ||
+                       next->limitMinC != active.limitMinC || next->limitMaxC != active.limitMaxC;
+  portalConfig_.applied(uptime::nowSeconds32());
+  std::string err;
+  // The id first: without it a repeated request could undo a later change on the device itself
+  if (!storePortalConfig() || (changed && !configStore_.commit(*next, err))) {
+    portalConfig_.failed("storage");
+    diag_.add(LogLevel::Error, OTN_STR("Instellingen van de server niet opgeslagen: ") + err);
+    return;
+  }
+  diag_.add(LogLevel::Info, OTN_STR("Instellingen van de server toegepast"));
+  if (changed) applyRuntimeConfig();
+}
+
+void AppController::maybeRestartForPortal() {
+  if (!portalRestartDue_) return;
+  if (http_.busy() || livePending_ || pendingTestSend_ || radioReserved() || otaPendingVerify_ ||
+      web_.restartPending() || portalUpdate_.due() || network_.wifi().sessionActive(millis())) {
+    return;
+  }
+  portalRestartDue_ = false;
+  // Stored first: a restart that cannot be remembered would be repeated
+  portalConfig_.restarting();
+  if (!storePortalConfig()) {
+    diag_.add(LogLevel::Error, OTN_STR("Herstart voor de server niet uitgevoerd: opslaan mislukt"));
+    return;
+  }
+  restartControlled(OTN_STR("Herstart op verzoek van de server"), LogLevel::Info);
+}
+
+bool AppController::findBoard() {
+  if (!isLedPinFree(configStore_.config())) return false;
+  led_.find(millis(), defaults::kFindLedMs);
+  return true;
+}
+
+void AppController::updateLed() {
+  const auto& cfg = configStore_.config();
+  const uint32_t now = millis();
+  const bool wanted = (cfg.ledEnabled || led_.finding(now)) && isLedPinFree(cfg);
+  if (ledActive_ && (!wanted || cfg.ledPin != ledPin_)) {
+    hal::ledWrite(ledPin_, false);
+    if (ledPin_ != cfg.ledPin || !isLedPinFree(cfg)) hal::ledRelease(ledPin_);  // May belong to the sensor now
+    ledActive_ = false;
+  }
+  if (!wanted) return;
+  StatusLed::State state = StatusLed::State::Ok;
+  const TempSensorStatus sensor = tempService_.stats().status;
+  if (cfg.wifiSsid.empty()) {
+    state = StatusLed::State::Setup;
+  } else if (sensor != TempSensorStatus::Ok && sensor != TempSensorStatus::Uninitialized) {
+    state = StatusLed::State::SensorError;
+  } else if (!network_.isConnected()) {
+    state = StatusLed::State::NoWifi;
+  } else if (cfg.apiEnabled && telemetry_.status().consecutiveFailures > 0) {
+    state = StatusLed::State::NoServer;
+  }
+  const bool lit = led_.lit(now, state);
+  if (ledActive_ && lit == ledLit_) return;
+  ledPin_ = cfg.ledPin;
+  ledActive_ = true;
+  ledLit_ = lit;
+  hal::ledWrite(ledPin_, lit);
 }
 
 // The answer belongs to the previous API settings and says nothing about the current ones.
@@ -1073,7 +1204,9 @@ void AppController::loop() {
   checkLimits();
   sendNext();
 
+  updateLed();
   maybeInstallPortalUpdate();
+  maybeRestartForPortal();
   maybeCheckForUpdate();
   checkEsp32OtaHealth();
 }

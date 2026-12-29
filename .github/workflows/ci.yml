@@ -103,7 +103,9 @@ jobs:
             --suppress=knownConditionTrueFalse \
             --error-exitcode=1 \
             -I include -I src \
+            src/app/portal_config.cpp \
             src/app/serial_cmd.cpp \
+            src/app/status_led.h \
             src/app/uptime_clock.h \
             src/config/config_schema.cpp \
             src/config/config_store.cpp \

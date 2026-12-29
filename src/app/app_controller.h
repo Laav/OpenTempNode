@@ -4,7 +4,9 @@
 #include <string>
 
 #include "app/interval_scheduler.h"
+#include "app/portal_config.h"
 #include "app/serial_cmd.h"
+#include "app/status_led.h"
 #include "config/config_store.h"
 #include "diagnostics/diag_log.h"
 #include "network/network_manager.h"
@@ -72,6 +74,14 @@ class AppController {
   bool installUpdate(const OtaUpdateInfo& info, std::string& outError);
   void addReports(CompatMeasurement& m) const;
 
+  // Settings and restart requested by the server
+  void handlePortalAnswer(const HttpResponse& res);
+  bool storePortalConfig();
+  void maybeRestartForPortal();
+
+  void updateLed();
+  bool findBoard();
+
   // Update requested by the server
   void maybeInstallPortalUpdate();
   bool storePortalUpdate();
@@ -87,6 +97,13 @@ class AppController {
   uint32_t nextOtaCheckEpoch_ = 0;
   uint32_t nextOtaCheckMs_ = 0;
   ota::PortalUpdate portalUpdate_;
+  PortalConfig portalConfig_;
+  bool portalRestartDue_ = false;
+
+  StatusLed led_;
+  uint8_t ledPin_ = 0;
+  bool ledActive_ = false;  // ledPin_ is in use as an output
+  bool ledLit_ = false;
 
   bool pendingTestSend_ = false;
   bool testSendHasResult_ = false;

@@ -51,6 +51,13 @@ constexpr float kMaxLimitC = 85.0f;
 constexpr float kMinLimitSpanC = 2.0f;               // Must stay wider than the hysteresis
 constexpr uint32_t kLimitCheckMs = 60000;            // Extra readings while the limits are on
 constexpr uint32_t kMinLimitReportGapMs = 300000;    // At most one extra report per 5 minutes
+// Onboard LED: GPIO2 on nearly all ESP8266 and ESP32 boards, the RGB LED on the ESP32-S3 DevKitC-1
+#if defined(OTN_TARGET_ESP32S3)
+constexpr uint8_t kDefaultLedPin = 48;
+#else
+constexpr uint8_t kDefaultLedPin = 2;
+#endif
+constexpr uint32_t kFindLedMs = 60000;
 constexpr uint8_t kDefaultWifiTxPowerDbm = 0;  // 0 = default/max (ESP32/ESP32-S3 only)
 constexpr uint8_t kDefaultOneWirePin = OTN_DEFAULT_OW_PIN;
 constexpr uint8_t kDefaultSdaPin = OTN_DEFAULT_SDA_PIN;
@@ -121,10 +128,11 @@ constexpr const char* kConfigTmpPath = "/config.json.tmp";
 constexpr const char* kCertStoreIdxPath = "/certs.idx";
 constexpr const char* kCertStoreArPath = "/certs.ar";
 constexpr const char* kPortalUpdatePath = "/update.json";
+constexpr const char* kPortalConfigPath = "/portal.json";
 constexpr const char* kPrevDiagLogPath = "/diag_prev.log";
 constexpr size_t kMaxConfigFileBytes = 4096;
-constexpr size_t kMaxImportBodyBytes = 2048;
-constexpr size_t kMaxSetupBodyBytes = 512;
+constexpr size_t kMaxImportBodyBytes = 3072;
+constexpr size_t kMaxSetupBodyBytes = 768;
 constexpr uint32_t kMinFirmwareSizeBytes = 65536UL;
 constexpr uint32_t kEsp32MaxOtaSlotBytes = 0x180000UL;  // 1.5 MB (matches esp32_ota_littlefs.csv)
 

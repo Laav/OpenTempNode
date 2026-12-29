@@ -16,9 +16,11 @@ struct TelemetrySample {
   uint32_t pressurePa = 0;       // 0 = none
   int16_t temperatureCenti = 0;  // 0.01 degree C
   uint16_t humidityDeci = kNoHumidity;  // 0.1 %
+  int16_t temperature2Centi = kNoTemperature;  // Second DS18B20
   SensorType sensorType = SensorType::Ds18b20;
 
   static constexpr uint16_t kNoHumidity = 0xFFFF;
+  static constexpr int16_t kNoTemperature = INT16_MIN;
 };
 
 TelemetrySample makeTelemetrySample(const TempStats& stats, SensorType type);

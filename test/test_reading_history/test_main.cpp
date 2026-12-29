@@ -190,6 +190,24 @@ void test_smaller_ring_and_refused_files() {
   TEST_ASSERT_EQUAL_UINT32(0, h.length(10));
 }
 
+void test_second_temperature_can_be_below_zero() {
+  ReadingHistory h;
+  h.begin(4);
+  TempStats s;
+  s.hasValidReading = true;
+  s.currentC = 20.0f;
+  h.add(10, s);
+  TEST_ASSERT_TRUE(h.toJson(20, 900).find("\"second\":\"\"") != std::string::npos);
+  s.hasSecond = true;
+  s.secondC = -5.0f;
+  h.add(910, s);
+  s.secondC = -5.4f;
+  h.add(920, s);
+  const std::string json = h.toJson(930, 900);
+  TEST_ASSERT_TRUE(json.find("\"second\":\"temperature_2\"") != std::string::npos);
+  TEST_ASSERT_TRUE(json.find("\"second_deci\":[null,-52]") != std::string::npos);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_nothing_happens_without_memory_or_reading);
@@ -202,5 +220,6 @@ int main() {
   RUN_TEST(test_restart_keeps_history_at_the_right_time);
   RUN_TEST(test_measurements_after_the_restart_win);
   RUN_TEST(test_smaller_ring_and_refused_files);
+  RUN_TEST(test_second_temperature_can_be_below_zero);
   return UNITY_END();
 }

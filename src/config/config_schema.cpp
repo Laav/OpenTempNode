@@ -38,13 +38,27 @@ bool isValidOffset(float v, float minV, float maxV) {
   return !std::isnan(v) && !std::isinf(v) && v >= minV && v <= maxV;
 }
 
+// 1-Wire address as shown by the sensor service
+bool isValidRomId(const std::string& id) {
+  if (id.size() != 16) return false;
+  for (const char c : id) {
+    if (!std::isdigit(static_cast<unsigned char>(c)) && (c < 'A' || c > 'F')) return false;
+  }
+  return true;
+}
+
+}  // namespace
+
 bool areValidLimits(float minC, float maxC) {
   return isValidOffset(minC, defaults::kMinLimitC, defaults::kMaxLimitC) &&
          isValidOffset(maxC, defaults::kMinLimitC, defaults::kMaxLimitC) &&
          maxC - minC >= defaults::kMinLimitSpanC;
 }
 
-}  // namespace
+bool isLedPinFree(const DeviceConfig& cfg) {
+  if (cfg.sensorType == "bmp280") return cfg.ledPin != cfg.i2cSdaPin && cfg.ledPin != cfg.i2cSclPin;
+  return cfg.ledPin != cfg.oneWirePin;
+}
 
 void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg = DeviceConfig{};
@@ -96,6 +110,10 @@ void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg.limitMaxC = defaults::kDefaultLimitMaxC;
   cfg.healthEnabled = false;
   cfg.portalUpdatesEnabled = false;
+  cfg.portalConfigEnabled = false;
+  cfg.sensor2Id = "";
+  cfg.ledEnabled = false;
+  cfg.ledPin = defaults::kDefaultLedPin;
 }
 
 PinProfile currentPinProfile() {
@@ -181,6 +199,10 @@ void sanitizeConfig(DeviceConfig& cfg) {
     cfg.i2cSdaPin = defaults::kDefaultSdaPin;
     cfg.i2cSclPin = defaults::kDefaultSclPin;
   }
+
+  if (!isValidRomId(cfg.sensor2Id)) cfg.sensor2Id.clear();
+  if (!isValidGpioPin(cfg.ledPin)) cfg.ledPin = defaults::kDefaultLedPin;
+  if (!isLedPinFree(cfg)) cfg.ledEnabled = false;
 
   cfg.wifiSsid = clampLen(cfg.wifiSsid, 32);
   cfg.wifiPassword = clampLen(cfg.wifiPassword, 64);
@@ -306,6 +328,10 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
   doc["limit_max_c"] = roundTenth(cfg.limitMaxC);
   doc["health_enabled"] = cfg.healthEnabled;
   doc["portal_updates_enabled"] = cfg.portalUpdatesEnabled;
+  doc["portal_config_enabled"] = cfg.portalConfigEnabled;
+  doc["sensor2_id"] = cfg.sensor2Id;
+  doc["led_enabled"] = cfg.ledEnabled;
+  doc["led_pin"] = cfg.ledPin;
 
   outJson.clear();
   return serializeJson(doc, outJson) > 0;
@@ -357,6 +383,10 @@ bool serializeConfigExportJson(const DeviceConfig& cfg, std::string& outJson) {
   doc["limit_max_c"] = roundTenth(cfg.limitMaxC);
   doc["health_enabled"] = cfg.healthEnabled;
   doc["portal_updates_enabled"] = cfg.portalUpdatesEnabled;
+  doc["portal_config_enabled"] = cfg.portalConfigEnabled;
+  doc["sensor2_id"] = cfg.sensor2Id;
+  doc["led_enabled"] = cfg.ledEnabled;
+  doc["led_pin"] = cfg.ledPin;
   outJson.clear();
   return serializeJsonPretty(doc, outJson) > 0;
 }
@@ -435,6 +465,8 @@ bool deserializeConfigImportJson(const std::string& json, DeviceConfig& cfg,
       !requireStr("dns_server_1") || !requireStr("dns_server_2") || !requireBool("dns_external") ||
       !requireBool("mdns_enabled") || !requireBool("reading_api_enabled") ||
       !requireBool("health_enabled") || !requireBool("portal_updates_enabled") ||
+      !requireBool("portal_config_enabled") || !requireBool("led_enabled") ||
+      !requireInt("led_pin") || !requireStr("sensor2_id") ||
       !requireBool("wifi2_enabled") || !requireStr("wifi2_ssid") ||
       !requireBool("limits_enabled") || !requireNum("limit_min_c") || !requireNum("limit_max_c") ||
       !requireBool("api_enabled") || !requireBool("api_https") || !requireBool("api_hmac") ||
@@ -815,6 +847,28 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if (doc["health_enabled"].is<bool>()) next.healthEnabled = doc["health_enabled"].as<bool>();
   if (doc["portal_updates_enabled"].is<bool>()) {
     next.portalUpdatesEnabled = doc["portal_updates_enabled"].as<bool>();
+  }
+  if (doc["portal_config_enabled"].is<bool>()) next.portalConfigEnabled = doc["portal_config_enabled"].as<bool>();
+  if (doc["sensor2_id"].is<const char*>()) {
+    next.sensor2Id = doc["sensor2_id"].as<const char*>();
+    if (strictValidation && !next.sensor2Id.empty() && !isValidRomId(next.sensor2Id)) {
+      OTN_ASSIGN(outError, "Ongeldig adres voor de tweede sensor");
+      return false;
+    }
+  }
+  if (doc["led_enabled"].is<bool>()) next.ledEnabled = doc["led_enabled"].as<bool>();
+  if (doc["led_pin"].is<int>()) {
+    const int p = doc["led_pin"].as<int>();
+    const bool valid = p >= 0 && p <= 255 && isValidGpioPin(static_cast<uint8_t>(p));
+    if (!valid && strictValidation) {
+      OTN_ASSIGN(outError, "Ongeldige pin voor het statuslampje");
+      return false;
+    }
+    next.ledPin = valid ? static_cast<uint8_t>(p) : defaults::kDefaultLedPin;
+  }
+  if (strictValidation && next.ledEnabled && !isLedPinFree(next)) {
+    OTN_ASSIGN(outError, "Het statuslampje en de sensor zitten op dezelfde pin; kies een andere pin of zet het lampje uit");
+    return false;
   }
   if (doc["limits_enabled"].is<bool>()) next.limitsEnabled = doc["limits_enabled"].as<bool>();
   const auto readLimit = [&doc](const char* key, float& target) {

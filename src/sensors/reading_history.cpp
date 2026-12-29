@@ -75,9 +75,11 @@ void ReadingHistory::add(uint32_t uptimeSec, const TempStats& stats) {
   temperatureSum_ += static_cast<int32_t>(std::lround(stats.currentC * 100.0f));
   ++samples_;
   p.temperatureCenti = static_cast<int16_t>(std::lround(static_cast<float>(temperatureSum_) / samples_));
-  if (stats.hasHumidity || stats.hasPressure) {
+  if (stats.hasHumidity || stats.hasPressure || stats.hasSecond) {
     // 0.1 % and 0.1 hPa (= 10 Pa) both fit in 16 bits
-    const float tenths = stats.hasHumidity ? stats.humidityPct * 10.0f : stats.pressurePa / 10.0f;
+    const float tenths = stats.hasHumidity  ? stats.humidityPct * 10.0f
+                         : stats.hasPressure ? stats.pressurePa / 10.0f
+                                             : stats.secondC * 10.0f + kSecondOffset;
     secondSum_ += static_cast<uint32_t>(std::lround(std::min(std::max(tenths, 0.0f), 65534.0f)));
     ++secondSamples_;
     p.second = static_cast<uint16_t>((secondSum_ + secondSamples_ / 2U) / secondSamples_);
@@ -100,14 +102,16 @@ size_t ReadingHistory::length(uint32_t uptimeSec) const {
 std::string ReadingHistory::toJson(uint32_t uptimeSec, uint32_t intervalSec) const {
   const size_t n = length(uptimeSec);
   const bool humidity = type_ == SensorType::Dht22;
-  const bool hasSecond = humidity || type_ == SensorType::Bmp280;
+  const bool temperature = type_ == SensorType::Ds18b20;
+  bool hasSecond = !temperature;
+  for (size_t i = 0; i < n && !hasSecond; ++i) hasSecond = at(uptimeSec, i).second != kNoSecond;
   std::string out;
   // Reserved once: growing step by step would need twice the memory on ESP8266
   out.reserve(160 + n * (hasSecond ? 12 : 6));
   out += "{\"slot_sec\":" + std::to_string(kSlotSec) + ",\"capacity\":" + std::to_string(capacity_) +
          ",\"interval_sec\":" + std::to_string(intervalSec) +
          ",\"current_slot_age_sec\":" + std::to_string(uptimeSec % kSlotSec) + ",\"second\":\"";
-  out += humidity ? "humidity" : hasSecond ? "pressure" : "";
+  out += !hasSecond ? "" : humidity ? "humidity" : temperature ? "temperature_2" : "pressure";
   out += "\",\"temp_centi\":[";
   for (size_t i = n; i-- > 0;) {
     const Point p = at(uptimeSec, i);
@@ -117,7 +121,7 @@ std::string ReadingHistory::toJson(uint32_t uptimeSec, uint32_t intervalSec) con
   out += "],\"second_deci\":[";
   for (size_t i = hasSecond ? n : 0; i-- > 0;) {
     const Point p = at(uptimeSec, i);
-    out += p.second == kNoSecond ? std::string("null") : std::to_string(p.second);
+    out += p.second == kNoSecond ? std::string("null") : std::to_string(p.second - (temperature ? kSecondOffset : 0));
     if (i > 0) out += ',';
   }
   out += "]}";

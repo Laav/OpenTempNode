@@ -354,6 +354,7 @@ void WebServerApp::registerRoutes() {
   server_.on("/api/sensor/read", HTTP_POST, [this]() { handleManualRead(); });
   server_.on("/api/test-send", HTTP_POST, [this]() { handleTestSend(); });
   server_.on("/api/test-send/status", HTTP_GET, [this]() { handleGetTestSendStatus(); });
+  server_.on("/api/find", HTTP_POST, [this]() { handleFindBoard(); });
   server_.on("/api/reboot", HTTP_POST, [this]() { handleReboot(); });
   server_.on("/api/factory-reset", HTTP_POST, [this]() { handleFactoryReset(); });
   server_.on("/api/ota/check", HTTP_GET, [this]() { handleOtaCheck(); });
@@ -443,6 +444,10 @@ void WebServerApp::handleGetSetupStatus() {
   // Return SSID only when still in initial setup wizard so existing users see it.
   if (needsInitialSetup()) {
     doc["wifi_ssid"] = cfg.wifiSsid;
+    const TempStats& ts = tempService_.stats();
+    doc["sensor_type"] = cfg.sensorType;
+    doc["sensor_ok"] = ts.status == TempSensorStatus::Ok;
+    doc["temp_c"] = ts.currentC;
   }
   std::string out;
   serializeJson(doc, out);
@@ -494,6 +499,14 @@ void WebServerApp::handlePostSetup() {
   candidate.adminUser = "admin";
   candidate.adminPassword = pwd;
 
+  if (doc["device_name"].is<const char*>()) {
+    const std::string name = doc["device_name"].as<const char*>();
+    if (name.size() > 64) {
+      sendMessage(400, false, OTN_STR("Apparaatnaam mag maximaal 64 tekens zijn"));
+      return;
+    }
+    if (!name.empty()) candidate.deviceName = name;
+  }
   if (doc["wifi_ssid"].is<const char*>()) {
     const std::string newSsid = doc["wifi_ssid"].as<const char*>();
     if (!newSsid.empty()) {
@@ -667,6 +680,11 @@ void WebServerApp::handleGetStatus() {
   doc[F("sensor_ok")] = (ts.status == TempSensorStatus::Ok);
   doc[F("sensor_status")] = tempStatusToString(ts.status);
   doc[F("sensor_addr")] = tempService_.sensorAddressHex();
+  if (!cfg.sensor2Id.empty()) {
+    doc[F("sensor2_status")] = tempStatusToString(ts.secondStatus);
+    if (ts.hasSecond) doc[F("temp2_c")] = ts.secondC;
+  }
+  doc[F("sensors_found")] = tempService_.foundAddresses();
   doc[F("onewire_pin")] = tempService_.pin();
   doc[F("i2c_sda_pin")] = tempService_.sdaPin();
   doc[F("i2c_scl_pin")] = tempService_.sclPin();
@@ -755,7 +773,7 @@ void WebServerApp::handleGetReading() {
   if (!requireConfiguredAndAuth()) return;
   const auto& cfg = configStore_.config();
   if (!cfg.readingApiEnabled) {
-    sendMessage(403, false, OTN_STR("Uitlezen staat uit; zet het aan onder Sensor & API"));
+    sendMessage(403, false, OTN_STR("Uitlezen staat uit; zet het aan onder Instellingen, Toegang"));
     return;
   }
   const TempStats& ts = tempService_.stats();
@@ -770,6 +788,7 @@ void WebServerApp::handleGetReading() {
   if (ts.hasValidReading) {
     const auto rounded = [](float v) { return std::lround(v * 100.0f) / 100.0; };
     doc[F("temperature_c")] = rounded(ts.currentC);
+    if (ts.hasSecond) doc[F("temperature_2_c")] = rounded(ts.secondC);
     if (ts.hasHumidity) doc[F("humidity_pct")] = rounded(ts.humidityPct);
     if (ts.hasPressure) doc[F("pressure_hpa")] = rounded(ts.pressurePa / 100.0f);
     doc[F("age_sec")] = now - ts.lastValidUptimeSec;
@@ -802,7 +821,7 @@ void WebServerApp::handlePostConfig() {
 
   const String rawBody = server_.arg("plain");
   if (rawBody.length() == 0 || static_cast<size_t>(rawBody.length()) > defaults::kMaxImportBodyBytes) {
-    sendMessage(400, false, OTN_STR("Ongeldige configuratiegrootte (max 2048 bytes)"));
+    sendMessage(400, false, OTN_STR("Ongeldige configuratiegrootte (max 3072 bytes)"));
     return;
   }
   const std::string body = rawBody.c_str();
@@ -823,7 +842,7 @@ void WebServerApp::handlePostConfig() {
 
   // Require an existing admin password before changing the OTA manifest URL (prevents hijacking pull-OTA).
   if (candidate.otaManifestUrl != prevManifestUrl && configStore_.config().adminPassword.empty()) {
-    sendMessage(403, false, OTN_STR("Stel eerst een admin-wachtwoord in onder Onderhoud voordat je de OTA manifest-URL wijzigt"));
+    sendMessage(403, false, OTN_STR("Stel eerst een admin-wachtwoord in onder Instellingen, Toegang voordat je de OTA manifest-URL wijzigt"));
     return;
   }
 
@@ -865,7 +884,7 @@ void WebServerApp::handleImportConfig() {
   }
   const String rawBody = server_.arg("plain");
   if (rawBody.length() == 0 || static_cast<size_t>(rawBody.length()) > defaults::kMaxImportBodyBytes) {
-    sendMessage(400, false, OTN_STR("Ongeldige bestandsgrootte (max 2048 bytes)"));
+    sendMessage(400, false, OTN_STR("Ongeldige bestandsgrootte (max 3072 bytes)"));
     return;
   }
   const std::string body = rawBody.c_str();
@@ -968,6 +987,19 @@ void WebServerApp::handleTestSend() {
   sendJson(202, "{\"pending\":true,\"message\":\"Testverzending gestart...\"}");
 }
 
+void WebServerApp::handleFindBoard() {
+  if (!requireConfiguredAndAuth()) return;
+  if (!checkSameOrigin()) {
+    sendMessage(403, false, OTN_STR("Origin niet toegestaan"));
+    return;
+  }
+  if (!onFindBoard_ || !onFindBoard_()) {
+    sendMessage(409, false, OTN_STR("Het lampje zit op dezelfde pin als de sensor en kan niet knipperen"));
+    return;
+  }
+  sendMessage(200, true, OTN_STR("Het lampje op het bordje knippert nu een minuut lang snel"));
+}
+
 void WebServerApp::handleGetTestSendStatus() {
   if (!requireConfiguredAndAuth()) return;
   const TestSendStatus st = testSendStatusProvider_ ? testSendStatusProvider_() : TestSendStatus{};
@@ -1008,6 +1040,7 @@ void WebServerApp::handleFactoryReset() {
   hal::storageRemove(defaults::kTelemetryBufferPath);
   hal::storageRemove(defaults::kHistoryPath);
   hal::storageRemove(defaults::kPortalUpdatePath);
+  hal::storageRemove(defaults::kPortalConfigPath);
   pendingConfigApply_ = false;
   onBeforeRestart_ = nullptr;  // Measurements do not survive a factory reset
   diag_.add(LogLevel::Warn, OTN_STR("Fabrieksinstellingen hersteld"));
@@ -1044,7 +1077,7 @@ void WebServerApp::handleOtaInstall() {
     return;
   }
   if (configStore_.config().adminPassword.empty()) {
-    sendMessage(403, false, OTN_STR("Stel eerst een admin-wachtwoord in onder Onderhoud voordat je firmware installeert"));
+    sendMessage(403, false, OTN_STR("Stel eerst een admin-wachtwoord in onder Instellingen, Toegang voordat je firmware installeert"));
     return;
   }
   if (!requireIdleNetwork()) return;
@@ -1102,7 +1135,7 @@ void WebServerApp::handleOtaUploadChunk() {
     }
     // Require admin password unconditionally (even during AP+STA fallback reachable on LAN).
     if (configStore_.config().adminPassword.empty()) {
-      otaError_ = OTN_STR("Stel eerst een admin-wachtwoord in onder Onderhoud voordat je firmware uploadt");
+      otaError_ = OTN_STR("Stel eerst een admin-wachtwoord in onder Instellingen, Toegang voordat je firmware uploadt");
       return;
     }
     otaSplitter_.reset(new ota::FirmwareTrailerSplitter());
