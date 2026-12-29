@@ -31,6 +31,18 @@ static time_t simTime(time_t*);
 #undef OTN_NATIVE_TEST
 #define otn otn_sim
 #define time simTime
+// The firmware version changes with a simulated update, and the test keys sign the manifests.
+#include "app_version.h"
+#include "ota_trusted_keys.h"
+#include "../test_ota_signature/vectors.h"
+static const char* simVersion = FW_VERSION;
+namespace otn_sim {
+namespace ota {
+const TrustedPublicKey kSimKeys[] = {{"test-active", kActivePoint, false}, {"test-revoked", kRevokedPoint, true}};
+}
+}
+#define kFirmwareVersion simVersion
+#define kTrustedOtaKeys kSimKeys
 #include "app/app_controller.cpp"
 #include "config/config_schema.cpp"
 #include "config/config_store.cpp"
@@ -42,6 +54,7 @@ static time_t simTime(time_t*);
 #define OTN_NATIVE_TEST 1
 #include "ota/ota_signature.cpp"
 #include "ota/fw_image_check.cpp"
+#include "ota/portal_update.cpp"
 #include "ota/semver.cpp"
 #include "security/base64.cpp"
 #include "security/ecdsa_p256.cpp"
@@ -119,6 +132,13 @@ struct World {
   std::string history;
   double fixedTemperature = -999.0;
   uint32_t retryAfterSec = 0;
+  std::string answer;           // Body of a successful request
+  bool https = true;
+  std::string manifest;         // Body of httpGet() with status 200
+  bool spareWifi = false;       // The network "Reserve" is in range
+  uint32_t pulls = 0;           // Downloads of firmware
+  std::string pullError;
+  bool badFirmware = false;     // The new version does not start
   uint32_t dnsAtRequest = 0;
   uint32_t requestsDuringScan = 0;
 };
@@ -185,6 +205,7 @@ void runUntil(uint64_t untilMs, uint64_t stepMs = 500) {
 
 void startWorld(bool async, bool buffer, uint32_t intervalSec) {
   w = World{};
+  simVersion = FW_VERSION;
   w.async = async;
   w.server = storeMeasurement;
   DeviceConfig cfg;
@@ -270,8 +291,25 @@ HttpResponse httpGet(bool, const std::string&, uint16_t) {
   HttpResponse res;
   res.statusCode = w.getStatus.empty() ? 404 : w.getStatus.front();
   if (!w.getStatus.empty()) w.getStatus.pop_front();
+  if (w.getStatus.empty() && !w.manifest.empty()) {
+    res.statusCode = 200;
+    res.body = w.manifest;
+  }
+  res.ok = res.statusCode == 200;
   ++w.gets;
   return res;
+}
+bool performPullOta(const std::string& url, const std::string& sha, uint32_t size, uint16_t, std::string& err) {
+  ++w.pulls;
+  w.nowMs += 40 * kSec;
+  TEST_ASSERT_EQUAL_STRING("https://example.test/32.bin", url.c_str());
+  TEST_ASSERT_EQUAL(64, sha.size());
+  TEST_ASSERT_EQUAL_UINT32(1500, size);
+  err = w.pullError;
+  if (!err.empty()) return false;
+  if (!w.badFirmware) simVersion = "OTN-9.8.7";
+  w.pendingVerify = !w.badFirmware;
+  return true;
 }
 bool hasPendingOtaVerify() { return w.pendingVerify; }
 bool confirmOtaValid() {
@@ -309,6 +347,9 @@ void ArduinoWifiRadio::staBegin(const std::string& ssid, const std::string& pass
 }
 void ArduinoWifiRadio::staStop() { radio.joining = false; }
 WifiLink ArduinoWifiRadio::staLink() {
+  if (radio.joining && w.spareWifi && radio.ssid == "Reserve") {
+    return w.nowMs - radio.beginMs >= kSec ? WifiLink::Up : WifiLink::Associated;
+  }
   if (radio.joining && w.wifi && radio.ssid == "Thuis" && radio.password == w.wifiPassword) {
     return w.nowMs - radio.beginMs >= kSec ? WifiLink::Up : WifiLink::Associated;
   }
@@ -332,7 +373,7 @@ WifiScan ArduinoWifiRadio::scanPoll() {
 void ArduinoWifiRadio::scanStop() {}
 uint32_t ArduinoWifiRadio::random() { return 7777; }
 std::string ArduinoWifiRadio::staIp() const { return "192.168.1.2"; }
-std::string ArduinoWifiRadio::staSsid() const { return "Thuis"; }
+std::string ArduinoWifiRadio::staSsid() const { return radio.ssid; }
 std::string ArduinoWifiRadio::apIp() const { return "192.168.4.1"; }
 int32_t ArduinoWifiRadio::rssi() const { return -60; }
 uint8_t ArduinoWifiRadio::channel() const { return 6; }
@@ -415,13 +456,14 @@ void HttpWorker::start(std::unique_ptr<HttpRequest> request) {
   startMs_ = millis();
   ++w.requests;
   response_.reset(new HttpResponse());
-  response_->tlsUsed = true;
+  response_->tlsUsed = w.https;
   const int status = w.server(*request_);
   response_->statusCode = status;
   response_->retryAfterSec = w.retryAfterSec;
   if (radio.dns != w.dnsAtRequest) w.dnsAtRequest = radio.dns;
   if (w.scanning) ++w.requestsDuringScan;
   response_->ok = status >= 200 && status < 300;
+  if (response_->ok) response_->body = w.answer;
   if (status < 0) response_->error = "connection refused";
   g_responseReadyMs = w.nowMs + w.requestMs;
   if (!w.async) w.nowMs = g_responseReadyMs;
@@ -973,6 +1015,162 @@ void test_limits_are_off_by_default() {
   TEST_ASSERT_UINT32_WITHIN(1, 13, w.received.size());
 }
 
+// --- Spare WiFi, health and updates requested by the server -------------------------------------
+
+void test_spare_wifi_keeps_measurements_coming() {
+  startWorld(true, false, 300);
+  w.edit = [](DeviceConfig& c) {
+    c.wifi2Enabled = true;
+    c.wifi2Ssid = "Reserve";
+    c.healthEnabled = true;
+  };
+  runUntil(kHour);
+  std::string ssid;
+  bool spare = false;
+  w.server = [&](const HttpRequest& req) {
+    JsonDocument doc;
+    deserializeJson(doc, req.payload);
+    ssid = doc["wifi_ssid"] | "";
+    spare = doc["health"]["wifi_spare"] | false;
+    return storeMeasurement(req);
+  };
+  w.wifi = false;
+  w.spareWifi = true;
+  const size_t before = w.received.size();
+  runUntil(3 * kHour);
+  TEST_ASSERT_UINT32_WITHIN(2, 24, w.received.size() - before);
+  TEST_ASSERT_EQUAL_STRING("Reserve", ssid.c_str());
+  TEST_ASSERT_TRUE(spare);
+  TEST_ASSERT_FALSE(radio.ap);
+  w.wifi = true;
+  runUntil(8 * kHour);
+  TEST_ASSERT_EQUAL_STRING("Thuis", ssid.c_str());
+  TEST_ASSERT_FALSE(spare);
+  TEST_ASSERT_EQUAL_UINT32(0, w.restarts);
+  TEST_ASSERT_EQUAL_UINT32(0, w.badSignatures);
+}
+
+void test_failing_sensor_is_reported_with_health_only() {
+  for (bool health : {false, true}) {
+    startWorld(false, true, 900);
+    w.edit = [health](DeviceConfig& c) { c.healthEnabled = health; };
+    runUntil(kHour);
+    uint32_t reports = 0;
+    std::string status;
+    w.server = [&](const HttpRequest& req) {
+      JsonDocument doc;
+      deserializeJson(doc, req.payload);
+      if (std::string(doc["sensordatavalues"][0]["value_type"] | "") != "interval") return storeMeasurement(req);
+      ++reports;
+      status = doc["health"]["sensor_status"] | "";
+      TEST_ASSERT_TRUE(doc["measured_at"].isNull());
+      return 422;  // An unprepared server may refuse it without consequences
+    };
+    const uint32_t failures = w.failures;
+    w.sensorOk = false;
+    runUntil(5 * kHour);
+    TEST_ASSERT_UINT32_WITHIN(health ? 1 : 0, health ? 16 : 0, reports);
+    if (health) TEST_ASSERT_EQUAL_STRING("not_found", status.c_str());
+    TEST_ASSERT_EQUAL_UINT32(failures, w.failures);
+    w.sensorOk = true;
+    const size_t before = w.received.size();
+    runUntil(6 * kHour);
+    TEST_ASSERT_GREATER_THAN(before + 2, w.received.size());
+  }
+}
+
+struct UpdateRun {
+  std::string status;
+  std::string error;
+  std::string id;
+};
+UpdateRun lastUpdate;
+
+void startUpdateWorld(bool async, bool enabled) {
+  startWorld(async, false, 900);
+  lastUpdate = UpdateRun{};
+  w.manifest = kManifestStable;
+  w.answer = "{\"ok\":true,\"update\":{\"version\":\"OTN-9.8.7\",\"id\":\"17\"}}";
+  w.server = [](const HttpRequest& req) {
+    JsonDocument doc;
+    deserializeJson(doc, req.payload);
+    lastUpdate.status = doc["update"]["status"] | "";
+    lastUpdate.error = doc["update"]["error"] | "";
+    lastUpdate.id = doc["update"]["id"] | "";
+    return storeMeasurement(req);
+  };
+  w.edit = [enabled](DeviceConfig& c) { c.portalUpdatesEnabled = enabled; };
+}
+
+void test_requested_update_is_installed_once_and_reported() {
+  for (bool async : {false, true}) {
+    startUpdateWorld(async, true);
+    runUntil(3 * kHour);
+    TEST_ASSERT_EQUAL_UINT32(1, w.pulls);
+    TEST_ASSERT_EQUAL_UINT32(1, w.gets);
+    TEST_ASSERT_EQUAL_UINT32(1, w.restarts);
+    TEST_ASSERT_EQUAL_STRING("OTN-9.8.7", simVersion);
+    TEST_ASSERT_EQUAL_STRING("installed", lastUpdate.status.c_str());
+    TEST_ASSERT_EQUAL_STRING("17", lastUpdate.id.c_str());
+    TEST_ASSERT_FALSE(w.pendingVerify);
+    TEST_ASSERT_EQUAL_UINT32(0, w.badSignatures);
+  }
+}
+
+void test_update_request_is_ignored_by_default() {
+  startUpdateWorld(true, false);
+  runUntil(3 * kHour);
+  TEST_ASSERT_EQUAL_UINT32(0, w.gets + w.pulls + w.restarts);
+  TEST_ASSERT_EQUAL_STRING("", lastUpdate.status.c_str());
+  TEST_ASSERT_EQUAL_UINT32(0, w.files.count(defaults::kPortalUpdatePath));
+}
+
+void test_update_that_does_not_start_is_not_repeated() {
+  startUpdateWorld(true, true);
+  w.badFirmware = true;
+  runUntil(2 * kDay);
+  TEST_ASSERT_EQUAL_UINT32(1, w.pulls);
+  TEST_ASSERT_EQUAL_UINT32(1, w.restarts);
+  TEST_ASSERT_EQUAL_STRING("rolled_back", lastUpdate.status.c_str());
+}
+
+void test_failed_downloads_stop_after_three_attempts() {
+  startUpdateWorld(false, true);
+  w.pullError = "OTA download onvolledig";
+  runUntil(2 * kDay);
+  TEST_ASSERT_EQUAL_UINT32(3, w.pulls);
+  TEST_ASSERT_EQUAL_UINT32(0, w.restarts);
+  TEST_ASSERT_EQUAL_STRING("failed", lastUpdate.status.c_str());
+  TEST_ASSERT_EQUAL_STRING("download_failed", lastUpdate.error.c_str());
+}
+
+void test_server_cannot_get_around_the_signature() {
+  struct Case {
+    const char* manifest;
+    const char* error;
+  };
+  for (const Case& c : {Case{kManifestRevoked, "check_failed"}, Case{kManifestImpostor, "check_failed"},
+                        Case{kManifestBeta, "check_failed"}, Case{"{}", "check_failed"}}) {
+    startUpdateWorld(true, true);
+    w.manifest = c.manifest;
+    runUntil(kDay);
+    TEST_ASSERT_EQUAL_UINT32(0, w.pulls);
+    TEST_ASSERT_EQUAL_UINT32(3, w.gets);
+    TEST_ASSERT_EQUAL_STRING(c.error, lastUpdate.error.c_str());
+  }
+  // A version that the channel does not offer, and an answer over plain HTTP
+  startUpdateWorld(true, true);
+  w.answer = "{\"update\":{\"version\":\"OTN-9.9.9\",\"url\":\"https://example.test/evil.bin\"}}";
+  runUntil(kDay);
+  TEST_ASSERT_EQUAL_UINT32(0, w.pulls);
+  TEST_ASSERT_EQUAL_STRING("not_in_channel", lastUpdate.error.c_str());
+  startUpdateWorld(true, true);
+  w.https = false;
+  runUntil(kDay);
+  TEST_ASSERT_EQUAL_UINT32(0, w.gets + w.pulls);
+  TEST_ASSERT_EQUAL_STRING("https_required", lastUpdate.error.c_str());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_slow_network_does_not_stretch_the_interval);
@@ -1004,5 +1202,12 @@ int main() {
   RUN_TEST(test_other_sensor_type_starts_a_new_history);
   RUN_TEST(test_crossed_limit_is_reported_at_once);
   RUN_TEST(test_limits_are_off_by_default);
+  RUN_TEST(test_spare_wifi_keeps_measurements_coming);
+  RUN_TEST(test_failing_sensor_is_reported_with_health_only);
+  RUN_TEST(test_requested_update_is_installed_once_and_reported);
+  RUN_TEST(test_update_request_is_ignored_by_default);
+  RUN_TEST(test_update_that_does_not_start_is_not_repeated);
+  RUN_TEST(test_failed_downloads_stop_after_three_attempts);
+  RUN_TEST(test_server_cannot_get_around_the_signature);
   return UNITY_END();
 }

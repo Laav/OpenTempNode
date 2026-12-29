@@ -48,6 +48,11 @@ struct OtaUpdateInfo {
   uint32_t sizeBytes = 0;
   std::string message;
   uint32_t lastCheckEpoch = 0;
+
+  // The manifest offers a build for this hardware
+  bool installable() const {
+    return downloadUrl.rfind("https://", 0) == 0 && ota::isValidSha256Hex(sha256Hex);
+  }
 };
 
 // Planning, buffer and update state shown on the status page
@@ -71,6 +76,7 @@ class WebServerApp {
   using RequestTestSendCallback = std::function<bool()>;
   using TestSendStatusProvider = std::function<TestSendStatus()>;
   using OtaCheckCallback = std::function<OtaUpdateInfo()>;
+  using OtaInstallCallback = std::function<bool(const OtaUpdateInfo&, std::string& outError)>;
   using OtaInfoProvider = std::function<OtaUpdateInfo()>;
   using RuntimeInfoProvider = std::function<RuntimeInfo()>;
   using HistoryProvider = std::function<std::string()>;
@@ -87,6 +93,8 @@ class WebServerApp {
   void setOnRequestTestSend(RequestTestSendCallback cb) { onRequestTestSend_ = cb; }
   void setTestSendStatusProvider(TestSendStatusProvider cb) { testSendStatusProvider_ = cb; }
   void setOnOtaCheck(OtaCheckCallback cb) { onOtaCheck_ = cb; }
+  // Installs a checked update; the restart is up to the caller
+  void setOnOtaInstall(OtaInstallCallback cb) { onOtaInstall_ = cb; }
   void setOtaInfoProvider(OtaInfoProvider cb) { otaInfoProvider_ = cb; }
   // Called right before a planned restart, except after a factory reset
   void setOnBeforeRestart(ActionCallback cb) { onBeforeRestart_ = cb; }
@@ -164,6 +172,7 @@ class WebServerApp {
   RequestTestSendCallback onRequestTestSend_;
   TestSendStatusProvider testSendStatusProvider_;
   OtaCheckCallback onOtaCheck_;
+  OtaInstallCallback onOtaInstall_;
   OtaInfoProvider otaInfoProvider_;
   HeapWatermarkProvider heapWatermarkProvider_;
   ActionCallback onBeforeRestart_;

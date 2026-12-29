@@ -93,6 +93,10 @@ Met de meetbuffer uit (standaard) is de payload gelijk aan die van `OTN-1.5.2`. 
 3. Bij `buffered: true` ontbreken `samples`, `min_micro`, `max_micro` en `signal`. `local_ip`, `wifi_ssid` en `uptime_s` horen bij het moment van verzenden. Werk de actuele status van een sensor dus niet bij met een nagezonden meting.
 4. Metingen komen niet altijd op volgorde aan: de nieuwste gaat eerst.
 
+## Gezondheid en updateverzoeken (`OTN-2.0.0`)
+
+Met twee vinkjes op het bordje (standaard uit) komen de velden `health` en `update` erbij, en kan de server in zijn antwoord om een update vragen. Zie [portal-koppeling.md](portal-koppeling.md).
+
 ## HTTP-headers
 
 | Header | Voorbeeld |

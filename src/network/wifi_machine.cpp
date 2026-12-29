@@ -19,8 +19,17 @@ void WifiMachine::use(const std::string& ssid, const std::string& password, uint
   reconnect(now);
 }
 
+void WifiMachine::setSpare(const std::string& ssid, const std::string& password, uint32_t now) {
+  if (ssid == spareSsid_ && password == sparePassword_) return;
+  spareSsid_ = ssid;
+  sparePassword_ = password;
+  if (onSpare_) reconnect(now);
+}
+
 void WifiMachine::reconnect(uint32_t now) {
   if (sta_ != Sta::Off) radio_.staStop();
+  onSpare_ = false;
+  primaryRetryMs_ = kPrimaryRetryMinMs;
   sta_ = Sta::Off;
   stable_ = false;
   backoffMs_ = kBackoffMinMs;
@@ -49,7 +58,19 @@ void WifiMachine::startAttempt(uint32_t now, bool mayInterruptSession) {
   attemptMs_ = now;
   sta_ = Sta::Trying;
   ++attempts_;
-  radio_.staBegin(ssid_, password_, apActive_);
+  radio_.staBegin(onSpare_ ? spareSsid_ : ssid_, onSpare_ ? sparePassword_ : password_, apActive_);
+}
+
+// Not a lost connection: the spare worked, but the normal network is preferred.
+void WifiMachine::tryPrimary(uint32_t now) {
+  radio_.staStop();
+  onSpare_ = false;
+  primaryRetryMs_ = std::min<uint32_t>(primaryRetryMs_ * 2, kPrimaryRetryMaxMs);
+  stable_ = false;
+  outage_ = true;
+  outageMs_ = now;
+  listener_.onWifiEvent(WifiEvent::TryPrimary, 0);
+  startAttempt(now, true);
 }
 
 // Gives the radio back to the hotspot or a scan without counting it as a failed attempt.
@@ -65,6 +86,13 @@ void WifiMachine::endAttempt(WifiFail fail, uint32_t now) {
   lastFail_ = fail;
   attemptProtected_ = false;
   if (!apActive_ || test_ == WifiTest::Running) {
+    if (test_ != WifiTest::Running) onSpare_ = !onSpare_ && hasSpare();
+    nextAttemptMs_ = now + kQuickRetryMs;
+    return;
+  }
+  // With the hotspot on, both networks get their turn before the next, longer pause
+  onSpare_ = !onSpare_ && hasSpare();
+  if (onSpare_) {
     nextAttemptMs_ = now + kQuickRetryMs;
     return;
   }
@@ -123,6 +151,12 @@ void WifiMachine::stepSta(uint32_t now) {
         stable_ = true;
         outage_ = false;
         backoffMs_ = kBackoffMinMs;
+        if (!onSpare_) primaryRetryMs_ = kPrimaryRetryMinMs;
+      }
+      // Not during a request or a scan, and not while somebody uses the hotspot
+      if (onSpare_ && stable_ && now - upMs_ >= primaryRetryMs_ && !apActive_ && !radioBusy_ &&
+          !scanBusy()) {
+        tryPrimary(now);
       }
       return;
     }
@@ -134,6 +168,8 @@ void WifiMachine::stepSta(uint32_t now) {
       outage_ = true;
       outageMs_ = now;
     }
+    // A network that keeps dropping the connection is no better than one that is gone
+    if (!stable_ && test_ != WifiTest::Running) onSpare_ = !onSpare_ && hasSpare();
     stable_ = false;
     listener_.onWifiEvent(WifiEvent::Lost, 0);
     return;
@@ -245,7 +281,7 @@ uint32_t WifiMachine::msUntilApStop(uint32_t now) const {
 
 void WifiMachine::stepAp(uint32_t now) {
   if (ssid_.empty() || (outage_ && sta_ != Sta::Up && test_ != WifiTest::Running &&
-                        now - outageMs_ >= kFallbackAfterMs)) {
+                        now - outageMs_ >= (hasSpare() ? kFallbackWithSpareMs : kFallbackAfterMs))) {
     apWanted_ = true;
   }
 

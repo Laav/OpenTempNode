@@ -20,6 +20,9 @@ enum class TempSensorStatus : uint8_t {
   PowerOnResetValue = 5,
 };
 
+// Fixed codes for the server
+const char* tempStatusCode(TempSensorStatus status);
+
 struct TempStats {
   bool hasValidReading = false;
   float rawCurrentC = 0.0f;

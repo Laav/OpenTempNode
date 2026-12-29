@@ -373,6 +373,18 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
       <div class="hint">Nieuwe WiFi-gegevens worden eerst geprobeerd. Werken ze niet, dan gaat het apparaat terug naar het huidige netwerk.</div>
     </div>
     <div class="card">
+      <h3>Reserve-WiFi</h3>
+      <label class="chk"><input type="checkbox" id="wifi2_enabled" onchange="toggleSpare()"> Een tweede netwerk gebruiken als het gewone wegvalt</label>
+      <div id="spareBox">
+        <div class="row">
+          <div><label class="f" for="wifi2_ssid">Netwerknaam (SSID)</label><input id="wifi2_ssid" maxlength="32"></div>
+          <div><label class="f" for="wifi2_password">WiFi-wachtwoord</label><input id="wifi2_password" type="password" maxlength="64" autocomplete="off" placeholder="Leeg laten om huidige te behouden"><div class="hint" id="wifi2PwdHint"></div></div>
+        </div>
+      </div>
+      <div class="hint">Op het reservenetwerk kijkt het apparaat na 10 minuten, en daarna steeds minder vaak, of het gewone netwerk terug is. De verbinding is dan even weg. De gegevens worden bij het opslaan niet getest: zet je router een keer uit om te zien of het werkt.</div>
+      <div class="btn-bar"><button class="btn" onclick="saveSpare()">Reserve-WiFi opslaan</button></div>
+    </div>
+    <div class="card">
       <h3>DNS-servers</h3>
       <label class="chk"><input type="checkbox" id="dns_external" onchange="toggleDns()"> Alleen externe DNS-servers gebruiken (niet die van de router)</label>
       <div id="dnsRow" class="row">
@@ -510,6 +522,8 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
       <div class="hint">Het apparaat meet dan elke minuut en stuurt bij het passeren van een grens meteen een gewone meting, zonder op het meetinterval te wachten. Ook als de temperatuur weer normaal is. Een waarschuwing versturen doet je server.</div>
       <label class="chk" style="margin-top:16px"><input type="checkbox" id="reading_api_enabled"> Uitlezen door Home Assistant of een eigen script toestaan</label>
       <div class="hint">De laatste meting staat dan op <code>/api/reading</code>, met dezelfde inlog als deze pagina. Er verschijnt niets vanzelf in Home Assistant. <a href="https://github.com/Laav/OpenTempNode/blob/main/docs/home-assistant.md" target="_blank" rel="noopener">Voorbeeld en uitleg</a>.</div>
+      <label class="chk" style="margin-top:16px"><input type="checkbox" id="health_enabled"> Gezondheid van het bordje meesturen naar de server</label>
+      <div class="hint">Vrij geheugen, reden van de laatste herstart en aantallen storingen gaan mee met elke meting. Bij een kapotte sensor komt er een bericht zonder meting. Zet dit pas aan als je server het <a href="https://github.com/Laav/OpenTempNode/blob/main/docs/portal-koppeling.md" target="_blank" rel="noopener">verwerkt</a>.</div>
       <div class="btn-bar"><button class="btn" onclick="saveExtras()">Extra's opslaan</button></div>
     </div>
   </section>
@@ -561,7 +575,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
       <h3>Over OpenTempNode</h3>
       <p class="hint" style="font-size:.86rem;line-height:1.55;margin:0">
         Compacte open-source firmware (MIT) voor DS18B20-, DHT22- en BMP280-sensoren op ESP8266, ESP32 en ESP32-S3.
-        Ontwikkeld voor betrouwbare, zelfstandige werking met strikte HTTPS/TLS-validatie en handmatig bevestigde OTA-updates.
+        Ontwikkeld voor betrouwbare, zelfstandige werking met strikte HTTPS/TLS-validatie en ondertekende updates.
         Met dank aan Sensor.Community, OneWireNg, DHTesp, ArduinoJson en ESP Web Tools.
       </p>
     </div>
@@ -584,6 +598,10 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
             <option value="beta">Beta (testversies)</option>
           </select>
         </div>
+      </div>
+      <div id="portalUpdWrap">
+        <label class="chk"><input type="checkbox" id="portal_updates_enabled"> Updates uitvoeren die de server klaarzet</label>
+        <div class="hint">De server kiest het moment; het apparaat installeert alleen ondertekende firmware uit het updatekanaal hierboven en herstart daarna.<span id="portalUpdRisk"> Dit bordje kan niet vanzelf terug naar de vorige versie: start een update niet, dan is USB nodig.</span></div>
       </div>
       <details class="adv">
         <summary>Geavanceerde update-instellingen</summary>
@@ -787,7 +805,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
 const $=id=>document.getElementById(id),val=id=>$(id).value;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const _busy={};
-let _last=null,_statusReq=null,_pollTimer=null,_fails=0,_waiting=false,_usedAt=Date.now(),_savedSsid='',_msgTimer=null,_testing=false;
+let _last=null,_statusReq=null,_pollTimer=null,_fails=0,_waiting=false,_usedAt=Date.now(),_savedSsid='',_savedSsid2='',_msgTimer=null,_testing=false;
 ['pointerdown','keydown'].forEach(e=>addEventListener(e,()=>{_usedAt=Date.now();},{passive:true}));
 // Every request ends: with an answer or with a clear error
 async function api(url,opt={},ms=15000){
@@ -829,6 +847,7 @@ function wifiError(ssid,pwd){
   return '';
 }
 function toggleLimits(){$('limitsBox').classList.toggle('hide',!$('limits_enabled').checked);}
+function toggleSpare(){$('spareBox').classList.toggle('hide',!$('wifi2_enabled').checked);}
 function toggleDns(){$('dnsRow').classList.toggle('hide',!$('dns_external').checked);}
 let _toastTimer=null,_curTab='status',_curFav='',_pageLoadedAt='';
 function setFavicon(hex){
@@ -908,7 +927,8 @@ function updateOtaAdminUi(){
   const otaOk=window._otaSupported!==false;
   const needAdm=window._admSet===false;
   $('otaBinInfo').classList.toggle('hide',!otaOk);
-  $('otaForm').classList.toggle('hide',!otaOk);
+  $('otaForm').classList.toggle('hide',!otaOk);$('portalUpdWrap').classList.toggle('hide',!otaOk);
+  $('portalUpdRisk').classList.toggle('hide',!_last||_last.hw_rollback!==false);
   $('otaFile').disabled=!otaOk||needAdm;$('btnUploadOta').disabled=!otaOk||needAdm;
   $('ota_manifest_url').disabled=needAdm;
   if(!otaOk){
@@ -1038,7 +1058,7 @@ function renderStatus(d){
   if(hasFail)$('sLastFail').textContent=fmtTime(d.last_fail_epoch,d.last_fail_uptime);
   const nMap={synced:['Gesynchroniseerd','pill-ok'],failed:['Synchronisatie mislukt','pill-bad'],not_synced:['Nog niet gesynchroniseerd','pill-warn']};
   const nInfo=nMap[d.ntp_status]||(d.ntp_synced?nMap.synced:nMap.not_synced);
-  setPill($('cmWifi'),d.wifi_connected?'Verbonden':(d.wifi_phase==='setup_ap'?'Niet ingesteld':(d.wifi_status||'Niet verbonden')),d.wifi_connected?'pill-ok':'pill-warn');
+  setPill($('cmWifi'),d.wifi_connected?(d.wifi_spare?'Reserve-WiFi':'Verbonden'):(d.wifi_phase==='setup_ap'?'Niet ingesteld':(d.wifi_status||'Niet verbonden')),d.wifi_connected?'pill-ok':'pill-warn');
   setPill($('cmIp'),d.ip_ok?d.ip:'Niet beschikbaar',d.ip_ok?'pill-ok':'pill-mut');
   setPill($('cmNtp'),nInfo[0],nInfo[1]);
   const aMap={reachable:['Bereikbaar','pill-ok'],auth_error:['Authenticatiefout','pill-bad'],endpoint_error:['Endpointfout','pill-bad'],unreachable:['Niet bereikbaar','pill-bad'],unknown:['Nog niet gecontroleerd','pill-mut']};
@@ -1270,12 +1290,13 @@ function exportCsv(){
 async function loadCfg(only){
   let r;try{r=await api('/api/config');}catch{return false;}
   if(!r.ok)return false;const c=r.d,want=k=>!only||only.includes(k);
-  ['device_name','device_id','sensor_type','onewire_pin','i2c_sda_pin','i2c_scl_pin','temp_offset_c','hum_offset_pct','pres_offset_hpa','interval_sec','api_host','api_path','api_port','timeout_sec','auth_mode','wifi_ssid','wifi_tx_power','admin_user','ota_manifest_url','ota_check_days','ota_channel','dns_server_1','dns_server_2','limit_min_c','limit_max_c'].forEach(k=>{if($(k)&&want(k))$(k).value=c[k]??'';});
-  ['api_enabled','buffer_enabled','api_hmac','ota_check_enabled','ota_report_header','dns_external','mdns_enabled','limits_enabled','reading_api_enabled'].forEach(k=>{if(want(k))$(k).checked=!!c[k];});
+  ['device_name','device_id','sensor_type','onewire_pin','i2c_sda_pin','i2c_scl_pin','temp_offset_c','hum_offset_pct','pres_offset_hpa','interval_sec','api_host','api_path','api_port','timeout_sec','auth_mode','wifi_ssid','wifi2_ssid','wifi_tx_power','admin_user','ota_manifest_url','ota_check_days','ota_channel','dns_server_1','dns_server_2','limit_min_c','limit_max_c'].forEach(k=>{if($(k)&&want(k))$(k).value=c[k]??'';});
+  ['api_enabled','buffer_enabled','api_hmac','ota_check_enabled','ota_report_header','dns_external','mdns_enabled','limits_enabled','reading_api_enabled','wifi2_enabled','health_enabled','portal_updates_enabled'].forEach(k=>{if(want(k))$(k).checked=!!c[k];});
   if(want('api_https'))$('api_https').value=c.api_https?'true':'false';
-  ['wifi_password','api_key','hmac_secret','admin_password'].forEach(k=>{if(want(k))$(k).value='';});
-  _savedSsid=c.wifi_ssid||'';
-  toggleOtaDays();toggleSensorPins();toggleAuthMode();toggleDns();toggleLimits();
+  ['wifi_password','wifi2_password','api_key','hmac_secret','admin_password'].forEach(k=>{if(want(k))$(k).value='';});
+  _savedSsid=c.wifi_ssid||'';_savedSsid2=c.wifi2_ssid||'';
+  toggleOtaDays();toggleSensorPins();toggleAuthMode();toggleDns();toggleLimits();toggleSpare();
+  $('wifi2PwdHint').textContent=c.wifi2_password_set?'Status: wachtwoord ingesteld (verborgen).':'Status: geen wachtwoord ingesteld.';
   $('wifiPwdHint').textContent=c.wifi_password_set?'Status: wachtwoord ingesteld (verborgen).':'Status: geen wachtwoord ingesteld.';
   $('apiKeyHint').textContent=c.api_key_set?'Status: API-key ingesteld (verborgen).':'Status: geen API-key ingesteld.';
   $('hmacSecretHint').textContent=c.hmac_secret_set?'Status: HMAC-secret ingesteld (verborgen).':'Status: geen apart HMAC-secret ingesteld (verplicht voor modus Alleen HMAC-SHA256).';
@@ -1308,12 +1329,18 @@ function forceWifi(){
   saveCfg({wifi_ssid:ssid,wifi_password:pwd},true);
 }
 function saveExtras(){
-  const on=$('limits_enabled').checked,p={limits_enabled:on,reading_api_enabled:$('reading_api_enabled').checked};
+  const on=$('limits_enabled').checked,p={limits_enabled:on,reading_api_enabled:$('reading_api_enabled').checked,health_enabled:$('health_enabled').checked};
   if(on){
     if(!val('limit_min_c')||!val('limit_max_c')){msg('Vul een ondergrens en een bovengrens in.','bad');return;}
     p.limit_min_c=Number(val('limit_min_c'));p.limit_max_c=Number(val('limit_max_c'));
   }
   saveCfg(p);
+}
+function saveSpare(){
+  const on=$('wifi2_enabled').checked,ssid=val('wifi2_ssid'),pwd=val('wifi2_password'),err=on?(ssid?wifiError(ssid,pwd):'Vul de naam van het reservenetwerk in.'):'';
+  if(err){msg(err,'bad');return;}
+  if(on&&ssid!==_savedSsid2&&!pwd&&!confirm(`"${ssid}" zonder wachtwoord gebruiken? Dat kan alleen bij een open netwerk.`))return;
+  saveCfg(on?{wifi2_enabled:true,wifi2_ssid:ssid,wifi2_password:pwd}:{wifi2_enabled:false});
 }
 function saveDns(){saveCfg({dns_external:$('dns_external').checked,dns_server_1:val('dns_server_1').trim()||'9.9.9.9',dns_server_2:val('dns_server_2').trim()});}
 function saveApi(){saveCfg({
@@ -1342,8 +1369,8 @@ function exportDiag(){return once('diag',async()=>{
   if(!await loadStatus())throw new Error('Diagnose ophalen mislukt');
   const d=_last,out={};
   // Only named fields leave the device, so a new status field cannot leak by accident
-  ('hardware_type firmware_version uptime_sec reset_reason config_warning partition free_heap max_alloc min_free_heap min_max_alloc heap_frag ntp_status wifi_connected wifi_phase wifi_mode wifi_channel wifi_dhcp wifi_attempts wifi_last_fail wifi_disconnect_reason wifi_disconnects wifi_outage_sec wifi_next_retry_sec wifi_test wifi_test_fail rssi reached_via ap_active ap_reason ap_clients ap_uptime_sec ap_start_failures dns_external sensor_type sensor_ok sensor_status valid_reads temp_errors reading_age_sec next_measurement_sec missed_measurements limit_state tx_busy tx_background tx_ok tx_fail last_http_status last_error_kind last_error_permanent retry_delay_sec api_reachability tls_status last_mfln buffer_enabled buffer_count buffer_capacity buffer_dropped buffer_without_time ota_update_available ota_channel ota_message ota_pending_verify ota_rolled_back').split(' ').forEach(k=>{if(k in d)out[k]=d[k];});
-  const hide=[d.device_name,d.device_id,d.chip_id,d.ap_ssid,d.mdns_name,_savedSsid,val('api_host')].filter(x=>x&&x.length>2);
+  ('hardware_type firmware_version uptime_sec reset_reason config_warning partition free_heap max_alloc min_free_heap min_max_alloc heap_frag ntp_status wifi_connected wifi_spare wifi_phase wifi_mode wifi_channel wifi_dhcp wifi_attempts wifi_last_fail wifi_disconnect_reason wifi_disconnects wifi_outage_sec wifi_next_retry_sec wifi_test wifi_test_fail rssi reached_via ap_active ap_reason ap_clients ap_uptime_sec ap_start_failures dns_external sensor_type sensor_ok sensor_status valid_reads temp_errors reading_age_sec next_measurement_sec missed_measurements limit_state tx_busy tx_background tx_ok tx_fail last_http_status last_error_kind last_error_permanent retry_delay_sec api_reachability tls_status last_mfln buffer_enabled buffer_count buffer_capacity buffer_dropped buffer_without_time ota_update_available ota_channel ota_message ota_pending_verify ota_rolled_back').split(' ').forEach(k=>{if(k in d)out[k]=d[k];});
+  const hide=[d.device_name,d.device_id,d.chip_id,d.ap_ssid,d.mdns_name,_savedSsid,_savedSsid2,val('api_host')].filter(x=>x&&x.length>2);
   const clean=t=>hide.reduce((x,h)=>x.split(h).join('***'),String(t)).replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g,'x.x.x.x').replace(/\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi,'xx:xx');
   ['config_warning','ota_message'].forEach(k=>{if(out[k])out[k]=clean(out[k]);});
   out.log=(d.logs||[]).map(l=>`${l.up}s ${l.lvl} ${clean(l.msg)}`);
@@ -1367,7 +1394,8 @@ function saveOta(){saveCfg({
   ota_check_days:Number(val('ota_check_days')),
   ota_channel:val('ota_channel'),
   ota_manifest_url:val('ota_manifest_url'),
-  ota_report_header:$('ota_report_header').checked
+  ota_report_header:$('ota_report_header').checked,
+  portal_updates_enabled:$('portal_updates_enabled').checked
 });}
 function doPost(url,okMsg){return once(url,async()=>{
   const r=await post(url);

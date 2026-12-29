@@ -27,6 +27,10 @@ struct DeviceConfig {
   // WiFi settings
   std::string wifiSsid;
   std::string wifiPassword;
+  // Optional second network, used while the first one is out of reach
+  bool wifi2Enabled = false;
+  std::string wifi2Ssid;
+  std::string wifi2Password;
   uint8_t wifiTxPower = defaults::kDefaultWifiTxPowerDbm;  // 0=default/max; 8,11,13,15,17,19 dBm (ESP32 only)
   // Setup AP WPA2 password: flash-only, random via hardware RNG (never exposed via web API).
   std::string apPassword;
@@ -50,7 +54,7 @@ struct DeviceConfig {
   std::string adminUser = "admin";
   std::string adminPassword;  // Empty = open local UI (e.g. initial AP setup)
 
-  // Self-hosted OTA update check settings (never auto-installs!)
+  // Self-hosted OTA update check settings (the check itself never installs)
   std::string otaManifestUrl;  // Base URL (e.g. https://domein.nl/ota) or direct .json URL
   bool otaCheckEnabled = defaults::kDefaultOtaCheckEnabled;
   uint8_t otaCheckDays = defaults::kDefaultOtaCheckDays;  // Strictly 1..93
@@ -76,6 +80,11 @@ struct DeviceConfig {
   bool limitsEnabled = false;
   float limitMinC = defaults::kDefaultLimitMinC;
   float limitMaxC = defaults::kDefaultLimitMaxC;
+
+  // Add memory, reset reason and sensor state to the measurements (server must support it)
+  bool healthEnabled = false;
+  // Carry out a signed update that the server asks for in its answer to a measurement
+  bool portalUpdatesEnabled = false;
 };
 
 void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId);

@@ -42,6 +42,7 @@ const config = {
   ota_check_enabled: true, ota_check_days: 21, ota_channel: 'stable', ntp_server_1: 'pool.ntp.org',
   ntp_server_2: 'time.cloudflare.com', dns_external: false, dns_server_1: '9.9.9.9', dns_server_2: '149.112.112.112',
   limits_enabled: true, limit_min_c: 5, limit_max_c: 40, reading_api_enabled: false,
+  wifi2_enabled: false, health_enabled: true, portal_updates_enabled: false,
 };
 
 // A day in a living room: cool night, heating at seven and at five, a window open for a while
@@ -86,7 +87,7 @@ async function main() {
   const save = (page, name) => page.screenshot({ path: path.join(out, name) });
 
   for (const [name, height, tab, theme] of [
-    ['01-status', 1330, 'status', 'light'], ['02-netwerk', 1000, 'wifi', 'light'], ['03-api-auth', 1800, 'api', 'light'],
+    ['01-status', 1330, 'status', 'light'], ['02-netwerk', 1230, 'wifi', 'light'], ['03-api-auth', 1850, 'api', 'light'],
     ['04-systeem', 1100, 'sys', 'light'], ['05-onderhoud', 1180, 'maint', 'light'], ['07-hulp', 1040, 'help', 'light'],
     ['09-status-donker', 1330, 'status', 'dark'],
   ]) {

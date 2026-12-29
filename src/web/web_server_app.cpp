@@ -68,10 +68,6 @@ String extractHostWithoutPort(const String& rawHost) {
   return h;
 }
 
-bool isValidOtaManifestEntry(const std::string& url, const std::string& sha256Hex) {
-  return url.rfind("https://", 0) == 0 && ota::isValidSha256Hex(sha256Hex);
-}
-
 const char* methodName(HTTPMethod method) {
   switch (method) {
     case HTTP_GET: return "GET";
@@ -533,6 +529,7 @@ void WebServerApp::addWifiDetails(JsonDocument& doc) {
   const WifiMachine& wifi = network_.wifi();
   const uint32_t now = millis();
   doc[F("wifi_phase")] = wifiPhaseName(wifi.phase(now));
+  doc[F("wifi_spare")] = wifi.up() && wifi.onSpare();
   doc[F("wifi_mode")] = network_.modeName();
   doc[F("wifi_channel")] = network_.channel();
   doc[F("wifi_dhcp")] = network_.isConnected() ? "ok" : wifi.associatedWithoutIp() ? "waiting" : "none";
@@ -719,7 +716,7 @@ void WebServerApp::handleGetStatus() {
   doc[F("ota_latest_version")] = ota.latestVersion;
   doc[F("ota_channel")] = ota.channel.empty() ? cfg.otaChannel : ota.channel;
   doc[F("ota_can_install")] = (hal::supportsOta() && ota.updateAvailable &&
-                            isValidOtaManifestEntry(ota.downloadUrl, ota.sha256Hex));
+                            ota.installable());
   doc[F("ota_message")] = ota.message;
   doc[F("ota_last_check_epoch")] = ota.lastCheckEpoch;
 
@@ -1010,6 +1007,7 @@ void WebServerApp::handleFactoryReset() {
   }
   hal::storageRemove(defaults::kTelemetryBufferPath);
   hal::storageRemove(defaults::kHistoryPath);
+  hal::storageRemove(defaults::kPortalUpdatePath);
   pendingConfigApply_ = false;
   onBeforeRestart_ = nullptr;  // Measurements do not survive a factory reset
   diag_.add(LogLevel::Warn, OTN_STR("Fabrieksinstellingen hersteld"));
@@ -1027,7 +1025,7 @@ void WebServerApp::handleOtaCheck() {
   doc["channel"] = info.channel;
   doc["update_available"] = info.updateAvailable;
   doc["can_install"] = (hal::supportsOta() && info.updateAvailable &&
-                        isValidOtaManifestEntry(info.downloadUrl, info.sha256Hex));
+                        info.installable());
   doc["message"] = info.message;
 
   std::string out;
@@ -1050,7 +1048,7 @@ void WebServerApp::handleOtaInstall() {
     return;
   }
   if (!requireIdleNetwork()) return;
-  if (!onOtaCheck_) {
+  if (!onOtaCheck_ || !onOtaInstall_) {
     sendMessage(500, false, OTN_STR("OTA handler niet beschikbaar"));
     return;
   }
@@ -1065,27 +1063,16 @@ void WebServerApp::handleOtaInstall() {
     sendMessage(400, false, OTN_STR("Geen nieuwere versie beschikbaar"));
     return;
   }
-  if (!isValidOtaManifestEntry(info.downloadUrl, info.sha256Hex)) {
+  if (!info.installable()) {
     sendMessage(400, false, OTN_STR("Manifest bevat geen geldige HTTPS download-URL of SHA-256 voor dit hardwaretype"));
     return;
   }
 
-  diag_.add(LogLevel::Info, OTN_STR("Start pull-OTA naar ") + info.latestVersion);
-  hal::resetFreeContStack();
   std::string err;
-  if (!hal::performPullOta(info.downloadUrl, info.sha256Hex, info.sizeBytes,
-                           configStore_.config().timeoutSec, err)) {
-#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
-    if (hal::getFreeContStack() > 0) {
-      diag_.add(LogLevel::Warn, "Pull-OTA cs=" + std::to_string(hal::getFreeContStack()));
-    }
-#endif
-    diag_.add(LogLevel::Error, std::string("Pull-OTA mislukt: ") + err);
+  if (!onOtaInstall_(info, err)) {
     sendMessage(502, false, err);
     return;
   }
-
-  diag_.add(LogLevel::Info, OTN_STR("Pull-OTA voltooid; herstart volgt"));
   scheduleRestart();
   sendMessage(200, true, "Update naar " + info.latestVersion + OTN_STR(" geïnstalleerd; apparaat herstart..."));
 }

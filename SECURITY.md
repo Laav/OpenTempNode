@@ -4,7 +4,7 @@
 
 | Versie | Beveiligingsupdates |
 | :--- | :--- |
-| `OTN-2.0.0` | Testversie op het betakanaal (`OTN-2.0.0-beta.2`) |
+| `OTN-2.0.0` | Testversie op het betakanaal (`OTN-2.0.0-beta.3`) |
 | **`OTN-1.5.x`** | Actief ondersteund (huidige release: `OTN-1.5.5`) |
 | `OTN-1.4.x` en ouder | Niet meer actief ondersteund — upgrade naar `OTN-1.5.x` |
 
@@ -55,6 +55,7 @@ Heb je een beveiligingsprobleem ontdekt in OpenTempNode? Meld dit **niet** in ee
 - Sinds `OTN-1.5.3` worden manifesten en geüploade firmware alleen geaccepteerd met een geldige **ECDSA P-256**-handtekening van een sleutel in `include/ota_trusted_keys.h`. Zie [docs/ota-ondertekening.md](docs/ota-ondertekening.md) voor formaat, sleutelbeheer, rotatie en herstel.
 - Pull-OTA vereist daarnaast **HTTPS**, verbiedt redirects bij de download, en controleert SHA-256, grootte en de 36-byte ESP-imageheader. Op ESP8266 wordt de laatste byte pas na een geslaagde controle geschreven.
 - **Restrisico's:** wie de private sleutel van een vertrouwde sleutel bezit, kan geldige updates maken; een beheerder kan een oudere ondertekende versie terugzetten; USB kent geen handtekeningcontrole; en de eerste overstap vanaf `OTN-1.5.2` of ouder wordt nog door de oude firmware gecontroleerd.
+- **Updateverzoek van de server** (vanaf `OTN-2.0.0`, standaard uit): de server mag alleen een versie noemen, en alleen over HTTPS. Adres, hash en handtekening komen uit het ondertekende manifest van het kanaal dat op het apparaat is ingesteld; een oudere versie wordt geweigerd. Wie de server overneemt, kan dus wel het moment van een echte update bepalen, maar geen eigen firmware installeren.
 - **Hardwareverschil:** ESP8266 kent geen hardware Secure Boot, flash-encryptie of dual-slot rollback; voor nieuwe kritische installaties raden we ESP32-S3 aan.
 
 ### 5. Supply chain, CA-bewaking & SBOM

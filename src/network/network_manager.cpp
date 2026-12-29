@@ -54,6 +54,8 @@ void NetworkManager::applyConfig(const DeviceConfig& cfg) {
   txPower_ = cfg.wifiTxPower;
 
   // During a test, the machine holds the new settings and the configuration still the old ones.
+  wifi_.setSpare(cfg.wifi2Enabled ? cfg.wifi2Ssid : std::string(),
+                 cfg.wifi2Enabled ? cfg.wifi2Password : std::string(), millis());
   const bool testing = wifi_.test() == WifiTest::Running;
   if (!initialized_ || (!testing && (cfg.wifiSsid != wifi_.ssid() || cfg.wifiPassword != wifi_.password()))) {
     wifi_.configure(cfg.wifiSsid, cfg.wifiPassword, millis());
@@ -142,7 +144,7 @@ void NetworkManager::onWifiEvent(WifiEvent event, uint32_t arg) {
     case WifiEvent::Connected:
       lastConnectUptimeSec_ = uptime::nowSeconds32();
       lastConnectEpoch_ = epochOrZero();
-      log(LogLevel::Info, OTN_STR("WiFi verbonden: ") + radio_.staIp() + " (" +
+      log(LogLevel::Info, (wifi_.onSpare() ? OTN_STR("Reserve-WiFi verbonden: ") : OTN_STR("WiFi verbonden: ")) + radio_.staIp() + " (" +
                               std::to_string(radio_.rssi()) + " dBm)" +
                               (arg ? OTN_STR("; hotspot sluit zo") : std::string()));
       enforceDns();
@@ -155,6 +157,11 @@ void NetworkManager::onWifiEvent(WifiEvent event, uint32_t arg) {
       lastDisconnectEpoch_ = epochOrZero();
       log(LogLevel::Warn, OTN_STR("WiFi-verbinding verbroken (reden ") +
                               std::to_string(radio_.lastDisconnectReason()) + ")");
+      break;
+    case WifiEvent::TryPrimary:
+      lastDisconnectUptimeSec_ = uptime::nowSeconds32();
+      lastDisconnectEpoch_ = epochOrZero();
+      log(LogLevel::Info, OTN_STR("Kijken of het gewone WiFi-netwerk terug is"));
       break;
     case WifiEvent::ApStarted:
       apStartUptimeSec_ = uptime::nowSeconds32();

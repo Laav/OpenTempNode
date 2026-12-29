@@ -44,6 +44,7 @@ enum class WifiEvent : uint8_t {
   ApVanished,      // The radio no longer had the hotspot that should be on
   TestOk,
   TestFailed,      // arg: 1 = the previous settings are being restored
+  TryPrimary,      // Left the working spare network to see whether the normal one is back
 };
 
 // The few radio operations the machine needs. The device implementation wraps the Arduino WiFi
@@ -82,6 +83,9 @@ class WifiListener {
 //  - Internet, NTP and API play no part here: only association and a valid IP address count.
 //  - Connection attempts move the radio to other channels and can disconnect hotspot clients. They
 //    therefore wait while somebody manages the device, but never longer than kSessionMaxMs.
+//  - With a spare network, a failed attempt or unstable connection is followed by the other one. Tests of
+//    changed settings only use the network under test. While the spare is in use, the normal network
+//    is tried now and then, at growing intervals because each try interrupts a working connection.
 class WifiMachine {
  public:
   static constexpr uint32_t kAttemptMs = 20000;         // Search and authentication
@@ -92,6 +96,7 @@ class WifiMachine {
   static constexpr uint32_t kBackoffMinMs = 15000;      // Between attempts while the hotspot is on
   static constexpr uint32_t kBackoffMaxMs = 300000;
   static constexpr uint32_t kFallbackAfterMs = 25000;
+  static constexpr uint32_t kFallbackWithSpareMs = 45000;  // Time for one full attempt on each
   static constexpr uint32_t kStableMs = 30000;
   static constexpr uint32_t kLingerWithClientMs = 120000;  // Time to read the new address
   static constexpr uint32_t kLingerMaxMs = 900000;
@@ -104,6 +109,8 @@ class WifiMachine {
   static constexpr uint32_t kApCheckMs = 5000;
   static constexpr uint32_t kTestMs = 30000;
   static constexpr uint32_t kTestStableMs = 3000;
+  static constexpr uint32_t kPrimaryRetryMinMs = 600000;    // On the spare: first try after 10 min
+  static constexpr uint32_t kPrimaryRetryMaxMs = 21600000;  // and at least every 6 hours
   static constexpr uint32_t kScanMs = 15000;
   static constexpr uint32_t kScanWaitMs = 10000;        // For a running HTTP request to finish
 
@@ -113,6 +120,8 @@ class WifiMachine {
   void configure(const std::string& ssid, const std::string& password, uint32_t now);
   // Tries changed settings. On failure the previous network, if any, is restored.
   void startTest(const std::string& ssid, const std::string& password, uint32_t now);
+  // Second network for when the first one fails; an empty name means none. Survives configure().
+  void setSpare(const std::string& ssid, const std::string& password, uint32_t now);
   void reconnect(uint32_t now);
   void step(uint32_t now);
 
@@ -124,6 +133,7 @@ class WifiMachine {
   bool requestScan(uint32_t now);
 
   bool up() const { return sta_ == Sta::Up; }
+  bool onSpare() const { return onSpare_; }  // The current or latest attempt uses the spare network
   bool apActive() const { return apActive_; }
   bool associatedWithoutIp() const { return sta_ == Sta::WaitingForIp; }
   WifiPhase phase(uint32_t now) const;
@@ -145,6 +155,7 @@ class WifiMachine {
   WifiScan scan() const { return scan_; }
   bool scanBusy() const { return scan_ == WifiScan::Waiting || scan_ == WifiScan::Running; }
 
+  // The normal network, also while the spare is in use
   const std::string& ssid() const { return ssid_; }
   const std::string& password() const { return password_; }
 
@@ -156,10 +167,12 @@ class WifiMachine {
   }
   bool attempting() const { return sta_ == Sta::Trying || sta_ == Sta::WaitingForIp; }
   bool attemptMustWait(uint32_t now) const;
+  bool hasSpare() const { return !spareSsid_.empty() && !ssid_.empty(); }
   void use(const std::string& ssid, const std::string& password, uint32_t now);
   void startAttempt(uint32_t now, bool mayInterruptSession);
   void postponeAttempt(uint32_t now);
   void endAttempt(WifiFail fail, uint32_t now);
+  void tryPrimary(uint32_t now);
   void stepClients(uint32_t now);
   void stepSta(uint32_t now);
   void stepTest(uint32_t now);
@@ -171,6 +184,10 @@ class WifiMachine {
   WifiListener& listener_;
   std::string ssid_;
   std::string password_;
+  std::string spareSsid_;
+  std::string sparePassword_;
+  bool onSpare_ = false;
+  uint32_t primaryRetryMs_ = kPrimaryRetryMinMs;
 
   Sta sta_ = Sta::Off;
   WifiFail lastFail_ = WifiFail::None;

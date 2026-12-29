@@ -22,6 +22,7 @@ struct SimRadio final : WifiRadio {
   bool dhcpOn = true;
   std::string ssid = "Thuis";
   std::string password = "goed-wachtwoord";
+  bool spareOn = false;  // A second router: "Reserve" with the password "reserve-wachtwoord"
 
   // The hotspot
   uint8_t clients = 0;
@@ -59,6 +60,10 @@ struct SimRadio final : WifiRadio {
     if (!joining) return WifiLink::Down;
     const uint32_t t = *now - beginAt;
     if (t < 1000) return WifiLink::Down;
+    if (spareOn && trySsid == "Reserve") {
+      if (tryPassword != "reserve-wachtwoord") return WifiLink::AuthFailed;
+      return t < 2000 ? WifiLink::Associated : WifiLink::Up;
+    }
     if (!routerOn || trySsid != ssid) return t < 2500 ? WifiLink::Down : WifiLink::NoSsid;
     if (tryPassword != password) return WifiLink::AuthFailed;
     if (!dhcpOn || t < 2000) return WifiLink::Associated;
@@ -453,6 +458,129 @@ void test_clearing_the_network_opens_setup_hotspot() {
   TEST_ASSERT_EQUAL(WifiPhase::SetupAp, s.wifi.phase(s.now));
 }
 
+void setSpare(Sim& s, const char* password = "reserve-wachtwoord") {
+  s.wifi.setSpare("Reserve", password, s.now);
+}
+
+void test_spare_takes_over_and_primary_returns() {
+  Sim s;
+  s.radio.spareOn = true;
+  setSpare(s);
+  s.connectHome();
+  TEST_ASSERT_FALSE(s.wifi.onSpare());
+  TEST_ASSERT_EQUAL(1, s.radio.begins);
+
+  s.radio.routerOn = false;
+  s.until([&] { return !s.wifi.up(); }, 1000);
+  TEST_ASSERT_TRUE(s.until([&] { return s.wifi.up(); }, 60000) < 10000);
+  TEST_ASSERT_TRUE(s.wifi.onSpare());
+  TEST_ASSERT_EQUAL_STRING("Reserve", s.radio.trySsid.c_str());
+  TEST_ASSERT_EQUAL_STRING("Thuis", s.wifi.ssid().c_str());  // Still the configured network
+
+  // Each look at the absent network is short, and the pauses grow
+  s.until([&] { return s.count(WifiEvent::TryPrimary) == 1; }, WifiMachine::kPrimaryRetryMinMs + 1000);
+  TEST_ASSERT_TRUE(s.until([&] { return s.wifi.up(); }, 60000) < 10000);
+  TEST_ASSERT_TRUE(s.wifi.onSpare());
+  s.run(WifiMachine::kPrimaryRetryMinMs * 2 - 1000);
+  TEST_ASSERT_EQUAL(1, s.count(WifiEvent::TryPrimary));
+
+  s.radio.routerOn = true;
+  s.until([&] { return s.count(WifiEvent::TryPrimary) == 2; }, 5000);
+  s.until([&] { return s.wifi.up(); }, 10000);
+  TEST_ASSERT_FALSE(s.wifi.onSpare());
+  s.run(WifiMachine::kPrimaryRetryMaxMs);
+  TEST_ASSERT_EQUAL(2, s.count(WifiEvent::TryPrimary));
+  TEST_ASSERT_EQUAL(1, s.count(WifiEvent::Lost));
+  TEST_ASSERT_EQUAL(0, s.radio.apStarts);
+}
+
+void test_spare_is_tried_every_six_hours_at_most() {
+  Sim s;
+  s.radio.spareOn = true;
+  s.radio.routerOn = false;
+  setSpare(s);
+  s.wifi.configure("Thuis", "goed-wachtwoord", s.now);
+  s.run(3 * 86400000UL);
+  TEST_ASSERT_TRUE(s.count(WifiEvent::TryPrimary) >= 12);
+  TEST_ASSERT_TRUE(s.count(WifiEvent::TryPrimary) <= 17);
+  TEST_ASSERT_EQUAL(0, s.radio.apStarts);
+}
+
+void test_both_networks_gone_still_opens_hotspot() {
+  Sim s;
+  setSpare(s);
+  s.connectHome();
+  s.radio.routerOn = false;
+  s.until([&] { return !s.wifi.up(); }, 1000);
+  const uint32_t t = s.until([&] { return s.wifi.apActive(); }, 60000);
+  TEST_ASSERT_TRUE(t >= WifiMachine::kFallbackWithSpareMs);
+  TEST_ASSERT_TRUE(t <= WifiMachine::kFallbackWithSpareMs + 5000);
+  // With the hotspot on, both networks keep getting their turn
+  s.radio.spareOn = true;
+  s.until([&] { return s.wifi.up(); }, 60000);
+  TEST_ASSERT_TRUE(s.wifi.onSpare());
+  s.until([&] { return !s.wifi.apActive(); }, 60000);
+}
+
+void test_wrong_spare_password_does_not_hurt() {
+  Sim s;
+  s.radio.spareOn = true;
+  setSpare(s, "verkeerd");
+  s.connectHome();
+  s.radio.routerOn = false;
+  s.run(3600000);
+  TEST_ASSERT_FALSE(s.wifi.up());
+  TEST_ASSERT_TRUE(s.wifi.apActive());
+  s.radio.routerOn = true;
+  s.until([&] { return s.wifi.up(); }, WifiMachine::kBackoffMaxMs + 60000);
+  TEST_ASSERT_FALSE(s.wifi.onSpare());
+}
+
+void test_unstable_primary_moves_to_spare() {
+  Sim s;
+  s.radio.spareOn = true;
+  setSpare(s);
+  s.wifi.configure("Thuis", "goed-wachtwoord", s.now);
+  s.until([&] { return s.wifi.up(); }, 10000);
+  s.run(5000);
+  s.radio.routerOn = false;
+  s.run(100);
+  s.radio.routerOn = true;
+  s.until([&] { return s.wifi.up() && s.wifi.onSpare(); }, 10000);
+}
+
+void test_settings_test_ignores_spare() {
+  Sim s;
+  s.radio.spareOn = true;
+  setSpare(s);
+  s.connectHome();
+  s.wifi.startTest("Onbekend", "wachtwoord", s.now);
+  s.until([&] { return s.wifi.test() != WifiTest::Running; }, 60000);
+  TEST_ASSERT_TRUE(s.wifi.test() == WifiTest::Failed);
+  s.until([&] { return s.wifi.up(); }, 10000);
+  TEST_ASSERT_FALSE(s.wifi.onSpare());
+}
+
+void test_primary_retry_waits_for_request_and_spare_can_be_removed() {
+  Sim s;
+  s.radio.spareOn = true;
+  s.radio.routerOn = false;
+  setSpare(s);
+  s.wifi.configure("Thuis", "goed-wachtwoord", s.now);
+  s.until([&] { return s.wifi.up(); }, 20000);
+  s.wifi.setRadioBusy(true);
+  s.run(WifiMachine::kPrimaryRetryMinMs * 2);
+  TEST_ASSERT_EQUAL(0, s.count(WifiEvent::TryPrimary));
+  s.wifi.setRadioBusy(false);
+  s.run(100);
+  TEST_ASSERT_EQUAL(1, s.count(WifiEvent::TryPrimary));
+  s.until([&] { return s.wifi.up(); }, 20000);
+  s.wifi.setSpare("", "", s.now);
+  TEST_ASSERT_FALSE(s.wifi.onSpare());
+  s.until([&] { return s.wifi.apActive(); }, 40000);
+  TEST_ASSERT_EQUAL_STRING("Thuis", s.radio.trySsid.c_str());
+}
+
 void test_millis_rollover() {
   // Every scenario below crosses the 32-bit rollover at a different moment
   for (uint32_t offset = 1000; offset < 400000; offset += 23000) {
@@ -557,6 +685,13 @@ int main(int, char**) {
   RUN_TEST(test_scan_waits_for_http_request);
   RUN_TEST(test_no_scan_during_settings_test);
   RUN_TEST(test_clearing_the_network_opens_setup_hotspot);
+  RUN_TEST(test_spare_takes_over_and_primary_returns);
+  RUN_TEST(test_spare_is_tried_every_six_hours_at_most);
+  RUN_TEST(test_both_networks_gone_still_opens_hotspot);
+  RUN_TEST(test_wrong_spare_password_does_not_hurt);
+  RUN_TEST(test_unstable_primary_moves_to_spare);
+  RUN_TEST(test_settings_test_ignores_spare);
+  RUN_TEST(test_primary_retry_waits_for_request_and_spare_can_be_removed);
   RUN_TEST(test_millis_rollover);
   RUN_TEST(test_idle_client_for_weeks_across_rollover);
   RUN_TEST(test_password_rules);

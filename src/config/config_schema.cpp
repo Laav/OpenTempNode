@@ -61,6 +61,9 @@ void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg.presOffsetHpa = 0.0f;
   cfg.wifiSsid = "";
   cfg.wifiPassword = "";
+  cfg.wifi2Enabled = false;
+  cfg.wifi2Ssid = "";
+  cfg.wifi2Password = "";
   cfg.wifiTxPower = defaults::kDefaultWifiTxPowerDbm;
   cfg.apiEnabled = false;
   cfg.apiUseHttps = true;
@@ -91,6 +94,8 @@ void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg.limitsEnabled = false;
   cfg.limitMinC = defaults::kDefaultLimitMinC;
   cfg.limitMaxC = defaults::kDefaultLimitMaxC;
+  cfg.healthEnabled = false;
+  cfg.portalUpdatesEnabled = false;
 }
 
 PinProfile currentPinProfile() {
@@ -179,6 +184,9 @@ void sanitizeConfig(DeviceConfig& cfg) {
 
   cfg.wifiSsid = clampLen(cfg.wifiSsid, 32);
   cfg.wifiPassword = clampLen(cfg.wifiPassword, 64);
+  cfg.wifi2Ssid = clampLen(cfg.wifi2Ssid, 32);
+  cfg.wifi2Password = clampLen(cfg.wifi2Password, 64);
+  if (cfg.wifi2Ssid.empty()) cfg.wifi2Enabled = false;
   if (!isValidWifiTxPower(cfg.wifiTxPower)) cfg.wifiTxPower = defaults::kDefaultWifiTxPowerDbm;
   cfg.apPassword = clampLen(cfg.apPassword, 64);
   cfg.apiHost = clampLen(trimCopy(cfg.apiHost), 128);
@@ -244,9 +252,13 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
 
   doc["wifi_ssid"] = cfg.wifiSsid;
   doc["wifi_password_set"] = !cfg.wifiPassword.empty();
+  doc["wifi2_enabled"] = cfg.wifi2Enabled;
+  doc["wifi2_ssid"] = cfg.wifi2Ssid;
+  doc["wifi2_password_set"] = !cfg.wifi2Password.empty();
   doc["wifi_tx_power"] = cfg.wifiTxPower;
   if (includeSecrets) {
     doc["wifi_password"] = cfg.wifiPassword;
+    doc["wifi2_password"] = cfg.wifi2Password;
     if (!cfg.apPassword.empty()) {
       doc["ap_password"] = cfg.apPassword;
     }
@@ -292,6 +304,8 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
   doc["limits_enabled"] = cfg.limitsEnabled;
   doc["limit_min_c"] = roundTenth(cfg.limitMinC);
   doc["limit_max_c"] = roundTenth(cfg.limitMaxC);
+  doc["health_enabled"] = cfg.healthEnabled;
+  doc["portal_updates_enabled"] = cfg.portalUpdatesEnabled;
 
   outJson.clear();
   return serializeJson(doc, outJson) > 0;
@@ -312,6 +326,8 @@ bool serializeConfigExportJson(const DeviceConfig& cfg, std::string& outJson) {
   doc["hum_offset_pct"] = roundTenth(cfg.humOffsetPct);
   doc["pres_offset_hpa"] = roundTenth(cfg.presOffsetHpa);
   doc["wifi_ssid"] = cfg.wifiSsid;
+  doc["wifi2_enabled"] = cfg.wifi2Enabled;
+  doc["wifi2_ssid"] = cfg.wifi2Ssid;
   doc["wifi_tx_power"] = cfg.wifiTxPower;
   doc["api_enabled"] = cfg.apiEnabled;
   doc["api_https"] = cfg.apiUseHttps;
@@ -339,6 +355,8 @@ bool serializeConfigExportJson(const DeviceConfig& cfg, std::string& outJson) {
   doc["limits_enabled"] = cfg.limitsEnabled;
   doc["limit_min_c"] = roundTenth(cfg.limitMinC);
   doc["limit_max_c"] = roundTenth(cfg.limitMaxC);
+  doc["health_enabled"] = cfg.healthEnabled;
+  doc["portal_updates_enabled"] = cfg.portalUpdatesEnabled;
   outJson.clear();
   return serializeJsonPretty(doc, outJson) > 0;
 }
@@ -416,6 +434,8 @@ bool deserializeConfigImportJson(const std::string& json, DeviceConfig& cfg,
       !requireStr("ota_channel") || !requireStr("ntp_server_1") || !requireStr("ntp_server_2") ||
       !requireStr("dns_server_1") || !requireStr("dns_server_2") || !requireBool("dns_external") ||
       !requireBool("mdns_enabled") || !requireBool("reading_api_enabled") ||
+      !requireBool("health_enabled") || !requireBool("portal_updates_enabled") ||
+      !requireBool("wifi2_enabled") || !requireStr("wifi2_ssid") ||
       !requireBool("limits_enabled") || !requireNum("limit_min_c") || !requireNum("limit_max_c") ||
       !requireBool("api_enabled") || !requireBool("api_https") || !requireBool("api_hmac") ||
       !requireBool("buffer_enabled") ||
@@ -431,11 +451,13 @@ bool deserializeConfigImportJson(const std::string& json, DeviceConfig& cfg,
   // Copy into a temporary JSON object with ALL secret/clear fields stripped so
   // existing passwords, API keys, HMAC secrets, and AP password can NEVER be overwritten by import.
   doc.remove("wifi_password");
+  doc.remove("wifi2_password");
   doc.remove("ap_password");
   doc.remove("api_key");
   doc.remove("hmac_secret");
   doc.remove("admin_password");
   doc.remove("clear_wifi_password");
+  doc.remove("clear_wifi2_password");
   doc.remove("clear_api_key");
   doc.remove("clear_hmac_secret");
   doc.remove("clear_admin_password");
@@ -559,37 +581,43 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
     next.i2cSclPin = defaults::kDefaultSclPin;
   }
 
-  const std::string prevWifiSsid = next.wifiSsid;
-  bool ssidChanged = false;
-  if (doc["wifi_ssid"].is<const char*>()) {
-    next.wifiSsid = doc["wifi_ssid"].as<const char*>();
-    ssidChanged = (next.wifiSsid != prevWifiSsid);
-  }
-  bool newWifiPwdProvided = false;
-  if (doc["wifi_password"].is<const char*>()) {
-    const std::string val = doc["wifi_password"].as<const char*>();
-    if (!preserveExistingSecrets || !val.empty()) {
-      next.wifiPassword = val;
-      newWifiPwdProvided = !val.empty();
+  const auto readNetwork = [&](const char* ssidKey, const char* passwordKey, const char* clearKey,
+                               std::string& ssid, std::string& password) {
+    const std::string oldSsid = ssid;
+    const std::string oldPassword = password;
+    bool newPassword = false;
+    if (doc[ssidKey].is<const char*>()) ssid = doc[ssidKey].as<const char*>();
+    if (doc[passwordKey].is<const char*>()) {
+      const std::string val = doc[passwordKey].as<const char*>();
+      if (!preserveExistingSecrets || !val.empty()) {
+        password = val;
+        newPassword = !val.empty();
+      }
     }
-  }
-  // Clear old WiFi password when switching SSID without entering a new password (supports open networks).
-  if (ssidChanged && !newWifiPwdProvided) {
-    next.wifiPassword.clear();
-  }
-  if (doc["clear_wifi_password"].is<bool>() && doc["clear_wifi_password"].as<bool>()) {
-    next.wifiPassword.clear();
-  }
-  // Only checked when something changes: settings from an older version must stay editable.
-  if (strictValidation && (next.wifiSsid != cfg.wifiSsid || next.wifiPassword != cfg.wifiPassword)) {
-    if (next.wifiSsid.size() > kMaxSsidBytes) {
+    // A password belongs to its network; without a new one the other network is an open one.
+    if (ssid != oldSsid && !newPassword) password.clear();
+    if (doc[clearKey].is<bool>() && doc[clearKey].as<bool>()) password.clear();
+    // Only checked when something changes: settings from an older version must stay editable.
+    if (!strictValidation || (ssid == oldSsid && password == oldPassword)) return true;
+    if (ssid.size() > kMaxSsidBytes) {
       OTN_ASSIGN(outError, "WiFi-naam is te lang (maximaal 32 bytes; é of een emoji telt als meer dan 1)");
       return false;
     }
-    if (!isValidWifiPassword(next.wifiPassword)) {
+    if (!isValidWifiPassword(password)) {
       OTN_ASSIGN(outError, "WiFi-wachtwoord moet 8 tot 63 tekens hebben (of 64 hexadecimale), of leeg zijn voor een open netwerk");
       return false;
     }
+    return true;
+  };
+  if (!readNetwork("wifi_ssid", "wifi_password", "clear_wifi_password", next.wifiSsid, next.wifiPassword) ||
+      !readNetwork("wifi2_ssid", "wifi2_password", "clear_wifi2_password", next.wifi2Ssid,
+                   next.wifi2Password)) {
+    return false;
+  }
+  if (doc["wifi2_enabled"].is<bool>()) next.wifi2Enabled = doc["wifi2_enabled"].as<bool>();
+  if (strictValidation && next.wifi2Enabled && next.wifi2Ssid.empty()) {
+    OTN_ASSIGN(outError, "Vul de naam van het reservenetwerk in, of zet Reserve-WiFi uit");
+    return false;
   }
   if (!doc["wifi_tx_power"].isNull()) {
     if (!doc["wifi_tx_power"].is<int>()) {
@@ -784,6 +812,10 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if (doc["ntp_server_2"].is<const char*>()) next.ntpServer2 = doc["ntp_server_2"].as<const char*>();
   if (doc["mdns_enabled"].is<bool>()) next.mdnsEnabled = doc["mdns_enabled"].as<bool>();
   if (doc["reading_api_enabled"].is<bool>()) next.readingApiEnabled = doc["reading_api_enabled"].as<bool>();
+  if (doc["health_enabled"].is<bool>()) next.healthEnabled = doc["health_enabled"].as<bool>();
+  if (doc["portal_updates_enabled"].is<bool>()) {
+    next.portalUpdatesEnabled = doc["portal_updates_enabled"].as<bool>();
+  }
   if (doc["limits_enabled"].is<bool>()) next.limitsEnabled = doc["limits_enabled"].as<bool>();
   const auto readLimit = [&doc](const char* key, float& target) {
     if (doc[key].isNull()) return true;
