@@ -81,8 +81,14 @@ class AppController {
   bool findBoard();
 
   // Update requested by the server
+  uint8_t serverAccepts() const;
+#if OTN_PORTAL_UPDATES
   void maybeInstallPortalUpdate();
   bool storePortalUpdate();
+  bool portalUpdateDue() const { return portalUpdate_.due(); }
+#else
+  bool portalUpdateDue() const { return false; }
+#endif
 
   DiagLog diag_;
   ConfigStore configStore_;
@@ -94,7 +100,9 @@ class AppController {
   OtaUpdateInfo otaInfo_;
   uint32_t nextOtaCheckEpoch_ = 0;
   uint32_t nextOtaCheckMs_ = 0;
+#if OTN_PORTAL_UPDATES
   ota::PortalUpdate portalUpdate_;
+#endif
   PortalConfig portalConfig_;
   bool portalRestartDue_ = false;
 

@@ -110,6 +110,9 @@ void test_accepted_fields_are_learned_and_kept() {
   const char* both = "{\"accepts\":[\"health\",\"config\",\"later\"],\"config\":{\"id\":\"1\"}}";
   TEST_ASSERT_TRUE(c.learnAccepts(both));
   TEST_ASSERT_FALSE(c.learnAccepts(both));  // Nothing new to store
+  TEST_ASSERT_FALSE(c.accepts(PortalConfig::kUpdate));
+  TEST_ASSERT_TRUE(c.learnAccepts("{\"accepts\":[\"health\",\"config\",\"update\"]}"));  // Learned later
+  TEST_ASSERT_TRUE(c.accepts(PortalConfig::kUpdate));
   PortalConfig after;
   after.restore(c.serialize());
   TEST_ASSERT_TRUE(after.accepts(PortalConfig::kHealth) && after.accepts(PortalConfig::kConfig));

@@ -1,6 +1,6 @@
 # Gezondheid, instellingen en updates via de portal
 
-Vanaf `OTN-2.0.0`. Een server die deze velden niet kent, hoeft niets te veranderen: hij krijgt dezelfde payload als van `OTN-1.5`.
+Vanaf `OTN-2.0.0`; updates in de vorm hieronder vanaf `OTN-2.0.1`. Een server die deze velden niet kent, hoeft niets te veranderen: hij krijgt dezelfde payload als van `OTN-1.5`.
 
 Adres, headers, authenticatie en de HMAC-handtekening zijn ongewijzigd ([backend-migratie.md](backend-migratie.md)). De nieuwe velden zitten in de JSON-body en vallen dus onder dezelfde handtekening.
 
@@ -8,21 +8,22 @@ Adres, headers, authenticatie en de HMAC-handtekening zijn ongewijzigd ([backend
 |---|---|---|---|
 | Gezondheid meesturen | Instellingen, Server | `health_enabled` | aan |
 | Instellingen en herstart vanuit de server toestaan | Instellingen, Server | `portal_config_enabled` | aan |
-| Updates uitvoeren die de server klaarzet | Instellingen, Server | `portal_updates_enabled` | uit |
+| Updates uitvoeren die de server klaarzet | Instellingen, Server | `portal_updates_enabled` | aan (alleen ESP32 en ESP32-S3) |
 
 ## 0. Laat weten wat je server kent
 
-Het bordje stuurt `health` en `config` pas mee als de server heeft gemeld dat hij die velden verwerkt. Zet daarvoor in elk `2xx`-antwoord op een meting:
+Het bordje stuurt `health`, `config` en `update` pas mee als de server heeft gemeld dat hij die velden verwerkt. Zet daarvoor in elk `2xx`-antwoord op een meting:
 
 ```json
-{ "ok": true, "accepts": ["health", "config"] }
+{ "ok": true, "accepts": ["health", "config", "update"] }
 ```
 
 - `health`: het bordje stuurt `health` mee, en bij een kapotte sensor een bericht zonder meting. `config`: het stuurt `config` en `restart` mee.
 - Het eerste bericht is dus nog zonder deze velden, het volgende met. Bij een nagezonden meting (`buffered: true`) telt de melding niet.
 - Het bordje onthoudt de melding, ook na een herstart, tot iemand op het bordje de servergegevens wijzigt. Weglaten trekt de melding niet in.
 - Onbekende woorden en andere velden in het antwoord worden genegeerd.
-- `update` valt hier niet onder: dat gaat mee zodra het vinkje op het bordje aan staat.
+- `update` meldt welke update klaarstaat of gedaan is. Heeft de server al eens om een update gevraagd, dan stuurt het bordje dit veld ook zonder de melding mee, zodat de uitslag niet verloren gaat.
+- `OTN-2.0.0` kent het woord `update` nog niet en stuurt dat veld mee zodra het vinkje aan staat.
 
 ## 1. Wat het bordje stuurt
 
@@ -101,10 +102,12 @@ De waarde ontbreekt als die sensor niet te lezen was. Zij gaat ook mee met nagez
 
 ## 2. Een update klaarzetten
 
+**Alleen voor de ESP32 en ESP32-S3.** Een ESP8266 kan na een mislukte update niet vanzelf terug naar de vorige versie. Daar bestaat deze functie vanaf `OTN-2.0.1` niet: het bordje stuurt geen `update` en negeert elk verzoek, ook als het vinkje in `OTN-2.0.0` aan stond. De soort staat in de header `X-HW-Type` en begint bij beide ESP32-soorten met `esp32`.
+
 De portal zet het verzoek in het antwoord op een gewone meting of een bericht zonder meting. Het bordje vraagt zelf nergens om en luistert niet naar verbindingen van buitenaf.
 
 ```json
-{ "ok": true, "update": { "version": "OTN-2.0.1", "id": "17" } }
+{ "ok": true, "update": { "version": "OTN-2.0.2", "id": "17" } }
 ```
 
 | Veld | Verplicht | Regels |
@@ -128,7 +131,7 @@ Het bordje meldt de uitkomst in `update` bij de eerstvolgende meting, en blijft 
 "update": {
   "channel": "stable",
   "status": "retrying",
-  "version": "OTN-2.0.1",
+  "version": "OTN-2.0.2",
   "id": "17",
   "error": "download_failed",
   "detail": "OTA download onvolledig"
@@ -221,7 +224,7 @@ Met het vinkje `portal_config_enabled`, na `accepts`. Elke gewone meting en elk 
 ## 5. Aanbevolen verwerking in de portal
 
 1. Controleer eerst de authenticatie, zoals nu, zet `accepts` in elk antwoord, en verwerk daarna pas `health`, `config` en `update`.
-2. Bewaar per bordje de laatste `health` en het laatste `update`. Een bericht zonder `update` betekent dat het vinkje uit staat, dat de firmware ouder is of dat het een ESP8266 met 1 MB is (die kan geen updates via het netwerk krijgen). Sla nagezonden metingen hierbij over.
+2. Bewaar per bordje de laatste `health` en het laatste `update`. Een bericht zonder `update` betekent dat het een ESP8266 is, dat het vinkje uit staat, dat het bordje `accepts` nog niet heeft gezien of dat de firmware ouder is. Sla nagezonden metingen hierbij over.
 3. Bied "update klaarzetten" alleen aan als `update` meekomt, en toon het kanaal erbij. Bied instellingen en herstart alleen aan als `config` meekomt, en vul het formulier met de gemelde waarden.
 4. Stuur het openstaande verzoek mee in elk antwoord. Sluit het af bij `installed`, `failed` of `rolled_back` met dezelfde `version` en hetzelfde `id`.
 5. Werk eerst één bordje bij en daarna pas de rest.
@@ -229,5 +232,5 @@ Met het vinkje `portal_config_enabled`, na `accepts`. Elke gewone meting en elk 
 ## 6. Grenzen
 
 - Tijdens de installatie meet en antwoordt het bordje een paar minuten niet.
-- De **ESP32** en **ESP32-S3** keren terug naar de vorige versie als de nieuwe niet goed start. De **ESP8266 heeft geen automatische terugval**: start een update daar niet, dan is USB nodig. Ook is installeren via het netwerk op een echte ESP8266 nog niet aangetoond. Zet het vinkje daar pas aan als "Installeer update" op zo'n bordje een keer is gelukt.
+- De **ESP32** en **ESP32-S3** keren terug naar de vorige versie als de nieuwe niet goed start. Een **ESP8266** werk je bij op het bordje zelf, met een USB-kabel bij de hand.
 - Er worden geen wachtwoorden, sleutels of andere geheimen meegestuurd. Met Reserve-WiFi kan `wifi_ssid` de naam van het reservenetwerk zijn.

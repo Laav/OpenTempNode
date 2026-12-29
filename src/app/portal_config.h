@@ -31,11 +31,12 @@ class PortalConfig {
   // Call and store right before the restart
   void restarting() { restartId_ = pendingRestartId_; }
 
-  // Optional fields that the server says it knows: {"accepts":["health","config"]}. Remembered until
+  // Optional fields that the server says it knows: {"accepts":["health","config","update"]}. Remembered until
   // forgetAccepts(), so also a device that starts with a broken sensor may report that.
   // Both return true when something changed and has to be stored.
   static constexpr uint8_t kHealth = 1;
   static constexpr uint8_t kConfig = 2;
+  static constexpr uint8_t kUpdate = 4;
   bool learnAccepts(const std::string& body);
   bool forgetAccepts();
   bool accepts(uint8_t field) const { return (accepts_ & field) != 0; }

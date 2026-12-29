@@ -82,8 +82,10 @@ struct DeviceConfig {
 
   // Add memory, reset reason and sensor state to the measurements, once the server says it knows them
   bool healthEnabled = true;
+#if OTN_PORTAL_UPDATES
   // Carry out a signed update that the server asks for in its answer to a measurement
-  bool portalUpdatesEnabled = false;
+  bool portalUpdatesEnabled = true;
+#endif
   // Accept a measuring interval and a restart from the server
   bool portalConfigEnabled = true;
 };

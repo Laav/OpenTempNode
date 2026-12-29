@@ -179,7 +179,7 @@ window.toggleTheme=()=>{t=document.documentElement.dataset.theme==='dark'?'light
 <section id="p-overzicht" class="hide">
 <div id="updBanner" class="info hide"><span id="updBannerTxt"></span> <a href="#onderhoud">Bekijken</a></div>
 <div class="now">
-<div><span id="sTempLbl">Temperatuur</span><strong id="sTemp">-</strong><span id="sWhen"></span></div>
+<div><span id="sTempLbl">Temperatuur</span><strong id="sTemp">-</strong><span id="sWhen"></span><br><span id="sNext"></span></div>
 <div class="two"><span id="sSecondLbl"></span><strong id="sSecond"></strong></div>
 </div>
 <div class="box"><ul class="list" id="chain"></ul></div>
@@ -189,7 +189,7 @@ window.toggleTheme=()=>{t=document.documentElement.dataset.theme==='dark'?'light
 <div id="hPlot" class="plot hide" tabindex="0" role="img"></div>
 <div id="hFoot" class="h-foot hide"><span id="hStat"></span></div>
 </div>
-<div class="acts"><button class="btn" type="button" onclick="doPost('/api/sensor/read')">Nu meten</button><button class="btn" type="button" onclick="doPost('/api/find')">Zoek dit bordje</button><a class="btn" style="text-decoration:none" href="#controle">Installatie controleren</a></div>
+<div class="acts"><button class="btn" type="button" onclick="doPost('/api/sensor/read')">Nu meten</button><a class="btn" style="text-decoration:none" href="#controle">Installatie controleren</a></div>
 </section>
 
 <section id="p-controle" class="hide">
@@ -232,19 +232,20 @@ window.toggleTheme=()=>{t=document.documentElement.dataset.theme==='dark'?'light
 <input id="led_pin" data-c type="number" min="0" max="48" required>
 <p class="hint">Meestal 2. ESP32-S3: 48, of 38 op nieuwere bordjes. Niet elk bordje heeft een lampje.</p>
 </div>
-<div class="acts"><button class="btn" type="button" onclick="doPost('/api/find')">Zoek dit bordje</button></div>
-<p class="hint">Het lampje knippert dan een minuut snel, ook als het hierboven uit staat.</p>
 </div>
 <details><summary>Geavanceerd</summary>
 <label class="f" for="device_id">Apparaat-ID</label>
 <input id="device_id" data-c maxlength="48">
 <p class="hint">Hieraan herkent je server dit bordje. Standaard het chipnummer; wijzig het alleen om een ander bordje te vervangen.</p>
+<div class="acts"><button class="btn" type="button" onclick="doPost('/api/find')">Zoek dit bordje</button></div>
+<p class="hint">Het lampje knippert dan een minuut snel, ook als het lampje uit staat.</p>
 </details>
 <div class="save"><button class="btn pri" type="submit">Opslaan</button></div>
 </form>
 
 <form class="box" id="s-sensor">
 <h2>Sensor</h2>
+<p class="hint">Welke sensor eraan zit en hoe vaak hij meet.</p>
 <label class="f" for="sensor_type">Soort</label>
 <select id="sensor_type" data-c><option value="ds18b20">DS18B20 (temperatuur)</option><option value="dht22">DHT22 / AM2302 (temperatuur en vocht)</option><option value="bmp280">BMP280 (temperatuur en luchtdruk)</option></select>
 <label class="f" for="interval_sec">Meten elke (minuten)</label>
@@ -275,13 +276,16 @@ window.toggleTheme=()=>{t=document.documentElement.dataset.theme==='dark'?'light
 
 <form class="box" id="s-wifi">
 <h2>WiFi</h2>
-<div class="acts" style="margin-top:0"><button class="btn" type="button" onclick="scanInto('nets','wifi_ssid','wifi_password')">Netwerken zoeken</button></div>
+<p class="hint">Via dit netwerk verstuurt het bordje zijn metingen.</p>
+<div class="acts"><button class="btn" type="button" onclick="scanInto('nets')">Netwerken zoeken</button></div>
 <div id="nets" class="nets"></div>
+<div id="netPick" class="info hide" style="margin:12px 0 0"></div>
 <label class="f" for="wifi_ssid">Naam van het netwerk</label>
 <input id="wifi_ssid" data-c maxlength="32" autocomplete="off">
 <label class="f" for="wifi_password">Wachtwoord</label>
 <input id="wifi_password" data-c type="password" maxlength="64" autocomplete="off">
 <p class="hint" data-secret="wifi_password"></p>
+<div><label class="chk"><input type="checkbox" data-show="wifi_password">Wachtwoord tonen</label></div>
 <p class="hint">Een ander netwerk wordt eerst geprobeerd. Lukt het niet, dan komt het bordje hier terug.</p>
 <div class="part">
 <h3>Reservenetwerk</h3>
@@ -293,6 +297,7 @@ window.toggleTheme=()=>{t=document.documentElement.dataset.theme==='dark'?'light
 <label class="f" for="wifi2_password">Wachtwoord</label>
 <input id="wifi2_password" data-c type="password" maxlength="64" autocomplete="off">
 <p class="hint" data-secret="wifi2_password"></p>
+<div><label class="chk"><input type="checkbox" data-show="wifi2_password">Wachtwoord tonen</label></div>
 <p class="hint">Deze gegevens worden niet getest. Zet je router een keer uit om te zien of het werkt.</p>
 </div>
 </div>
@@ -309,7 +314,8 @@ window.toggleTheme=()=>{t=document.documentElement.dataset.theme==='dark'?'light
 
 <form class="box" id="s-server">
 <h2>Server</h2>
-<label class="chk" style="margin-top:0"><input type="checkbox" id="api_enabled" data-c>Metingen naar een server sturen</label>
+<p class="hint">Waar je metingen naartoe gaan, bijvoorbeeld je eigen portal.</p>
+<label class="chk"><input type="checkbox" id="api_enabled" data-c>Metingen naar een server sturen</label>
 <div data-if="api_enabled">
 <label class="f" for="api_host">Adres</label>
 <input id="api_host" data-c maxlength="300" placeholder="meting.voorbeeld.nl" autocomplete="off" onchange="splitUrl()">
@@ -330,10 +336,10 @@ window.toggleTheme=()=>{t=document.documentElement.dataset.theme==='dark'?'light
 <p class="hint">Geheugen, herstarts en storingen. Ook een bericht als de sensor stuk is. <span data-acc="1"></span></p>
 <label class="chk"><input type="checkbox" id="portal_config_enabled" data-c>Instellingen en herstart vanuit de server toestaan</label>
 <p class="hint">Je server kan dan het meetinterval wijzigen en het bordje herstarten, alleen via HTTPS. WiFi, wachtwoorden en sleutels blijven buiten bereik. <span data-acc="2"></span></p>
-<div data-has="ota_supported"><label class="chk"><input type="checkbox" id="portal_updates_enabled" data-c>Updates uitvoeren die de server klaarzet</label>
+<div data-has="hw_rollback"><label class="chk"><input type="checkbox" id="portal_updates_enabled" data-c>Updates uitvoeren die de server klaarzet</label>
 <p class="hint"><b>Aan:</b> kies je in je portal een update voor dit bordje, dan installeert het die zelf na de volgende meting. Het meet dan een paar minuten niet, herstart en meldt de uitslag aan je portal. Je instellingen blijven bewaard.</p>
 <p class="hint"><b>Uit:</b> een update uit de portal wordt genegeerd. Je installeert alleen zelf, bij Onderhoud.</p>
-<p class="hint">Het bordje kiest nooit zelf een update. Het accepteert alleen een nieuwere, ondertekende versie uit zijn eigen updatekanaal.<span data-has="!hw_rollback" id="portalUpdRisk"> Dit bordje kan niet vanzelf terug: start een update niet, dan is USB nodig.</span></p></div>
+<p class="hint">Het bordje kiest nooit zelf een update. Het accepteert alleen een nieuwere, ondertekende versie uit zijn eigen updatekanaal. Start die niet goed, dan gaat het terug naar de vorige. <span data-acc="4"></span></p></div>
 </div>
 <details><summary>Geavanceerd</summary>
 <label class="f" for="auth_mode">Aanmelden bij de server</label>
@@ -371,11 +377,14 @@ window.toggleTheme=()=>{t=document.documentElement.dataset.theme==='dark'?'light
 <p data-has="!ota_supported" class="note">Dit bordje heeft te weinig geheugen voor updates via het netwerk. Bijwerken gaat via USB.</p>
 <div class="part">
 <label class="chk" style="margin-top:0"><input type="checkbox" id="ota_check_enabled" data-c>Zelf zoeken naar updates</label>
-<p class="hint">Alleen melden. Installeren doe je zelf, of je server als je dat bij Server toestaat.</p>
+<p class="hint">Alleen melden. Installeren doe je zelf<span data-has="hw_rollback">, of vanuit je portal als dat bij Server aan staat</span>.</p>
 <div class="row"><div data-if="ota_check_enabled"><label class="f" for="ota_check_days">Elke (dagen)</label><input id="ota_check_days" data-c type="number" min="1" max="93" required></div>
 <div><label class="f" for="ota_channel">Kanaal</label><select id="ota_channel" data-c><option value="stable">Stabiel</option><option value="beta">B&egrave;ta (testversies)</option></select></div></div>
+<details><summary>Geavanceerd</summary>
 <label class="f" for="ota_manifest_url">Adres van de updates</label>
 <input id="ota_manifest_url" data-c maxlength="192">
+<p class="hint">Alleen wijzigen als je zelf firmware aanbiedt.</p>
+</details>
 <div class="save"><button class="btn pri" type="submit">Opslaan</button></div>
 </div>
 <details data-has="ota_supported"><summary>Zelf een bestand installeren</summary>
@@ -473,24 +482,26 @@ addEventListener('hashchange',()=>{route();scrollTo(0,0);});
 // --- Settings: every field with data-c has the name of the setting as its id ---
 const NAMES={wifi_password:'WiFi-wachtwoord',wifi2_password:'Reservewachtwoord',api_key:'Sleutel',hmac_secret:'Geheim'};
 const fields=root=>all('[data-c]',root);
+// By name: a visible password is an ordinary text field
+const secret=el=>/_(password|key|secret)$/.test(el.id);
 function put(el){
   const v=_cfg[el.id];
   if(el.type==='checkbox')el.checked=!!v;
-  else if(el.type==='password')el.value='';
+  else if(secret(el))el.value='';
   else el.value=v===undefined?'':el.dataset.mul?Math.round(v/el.dataset.mul*1000)/1000:String(v);
 }
 function get(el){
   if(el.type==='checkbox')return el.checked;
   if('bool' in el.dataset)return el.value==='true';
   if(el.type==='number'||'num' in el.dataset)return el.dataset.mul?Math.round(el.value*el.dataset.mul):Number(el.value);
-  return el.type==='password'?el.value:el.value.trim();
+  return secret(el)?el.value:el.value.trim();
 }
 // What differs from the device; hidden fields do not count
 function changes(form){
   const out={};
   fields(form).forEach(el=>{
-    if(el.closest('[data-if].hide')||(el.type!=='password'&&!(el.id in _cfg)))return;
-    const v=get(el),old=el.type==='password'?'':_cfg[el.id];
+    if(el.closest('[data-if].hide')||(!secret(el)&&!(el.id in _cfg)))return;
+    const v=get(el),old=secret(el)?'':_cfg[el.id];
     if(v!==old)out[el.id]=v;
   });
   return out;
@@ -514,6 +525,7 @@ async function loadCfg(only){
   _cfg=r.d;
   sensors();
   fields().forEach(el=>{if(!only||only.includes(el.id))put(el);});
+  all('[data-show]').forEach(b=>{b.checked=false;reveal(b);});
   all('[data-secret]').forEach(e=>{
     const k=e.dataset.secret;e.textContent=_cfg[k+'_set']?'Ingesteld en verborgen. Leeg laten om niets te wijzigen. ':'Niet ingesteld.';
     if(!_cfg[k+'_set'])return;
@@ -527,6 +539,8 @@ async function loadCfg(only){
   sync();
   return true;
 }
+const reveal=b=>{$(b.dataset.show).type=b.checked?'text':'password';};
+all('[data-show]').forEach(b=>b.addEventListener('change',()=>reveal(b)));
 function saveCfg(obj,force){return once('save',async()=>{
   const r=await post('/api/config'+(force?'?wifi_force=1':''),obj);
   if(!r.ok)throw new Error(r.d.error||'Opslaan mislukt; de vorige instellingen blijven actief');
@@ -662,14 +676,16 @@ function renderNet(d){
   $('netInfoTxt').textContent=t;$('netInfo').className='info '+cls+(t?'':' hide');
   show('btnForceWifi',force);show('btnCloseTest',cls==='bad'&&d.wifi_test_restored);
 }
-const signal=r=>`${r>=-65?'goed':r>=-78?'redelijk':'zwak'} signaal (${r} dBm)`;
-// The three links between the thermometer and the server: [mark, name, text, small text, settings page]
+const signal=r=>`${r>=-65?'Goed':r>=-78?'Redelijk':'Zwak'} signaal`;
+const exact=r=>`${r} dBm, ${Math.max(0,Math.min(100,2*(r+100)))}%`;
+// The three links between the thermometer and the server: [mark, name, text, small text, settings page,
+// exact value behind the first words of the small text]
 function links(d){
   const c=_cfg,type=(d.sensor_type||'').toUpperCase();
   const sensor=!d.sensor_ok?['bad',d.has_reading||d.temp_errors?`Geen meting: ${d.sensor_status||'onbekend'}`:'Nog geen meting','Controleer de draden, de soort en de pin.','sensor']
     :['ok',`${type} meet`,d.temp_errors?`${d.temp_errors} van ${d.valid_reads+d.temp_errors} metingen mislukt`:''];
   if(d.sensor_ok&&d.sensor2_status&&d.temp2_c===undefined)sensor.splice(0,4,'warn','Tweede sensor geeft geen meting',d.sensor2_status,'sensor');
-  const wifi=d.wifi_connected?[d.rssi<-78?'warn':'ok',d.wifi_spare?`Op het reservenetwerk ${c.wifi2_ssid||''}`:`Verbonden met ${c.wifi_ssid||'WiFi'}`,`${signal(d.rssi)}, ${d.ip}`]
+  const wifi=d.wifi_connected?[d.rssi<-78?'warn':'ok',d.wifi_spare?`Op het reservenetwerk ${c.wifi2_ssid||''}`:`Verbonden met ${c.wifi_ssid||'WiFi'}`,`${signal(d.rssi)}, ${d.ip}${d.rssi<-78?'. Hang het bordje dichter bij de router.':''}`,'',exact(d.rssi)]
     :[c.wifi_ssid?'bad':'off',c.wifi_ssid?'Niet verbonden':'Nog niet ingesteld',c.wifi_ssid?_failTxt[d.wifi_last_fail]||'':'','wifi'];
   const sent=ago(d.last_send_epoch,d.last_send_uptime),wait=d.buffer_enabled&&d.buffer_count?`${d.buffer_count} metingen wachten`:'';
   const server=!c.api_enabled?['off','Nog niet ingesteld','Metingen blijven op dit bordje.','server']
@@ -680,11 +696,12 @@ function links(d){
 }
 const MARK={ok:'✓',warn:'!',bad:'✕',off:'–'};
 function drawLinks(box,rows){
-  $(box).replaceChildren(...rows.map(([name,mark,text,small,page])=>{
+  $(box).replaceChildren(...rows.map(([name,mark,text,small,page,tip])=>{
     const li=document.createElement('li'),m=document.createElement('span'),b=document.createElement('b'),t=document.createElement('div');
     m.className='mark '+mark;m.textContent=MARK[mark]||'…';b.textContent=name;t.textContent=text;
     if(small||page){
       const s=document.createElement('small');s.textContent=small?small+' ':'';
+      if(tip){const q=document.createElement('abbr');q.title=tip;q.textContent=small.split(',')[0];s.replaceChildren(q,small.slice(q.textContent.length)+' ');}
       if(page){const a=document.createElement('a');a.href='#instellingen/'+page;a.textContent='Instellen';s.append(a);}
       t.append(s);
     }
@@ -708,6 +725,7 @@ function renderStatus(d){
   $('sTempLbl').textContent=d.has_reading&&d.reading_stale?'Laatste meting (verouderd)':'Temperatuur';
   $('sTemp').textContent=d.has_reading?nl(d.temp_c,1)+' °C':'-';
   $('sWhen').textContent=d.has_reading?[ago(d.last_read_epoch,d.last_read_uptime).replace(/^net$/,'net gemeten'),$('sWhen').dataset.trend].filter(Boolean).join(', '):'';
+  $('sNext').textContent=d.next_measurement_sec?`Volgende meting over ${fmtUp(d.next_measurement_sec)}`:'';
   const two=d.temp2_c!==undefined?['Tweede sensor',nl(d.temp2_c,1)+' °C']:d.has_humidity?['Vocht',nl(d.humidity_pct,0)+' %']:d.has_pressure?['Luchtdruk',nl(d.pressure_hpa,0)+' hPa']:['',''];
   $('sSecondLbl').textContent=two[0];$('sSecond').textContent=two[1];
   const off=Number(d.temp_offset_c||0);
@@ -749,7 +767,7 @@ function facts(d){
     ['Antwoord van de server',d.last_http_status?`${d.last_http_status}${d.last_tls?', TLS':''}`:'-'],
     d.buffer_enabled&&['Bewaard',`${d.buffer_count||0} van ${d.buffer_capacity||0}, ${d.buffer_dropped||0} vervallen, ${d.buffer_without_time||0} zonder tijd`],
     ['Klok',{synced:'gelijk',failed:'gelijkzetten mislukt'}[d.ntp_status]||(d.ntp_synced?'gelijk':'nog niet gelijk')],
-    ['WiFi',`${_phases[d.wifi_phase]||d.wifi_phase||'-'}, kanaal ${d.wifi_channel||'-'}`],
+    ['WiFi',`${_phases[d.wifi_phase]||d.wifi_phase||'-'}, kanaal ${d.wifi_channel||'-'}`],d.wifi_connected&&['WiFi-signaal',exact(d.rssi)],
     ['WiFi-storingen',`${d.wifi_disconnects||0} keer verbroken, ${d.wifi_attempts||0} pogingen`],
     ['Laatste onderbreking',`${when(d.last_wifi_disconnect_epoch,d.last_wifi_disconnect_uptime)}${d.wifi_disconnect_reason?`: ${_reasons[d.wifi_disconnect_reason]||'overig'} (${d.wifi_disconnect_reason})`:''}`],
     d.wifi_outage_sec&&['Nu zonder WiFi',fmtUp(d.wifi_outage_sec)],
@@ -765,7 +783,7 @@ async function runCheck(){
   if(_checking)return;
   _checking=true;$('btnCheck').disabled=true;show('checkEnd',false);
   const rows=[['Sensor','','Meten...'],['WiFi','','Wacht'],['Server','','Wacht']];
-  const set=(i,mark,text,small,page)=>{rows[i]=[rows[i][0],mark,text,small,page];drawLinks('checks',rows);};
+  const set=(i,...row)=>{rows[i]=[rows[i][0],...row];drawLinks('checks',rows);};
   try{
     set(0,'','Meten...');
     let bad=null;
@@ -779,9 +797,7 @@ async function runCheck(){
     }else set(0,'bad',`Geen meting: ${d.sensor_status||'onbekend'}`,'Klopt de soort sensor en de pin? Zitten de draden vast en is er een weerstand geplaatst?','sensor');
     set(1,'','Even kijken...');
     for(let i=0;i<20&&(d.wifi_test==='running'||(!d.wifi_connected&&_cfg.wifi_ssid));i++){await sleep(2000);await loadStatus();d=_last;}
-    const w=links(d)[1];
-    set(1,...w.slice(1));
-    if(d.wifi_connected&&d.rssi<-78)set(1,'warn',w[2],`${w[3]}. Hang het bordje dichter bij de router als er metingen ontbreken.`);
+    set(1,...links(d)[1].slice(1));
     if(!_cfg.api_enabled)set(2,'off','Nog niet ingesteld','Vul het adres van je server in om metingen te versturen.','server');
     else if(!d.wifi_connected)set(2,'off','Overgeslagen','Eerst moet de WiFi werken.');
     else{
@@ -1014,7 +1030,23 @@ async function waitForRestart(update){
     msg('Het bordje is na vier minuten nog niet terug op dit adres. Kijk in je router of het een ander adres heeft, of zoek de hotspot van het bordje.','bad');
   }finally{_waiting=false;_fails=0;poll();}
 }
+function fillNet(name,ssidId,pwdId){
+  if(ssidId==='wifi2_ssid')$('wifi2_enabled').checked=true;
+  $(ssidId).value=name;$(pwdId).value='';sync();$(pwdId).focus();
+}
+// On the settings page the same list serves both networks
+function pickNet(name){
+  const box=$('netPick'),t=document.createElement('div');
+  t.textContent=`"${name}" gebruiken als:`;
+  box.replaceChildren(t,...[['Gewone WiFi','wifi'],['Reserve','wifi2']].map(([text,id])=>{
+    const b=document.createElement('button');b.type='button';b.className='btn';b.textContent=text;
+    b.onclick=()=>{show('netPick',false);fillNet(name,id+'_ssid',id+'_password');};
+    return b;
+  }));
+  show('netPick',true);box.scrollIntoView({block:'nearest'});box.querySelector('button').focus();
+}
 function scanInto(boxId,ssidId,pwdId){return once('scan',async()=>{
+  show('netPick',false);
   const box=$(boxId),note=t=>{box.textContent='';const n=document.createElement('div');n.className='hint';n.textContent=t;box.appendChild(n);};
   note('Netwerken zoeken... Dit duurt een paar seconden.');
   try{
@@ -1030,9 +1062,9 @@ function scanInto(boxId,ssidId,pwdId){return once('scan',async()=>{
     box.textContent='';
     r.d.networks.forEach(n=>{
       const b=document.createElement('button');b.className='btn';b.type='button';
-      b.textContent=`${n.ssid} (${signal(n.rssi).split(" ")[0]}${n.encrypted?'':', open'})`;
-      b.title=`${n.rssi} dBm • ${n.security} • kanaal ${n.channel}`;
-      b.onclick=()=>{$(ssidId).value=n.ssid;$(pwdId).value='';$(pwdId).focus();sync();};
+      b.textContent=`${n.ssid} (${signal(n.rssi).split(' ')[0].toLowerCase()}${n.encrypted?'':', open'})`;
+      b.title=`${exact(n.rssi)} • ${n.security} • kanaal ${n.channel}`;
+      b.onclick=()=>ssidId?fillNet(n.ssid,ssidId,pwdId):pickNet(n.ssid);
       box.appendChild(b);
     });
   }catch(e){note(e.message);}

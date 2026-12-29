@@ -99,7 +99,9 @@ void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg.dnsServer2 = defaults::kDefaultDns2;
   cfg.mdnsEnabled = defaults::kDefaultMdnsEnabled;
   cfg.healthEnabled = true;
-  cfg.portalUpdatesEnabled = false;
+#if OTN_PORTAL_UPDATES
+  cfg.portalUpdatesEnabled = true;
+#endif
   cfg.portalConfigEnabled = true;
   cfg.sensor2Id = "";
   cfg.ledEnabled = false;
@@ -313,7 +315,9 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
   doc["dns_server_2"] = cfg.dnsServer2;
   doc["mdns_enabled"] = cfg.mdnsEnabled;
   doc["health_enabled"] = cfg.healthEnabled;
+#if OTN_PORTAL_UPDATES
   doc["portal_updates_enabled"] = cfg.portalUpdatesEnabled;
+#endif
   doc["portal_config_enabled"] = cfg.portalConfigEnabled;
   doc["sensor2_id"] = cfg.sensor2Id;
   doc["led_enabled"] = cfg.ledEnabled;
@@ -364,7 +368,9 @@ bool serializeConfigExportJson(const DeviceConfig& cfg, std::string& outJson) {
   doc["dns_server_2"] = cfg.dnsServer2;
   doc["mdns_enabled"] = cfg.mdnsEnabled;
   doc["health_enabled"] = cfg.healthEnabled;
+#if OTN_PORTAL_UPDATES
   doc["portal_updates_enabled"] = cfg.portalUpdatesEnabled;
+#endif
   doc["portal_config_enabled"] = cfg.portalConfigEnabled;
   doc["sensor2_id"] = cfg.sensor2Id;
   doc["led_enabled"] = cfg.ledEnabled;
@@ -446,7 +452,10 @@ bool deserializeConfigImportJson(const std::string& json, DeviceConfig& cfg,
       !requireStr("ota_channel") || !requireStr("ntp_server_1") || !requireStr("ntp_server_2") ||
       !requireStr("dns_server_1") || !requireStr("dns_server_2") || !requireBool("dns_external") ||
       !requireBool("mdns_enabled") ||
-      !requireBool("health_enabled") || !requireBool("portal_updates_enabled") ||
+      !requireBool("health_enabled") ||
+#if OTN_PORTAL_UPDATES
+      !requireBool("portal_updates_enabled") ||
+#endif
       !requireBool("portal_config_enabled") || !requireBool("led_enabled") ||
       !requireInt("led_pin") || !requireStr("sensor2_id") ||
       !requireBool("wifi2_enabled") || !requireStr("wifi2_ssid") ||
@@ -825,9 +834,11 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if (doc["ntp_server_2"].is<const char*>()) next.ntpServer2 = doc["ntp_server_2"].as<const char*>();
   if (doc["mdns_enabled"].is<bool>()) next.mdnsEnabled = doc["mdns_enabled"].as<bool>();
   if (doc["health_enabled"].is<bool>()) next.healthEnabled = doc["health_enabled"].as<bool>();
+#if OTN_PORTAL_UPDATES
   if (doc["portal_updates_enabled"].is<bool>()) {
     next.portalUpdatesEnabled = doc["portal_updates_enabled"].as<bool>();
   }
+#endif
   if (doc["portal_config_enabled"].is<bool>()) next.portalConfigEnabled = doc["portal_config_enabled"].as<bool>();
   if (doc["sensor2_id"].is<const char*>()) {
     next.sensor2Id = doc["sensor2_id"].as<const char*>();

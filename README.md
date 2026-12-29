@@ -2,7 +2,7 @@
 
 **OpenTempNode** is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**-, **DHT22/AM2302**- en **BMP280**-sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
 
-Actuele versie: **`OTN-2.0.0`**. Wat er nieuw is, staat in de [changelog](CHANGELOG.md).
+Actuele versie: **`OTN-2.0.1`**. Wat er nieuw is, staat in de [changelog](CHANGELOG.md).
 
 Direct installeren via de browser: **[OpenTempNode Firmware Flasher](https://laav.github.io/OpenTempNode/)** *(getest op Microsoft Edge)*.
 
@@ -18,7 +18,7 @@ De webinterface en de eerste installatie staan met schermafbeeldingen in de **[h
 - **Multi-target:** één codebase voor `esp8266_nodemcu` (4 MB), `esp8266_1m` *(zonder OTA)*, `esp32dev` en `esp32s3`.
 - **Sensoren:** ondersteuning voor DS18B20, DHT22/AM2302 en BMP280 met optionele calibratie en GPIO-pinbeveiliging.
 - **Temperatuurverloop:** grafiek van de laatste 24 uur (ESP8266) of 7 dagen (ESP32) en de trend, zonder server of cloud.
-- **Samenwerken met je portal:** gezondheid van het bordje, meetinterval, herstart en (als je dat aanzet) updates, zodra je server meldt dat hij dit [verwerkt](docs/portal-koppeling.md).
+- **Samenwerken met je portal:** gezondheid van het bordje, meetinterval, herstart en (op de ESP32) updates, zodra je server meldt dat hij dit [verwerkt](docs/portal-koppeling.md).
 - **Optionele extra's:** een reserve-WiFi, een statuslampje met *Zoek dit bordje* en een tweede DS18B20.
 - **Veilige API-koppeling:** HTTP en HTTPS met strikte TLS-certificaatvalidatie, configureerbare server/API-instellingen, fail-closed HMAC-ondertekening, retry-backoff, een optionele buffer voor metingen tijdens storingen en Sensor Portal / v1 JSON-compatibiliteit.
 - **Beveiliging & beheer:** WPA2-setuphotspot met uniek USB-wachtwoord, verplicht beheerwachtwoord met brute-forcebeperking (HTTP Digest: het wachtwoord gaat niet leesbaar over het netwerk), webinterface zonder externe bestanden (licht en donker) en veilige config export/import zonder geheimen.

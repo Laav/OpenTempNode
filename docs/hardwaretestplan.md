@@ -1,4 +1,4 @@
-# Hardwaretestplan – OpenTempNode `OTN-2.0.0`
+# Hardwaretestplan – OpenTempNode `OTN-2.0.1`
 
 **Belangrijk:** Deze tests zijn in de ontwikkelomgeving van deze update **niet** op fysieke hardware uitgevoerd (geen toegang tot ESP8266/ESP32/ESP32-S3-borden). Voer de tests uit [Vrijgave van `OTN-1.5.5`](#vrijgave-van-otn-155) en de rest van de matrix vóór een brede uitrol.
 
@@ -62,9 +62,9 @@ Markeer per kolom: `[ ]` nog niet uitgevoerd, `[x]` geslaagd, `[!]` gefaald.
 | 38 | Meetbuffer aan, tijdens een storing herstarten via de webinterface | Metingen blijven behouden; `/telemetry.buf` wordt eenmalig gebruikt | [ ] | [ ] | [ ] | [ ] |
 | 39 | HTTPS-verzending met een volle meetbuffer | Geen TLS- of geheugenfouten | [ ] | [ ] | [ ] | [ ] |
 
-## Vrijgave van `OTN-1.5.5` en `OTN-2.0.0`
+## Vrijgave van `OTN-1.5.5` en `OTN-2.0.x`
 
-De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden ook voor deze versies. 60 tot en met 95 zijn nieuw in `OTN-2.0.0`; 66, 69 en 70 zijn vervallen met de functies waar ze bij hoorden. Minimaal nodig: één `esp8266_nodemcu` en één ESP32 of ESP32-S3.
+De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden ook voor deze versies. 60 tot en met 95 zijn nieuw in `OTN-2.0.0`, 96 tot en met 98 in `OTN-2.0.1`; 66, 69 en 70 zijn vervallen met de functies waar ze bij hoorden. Minimaal nodig: één `esp8266_nodemcu` en één ESP32 of ESP32-S3.
 
 **Stand bij de vrijgave van `OTN-2.0.0`:** de testversie `OTN-2.0.0-beta.4` draait op één ESP32: starten, bevestigen na een update, meten en verzenden via HTTPS werken daar. De overige tests, en alle tests op een ESP8266 en ESP32-S3, staan open.
 
@@ -108,10 +108,10 @@ De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden o
 | 74 | Beide netwerken uit | Nood-hotspot na ongeveer 45 s; na inschakelen van een van beide weer verbonden | [ ] | [ ] | [ ] | [ ] |
 | 75 | *Gezondheid meesturen* aan, 24 uur, HTTPS | `health` komt aan; vrij geheugen en grootste blok niet lager dan met het vinkje uit | [ ] | [ ] | [ ] | [ ] |
 | 76 | Sensor losmaken met *Gezondheid meesturen* aan | Per meetinterval één bericht zonder meting, met `not_found`; na aansluiten weer gewone metingen | [ ] | [ ] | [ ] | [ ] |
-| 77 | Update vanuit de portal klaarzetten (bordje op `beta.4`, portal vraagt `2.0.0`) | Installatie na de eerstvolgende meting; één herstart; verslag `installed`; instellingen blijven | [ ] | n.v.t. | [ ] | [ ] |
-| 78 | Tijdens zo'n update de WiFi uitzetten | Oude versie blijft werken; verslag `retrying` met `download_failed`; nieuwe poging na een uur | [ ] | n.v.t. | [ ] | [ ] |
-| 79 | Een versie vragen die niet in het kanaal staat | Geen installatie; verslag `not_in_channel` | [ ] | n.v.t. | [ ] | [ ] |
-| 80 | Vinkje *Updates uitvoeren die de server klaarzet* uit, verzoek blijft staan | Er gebeurt niets | [ ] | n.v.t. | [ ] | [ ] |
+| 77 | Update vanuit de portal klaarzetten (bordje op `beta.4`, portal vraagt `2.0.1`) | Installatie na de eerstvolgende meting; één herstart; verslag `installed`; instellingen blijven | n.v.t. | n.v.t. | [ ] | [ ] |
+| 78 | Tijdens zo'n update de WiFi uitzetten | Oude versie blijft werken; verslag `retrying` met `download_failed`; nieuwe poging na een uur | n.v.t. | n.v.t. | [ ] | [ ] |
+| 79 | Een versie vragen die niet in het kanaal staat | Geen installatie; verslag `not_in_channel` | n.v.t. | n.v.t. | [ ] | [ ] |
+| 80 | Vinkje *Updates uitvoeren die de server klaarzet* uit, verzoek blijft staan | Er gebeurt niets | n.v.t. | n.v.t. | [ ] | [ ] |
 
 | 81 | Nieuw bordje instellen: naam, WiFi, wachtwoord, daarna de installatiecontrole | Naam staat bovenaan en in de router; elk onderdeel krijgt een juist oordeel | [ ] | [ ] | [ ] | [ ] |
 | 82 | Installatiecontrole met losse sensor, en met een verkeerde sleutel | Kruisje bij het juiste onderdeel, met uitleg | [ ] | [ ] | [ ] | [ ] |
@@ -125,9 +125,12 @@ De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden o
 | 90 | Herstart vanuit de portal | Precies één herstart; portal toont dat het gelukt is | [ ] | [ ] | [ ] | [ ] |
 | 91 | Vinkje *Instellingen en herstart vanuit de server toestaan* uit, verzoek blijft staan | Er gebeurt niets | [ ] | [ ] | [ ] | [ ] |
 | 92 | Alles aan (lampje, tweede sensor, gezondheid, portal), HTTPS, 24 uur | Geen herstarts; grootste vrije blok vergelijkbaar met `1.5.5` | [ ] | [ ] | [ ] | [ ] |
-| 93 | Update `1.5.5` → `OTN-2.0.0`, eerst met de oude en daarna met de bijgewerkte portal | Metingen blijven steeds aankomen; gezondheid verschijnt vanaf het tweede bericht na het bijwerken van de portal | [ ] | [ ] | [ ] | [ ] |
+| 93 | Update `1.5.5` → `OTN-2.0.1`, eerst met de oude en daarna met de bijgewerkte portal | Metingen blijven steeds aankomen; gezondheid verschijnt vanaf het tweede bericht na het bijwerken van de portal | [ ] | [ ] | [ ] | [ ] |
 | 94 | Bij *Tweede sensor* wisselen tussen beide adressen | *Sensor 1* noemt steeds het andere adres; de temperaturen wisselen mee | [ ] | [ ] | [ ] | [ ] |
 | 95 | Update `OTN-2.0.0-beta.4` → `OTN-2.0.0` | Instellingen blijven; vinkjes die uit stonden, blijven uit | [ ] | [ ] | [ ] | [ ] |
+| 96 | ESP8266 met het updatevinkje aan op `OTN-2.0.0`, daarna bijwerken naar `OTN-2.0.1` | Het vinkje is weg; een verzoek van de server doet niets; metingen gaan door | [ ] | n.v.t. | n.v.t. | n.v.t. |
+| 97 | Netwerken zoeken, een netwerk als reserve kiezen, wachtwoord tonen en opslaan | Naam bij het reservenetwerk ingevuld; gewone WiFi ongewijzigd; na opslaan is het wachtwoord weer verborgen | [ ] | [ ] | [ ] | [ ] |
+| 98 | Update `OTN-2.0.1` op een ESP32 die van `OTN-1.5.5` komt, met de bijgewerkte portal | Portal kan vanaf het tweede bericht een update klaarzetten zonder iets op het bordje te wijzigen | n.v.t. | n.v.t. | [ ] | [ ] |
 
 ### 72-uurstest (doorlopend)
 

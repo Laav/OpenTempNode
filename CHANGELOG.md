@@ -2,6 +2,33 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-2.0.1`
+
+**Kleine update: updates vanuit de portal alleen nog waar dat veilig kan, en een duidelijkere webpagina.**
+
+> **Gebruik je een eigen portal?** Werk eerst de portal bij en daarna de bordjes. Zonder nieuwe portal komen alle metingen gewoon binnen, maar kun je voor een ESP32 geen updates klaarzetten.
+
+### Updates vanuit de portal
+- **ESP32 en ESP32-S3:** staat nu standaard aan. Er gebeurt pas iets als je in de portal een update klaarzet. Start de nieuwe versie niet goed, dan gaat het bordje vanzelf terug.
+- **ESP8266:** de functie is weg, ook als het vinkje aan stond. Dit bordje kan niet vanzelf terug naar de vorige versie. Bijwerken doe je op het bordje zelf, bij *Onderhoud*.
+- Een server moet eerst melden dat hij dit kent (`"accepts": ["health", "config", "update"]`). Elke andere server krijgt het bericht zoals voorheen. Zie [`docs/portal-koppeling.md`](docs/portal-koppeling.md).
+
+### Webpagina
+- **Eén keer zoeken naar WiFi-netwerken:** kies een netwerk en daarna of het de gewone WiFi of de reserve is.
+- **Wachtwoord tonen** met een vinkje, bij beide WiFi-netwerken.
+- **Volgende meting** staat op het overzicht.
+- **WiFi-signaal in gewone taal:** goed, redelijk of zwak, met een tip bij zwak. Houd de muis erop voor dBm en procent; ze staan ook bij de technische gegevens.
+- Een korte uitleg bovenaan *Sensor*, *WiFi* en *Server*.
+- *Zoek dit bordje* en het adres van de updates staan nu onder *Geavanceerd*.
+
+### Goed om te weten
+- **Komt het bordje van `OTN-2.0.0` of een testversie?** Dan blijft staan wat er was opgeslagen. Stond *Updates uitvoeren die de server klaarzet* uit, dan zet je het op een ESP32 zelf aan onder *Instellingen → Server*. Een bordje dat rechtstreeks van `OTN-1.5` komt, heeft het meteen aan.
+- Je overige instellingen blijven bewaard.
+
+### Getest
+- Alle automatische tests zijn geslaagd, ook in een nagebootst bordje en in een echte browser. **Niet getest op een echt bordje.** Zie [`docs/hardwaretestplan.md`](docs/hardwaretestplan.md).
+- Werk eerst één ESP32 en één ESP8266 bij, met een USB-kabel bij de hand.
+
 ## `OTN-2.0.0`
 
 **Een nieuwe webpagina, en bordjes op afstand beheren vanuit je portal.** Deze versie bundelt de keuzes uit de vier testversies, en vervangt `OTN-1.5.5`.
