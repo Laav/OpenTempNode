@@ -182,6 +182,17 @@ void recordBmp280Result(TempStats& stats, TempSensorStatus status, float tempC, 
   }
 }
 
+const char* tempStatusCode(TempSensorStatus status) {
+  switch (status) {
+    case TempSensorStatus::Ok: return "ok";
+    case TempSensorStatus::NotFound: return "not_found";
+    case TempSensorStatus::CrcError: return "crc_error";
+    case TempSensorStatus::InvalidValue: return "invalid_value";
+    case TempSensorStatus::PowerOnResetValue: return "power_on_value";
+    default: return "not_read";
+  }
+}
+
 const char* tempStatusToString(TempSensorStatus status) {
   switch (status) {
     case TempSensorStatus::Ok: return "OK";

@@ -61,7 +61,7 @@ constexpr const char* kCompatXPin = "13";       // DS18B20
 constexpr const char* kCompatXPinDht22 = "7";   // DHT22 / AM2302
 constexpr const char* kCompatXPinBmp280 = "3";  // BMP280 / BMP180
 
-// OTA update check defaults (check & notify only — never auto-install).
+// OTA update check defaults (check & notify only; installing needs a person or the opt-in portal request).
 constexpr const char* kDefaultOtaManifestUrl = "https://laav.github.io/OpenTempNode/ota";
 constexpr bool kDefaultOtaCheckEnabled = true;
 constexpr uint8_t kDefaultOtaCheckDays = 21;
@@ -120,6 +120,7 @@ constexpr const char* kConfigBackupPath = "/config.bak";
 constexpr const char* kConfigTmpPath = "/config.json.tmp";
 constexpr const char* kCertStoreIdxPath = "/certs.idx";
 constexpr const char* kCertStoreArPath = "/certs.ar";
+constexpr const char* kPortalUpdatePath = "/update.json";
 constexpr const char* kPrevDiagLogPath = "/diag_prev.log";
 constexpr size_t kMaxConfigFileBytes = 4096;
 constexpr size_t kMaxImportBodyBytes = 2048;

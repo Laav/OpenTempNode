@@ -310,6 +310,65 @@ async function main() {
       await page.evaluate(() => loadStatus());
       assert.deepEqual(await page.evaluate(() => [hdrBadge.textContent, hdrBadge.className]), ['Te warm', 'hdr-stat s-warn']);
     },
+    async 'spare WiFi: opt-in, checked, and absent from the diagnosis'(page) {
+      dev.routes['POST /api/config'] = (send, { body }) => {
+        const { wifi2_password, ...rest } = JSON.parse(body);
+        Object.assign(dev.config, rest, wifi2_password ? { wifi2_password_set: true } : {});
+        send(200, { message: 'ok' });
+      };
+      await page.goto(base);
+      await page.click('nav >> text=Netwerk');
+      await page.waitForFunction(() => document.getElementById('wifi_ssid').value === 'Thuis');
+      assert.equal(await page.isChecked('#wifi2_enabled'), false);
+      assert.equal(await page.isVisible('#wifi2_ssid'), false);
+      await page.check('#wifi2_enabled');
+      await page.click('text=Reserve-WiFi opslaan');
+      await page.waitForSelector('#msg.bad:not(.hide)');
+      await page.fill('#wifi2_ssid', 'BuurmanGast');
+      await page.fill('#wifi2_password', 'kort');
+      await page.click('text=Reserve-WiFi opslaan');
+      await page.waitForSelector('#msg:has-text("8 tot 63")');
+      assert.equal(dev.config.wifi2_enabled, undefined);
+      await page.fill('#wifi2_password', 'reserve-geheim');
+      await page.click('text=Reserve-WiFi opslaan');
+      await page.waitForSelector('#msg.ok:not(.hide)');
+      assert.deepEqual([dev.config.wifi2_enabled, dev.config.wifi2_ssid], [true, 'BuurmanGast']);
+      await page.waitForFunction(() => document.getElementById('wifi2_password').value === '');
+      assert.match(await page.innerText('#wifi2PwdHint'), /ingesteld/);
+      dev.status.wifi_spare = true;
+      dev.status.logs = [{ up: 5, ep: 0, lvl: 'INF', msg: 'verbonden met BuurmanGast' }];
+      await page.evaluate(() => loadStatus());
+      assert.equal(await page.evaluate(() => cmWifi.textContent), 'Reserve-WiFi');
+      const [file] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => exportDiag())]);
+      const text = fs.readFileSync(await file.path(), 'utf8');
+      assert.equal(text.includes('BuurmanGast'), false);
+      assert.equal(JSON.parse(text).wifi_spare, true);
+    },
+    async 'portal options: off by default, warning without rollback'(page) {
+      dev.status.hw_rollback = false;
+      dev.routes['POST /api/config'] = (send, { body }) => { Object.assign(dev.config, JSON.parse(body)); send(200, { message: 'ok' }); };
+      await page.goto(base);
+      await page.waitForFunction(() => _last && document.getElementById('api_host').value !== '');
+      await page.click('nav >> text=Onderhoud');
+      assert.equal(await page.isChecked('#portal_updates_enabled'), false);
+      assert.equal(await page.isVisible('#portalUpdRisk'), true);
+      await page.check('#portal_updates_enabled');
+      await page.click('#tab-maint >> text=Instellingen opslaan');
+      await page.waitForSelector('#msg.ok:not(.hide)');
+      assert.equal(dev.config.portal_updates_enabled, true);
+      Object.assign(dev.status, { hw_rollback: true });
+      await page.evaluate(async () => { await loadStatus(); });
+      assert.equal(await page.isVisible('#portalUpdRisk'), false);
+      dev.status.ota_supported = false;
+      await page.evaluate(async () => { await loadStatus(); });
+      assert.equal(await page.isVisible('#portal_updates_enabled'), false);
+      await page.click('nav >> text=Sensor');
+      assert.equal(await page.isChecked('#health_enabled'), false);
+      await page.check('#health_enabled');
+      await page.click("text=Extra's opslaan");
+      await page.waitForFunction(() => !_busy.save);
+      assert.equal(dev.config.health_enabled, true);
+    },
     async 'name on the network: only where supported'(page) {
       await page.goto(base);
       await page.waitForFunction(() => _last);

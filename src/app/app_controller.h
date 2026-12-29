@@ -8,6 +8,7 @@
 #include "config/config_store.h"
 #include "diagnostics/diag_log.h"
 #include "network/network_manager.h"
+#include "ota/portal_update.h"
 #include "sensors/limit_guard.h"
 #include "sensors/reading_history.h"
 #include "sensors/temp_service.h"
@@ -25,7 +26,8 @@ class AppController {
   void loop();
 
  private:
-  enum class TxKind : uint8_t { Live, Test, Backlog };
+  // Status: a sign of life without a measurement, while the sensor fails
+  enum class TxKind : uint8_t { Live, Test, Backlog, Status };
 
   // Measuring: runs on its own fixed schedule, independent of the network.
   bool readSensor();
@@ -53,7 +55,7 @@ class AppController {
   void persistBuffer();
   void restoreHistory();
   void persistHistory();
-  void restartControlled(const std::string& reason);
+  void restartControlled(const std::string& reason, LogLevel level = LogLevel::Error);
 
   __attribute__((noinline)) void writePreTxSnapshot(const DeviceConfig& cfg,
                                                     const std::string& deviceId,
@@ -67,6 +69,12 @@ class AppController {
   void maybeCheckForUpdate();
   void pollSerialCommands();
   OtaUpdateInfo runUpdateCheck();
+  bool installUpdate(const OtaUpdateInfo& info, std::string& outError);
+  void addReports(CompatMeasurement& m) const;
+
+  // Update requested by the server
+  void maybeInstallPortalUpdate();
+  bool storePortalUpdate();
 
   DiagLog diag_;
   ConfigStore configStore_;
@@ -78,6 +86,7 @@ class AppController {
   OtaUpdateInfo otaInfo_;
   uint32_t nextOtaCheckEpoch_ = 0;
   uint32_t nextOtaCheckMs_ = 0;
+  ota::PortalUpdate portalUpdate_;
 
   bool pendingTestSend_ = false;
   bool testSendHasResult_ = false;
@@ -99,6 +108,10 @@ class AppController {
   uint32_t liveTakenMs_ = 0;
   uint32_t nextLiveMs_ = 0;
   uint32_t nextBacklogMs_ = 0;
+
+  bool statusPending_ = false;
+  bool statusQueued_ = false;  // lastStatusMs_ is valid
+  uint32_t lastStatusMs_ = 0;
 
   // Request handed to http_
   TxKind txKind_ = TxKind::Live;

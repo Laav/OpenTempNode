@@ -1,4 +1,4 @@
-# Overzicht foutcodes – OpenTempNode (`OTN-2.0.0-beta.2`)
+# Overzicht foutcodes – OpenTempNode (`OTN-2.0.0-beta.3`)
 
 Centrale naslaggids voor alle API-, transport-, sensor- en OTA-foutcodes die in `/api/status`, de tabbladen *Status* / *Systeem* en de seriële console voorkomen.
 
@@ -78,6 +78,8 @@ Centrale naslaggids voor alle API-, transport-, sensor- en OTA-foutcodes die in 
 | `Hotspot-wachtwoord niet opgeslagen; …` | Probleem met het flashgeheugen. `OTN?AP` via USB geeft altijd het wachtwoord van de actieve hotspot. |
 | `Nieuwe WiFi-instellingen werken niet; vorige worden hersteld` | De wijziging is niet opgeslagen. |
 | `Geen geheugen voor de verzendtaak; …` | De ESP32 verzendt vanuit de hoofdlus; de webinterface kan tijdens een verzending even wachten. |
+
+Uitkomsten van een update vanuit de portal (`update.error`) staan in [portal-koppeling.md](portal-koppeling.md#3-het-verslag).
 
 ## 6. Sensorstatussen
 

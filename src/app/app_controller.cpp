@@ -114,6 +114,13 @@ void AppController::begin() {
   if (otaPendingVerify_) {
     diag_.add(LogLevel::Warn, OTN_STR("OTA pending verify actief; wacht op health check"));
   }
+#if !defined(OTN_DISABLE_OTA)
+  std::string savedUpdate;
+  if (hal::storageReadFile(defaults::kPortalUpdatePath, savedUpdate, 512)) {
+    portalUpdate_.restore(savedUpdate, kFirmwareVersion, otaPendingVerify_);
+    if (portalUpdate_.serialize() != savedUpdate) storePortalUpdate();
+  }
+#endif
   if (otaRolledBack_) {
     diag_.add(LogLevel::Warn, OTN_STR("Laatste update startte niet goed en is teruggedraaid naar deze versie"));
   }
@@ -163,6 +170,9 @@ void AppController::begin() {
     return st;
   });
   web_.setOnOtaCheck([this]() { return runUpdateCheck(); });
+  web_.setOnOtaInstall([this](const OtaUpdateInfo& info, std::string& err) {
+    return installUpdate(info, err);
+  });
   web_.setOtaInfoProvider([this]() { return otaInfo_; });
   web_.setOnBeforeRestart([this]() {
     persistBuffer();
@@ -267,6 +277,9 @@ void AppController::applyRuntimeConfig() {
   applyBufferConfig();
   if (livePending_ && !deviceChanged) keepForLater(live_);
   livePending_ = false;  // Measured again within 5 s with the new settings
+  statusPending_ = false;
+  statusQueued_ = false;
+  portalUpdate_.cancel();
   nextLiveMs_ = millis();
   schedule_.start(millis(), 5000UL, cfg.intervalSec * 1000UL);
   // Reset cached update info when channel/URL changes.
@@ -385,6 +398,71 @@ OtaUpdateInfo AppController::runUpdateCheck() {
   info.checkSucceeded = true;
   otaInfo_ = info;
   return info;
+}
+
+// `info` comes from a verified manifest. On success the device still has to restart.
+bool AppController::installUpdate(const OtaUpdateInfo& info, std::string& outError) {
+  diag_.add(LogLevel::Info, OTN_STR("Start pull-OTA naar ") + info.latestVersion);
+  hal::resetFreeContStack();
+  if (hal::performPullOta(info.downloadUrl, info.sha256Hex, info.sizeBytes,
+                          configStore_.config().timeoutSec, outError)) {
+    diag_.add(LogLevel::Info, OTN_STR("Pull-OTA voltooid; herstart volgt"));
+    return true;
+  }
+#if defined(OTN_DEBUG_LOG) && OTN_DEBUG_LOG
+  if (hal::getFreeContStack() > 0) {
+    diag_.add(LogLevel::Warn, "Pull-OTA cs=" + std::to_string(hal::getFreeContStack()));
+  }
+#endif
+  diag_.add(LogLevel::Error, std::string("Pull-OTA mislukt: ") + outError);
+  return false;
+}
+
+bool AppController::storePortalUpdate() {
+  return hal::storageWriteFileAtomic(defaults::kPortalUpdatePath, nullptr, portalUpdate_.serialize());
+}
+
+// The server only names a version; the signed manifest of the configured channel must offer it.
+void AppController::maybeInstallPortalUpdate() {
+#if !defined(OTN_DISABLE_OTA)
+  if (!portalUpdate_.due()) return;
+  if (http_.busy() || livePending_ || pendingTestSend_ || radioReserved() || otaPendingVerify_ ||
+      web_.restartPending() || network_.wifi().sessionActive(millis()) || !network_.isConnected() ||
+      !network_.isTimeSynced()) {
+    return;
+  }
+  diag_.add(LogLevel::Info, OTN_STR("Server vraagt om update naar ") + portalUpdate_.version());
+  portalUpdate_.begin();
+  const char* error = nullptr;
+  std::string detail;
+  // Counted before the attempt: a crash halfway must not lead to endless attempts
+  if (!storePortalUpdate()) {
+    error = "storage";
+  } else {
+    const OtaUpdateInfo info = runUpdateCheck();
+    if (!info.checkSucceeded) {
+      error = "check_failed";
+      detail = info.message;
+    } else if (ota::compareSemVer(ota::parseSemVer(info.latestVersion),
+                                  ota::parseSemVer(portalUpdate_.version())) != 0) {
+      error = "not_in_channel";
+      detail = info.latestVersion;
+    } else if (!info.installable()) {
+      error = "no_build";
+    } else if (!installUpdate(info, detail)) {
+      error = "download_failed";
+    }
+  }
+  if (error) {
+    portalUpdate_.failed(error, detail, uptime::nowSeconds32());
+    storePortalUpdate();
+    diag_.add(LogLevel::Warn, OTN_STR("Update voor de server niet uitgevoerd: ") + error);
+    return;
+  }
+  portalUpdate_.written();
+  storePortalUpdate();
+  restartControlled(OTN_STR("Herstart naar ") + portalUpdate_.version(), LogLevel::Info);
+#endif
 }
 
 void AppController::maybeCheckForUpdate() {
@@ -512,8 +590,16 @@ void AppController::runScheduledMeasurement() {
   std::string err;
   if (!measure(err)) {
     schedule_.retryIn(millis(), defaults::kSensorRetryMs);
+    // Without this the server only notices that nothing arrives
+    const auto& cfg = configStore_.config();
+    if (cfg.healthEnabled && cfg.apiEnabled &&
+        (!statusQueued_ || static_cast<uint32_t>(millis() - lastStatusMs_) >= cfg.intervalSec * 1000UL)) {
+      statusPending_ = statusQueued_ = true;
+      lastStatusMs_ = millis();
+    }
     return;
   }
+  statusPending_ = statusQueued_ = false;
   queueLiveSample();
 }
 
@@ -599,6 +685,12 @@ void AppController::sendNext() {
     return;
   }
 
+  if (statusPending_) {
+    statusPending_ = false;
+    startRequest(TxKind::Status, TelemetrySample{});
+    return;
+  }
+
   // Backlog: only while live delivery works, and with time to spare before the next measurement
   // when a request blocks the main loop (ESP8266).
   const auto& cfg = configStore_.config();
@@ -616,9 +708,41 @@ void AppController::sendNext() {
   if (buffer_.front(sample, txBufferSeq_)) startRequest(TxKind::Backlog, sample);
 }
 
+// Describes the present, so it does not go along with older measurements.
+void AppController::addReports(CompatMeasurement& m) const {
+  const auto& cfg = configStore_.config();
+  if (cfg.healthEnabled) {
+    HealthReport& h = m.health;
+    h.enabled = true;
+    h.freeHeap = hal::getFreeHeap();
+    h.minFreeHeap = std::min(minFreeHeap_, h.freeHeap);
+    h.maxBlock = hal::getMaxAllocBlock();
+    h.minMaxBlock = std::min(minMaxAlloc_, h.maxBlock);
+    h.resetReason = hal::getResetReason();
+    h.sensorStatus = tempStatusCode(tempService_.stats().status);
+    h.sensorErrors = tempService_.stats().errorCount;
+    h.wifiDisconnects = network_.wifi().disconnects();
+    h.spareWifi = network_.wifi().onSpare();
+    h.sendFailures = telemetry_.status().failureCount;
+  }
+#if !defined(OTN_DISABLE_OTA)
+  if (cfg.portalUpdatesEnabled) {
+    UpdateReport& u = m.update;
+    u.enabled = true;
+    u.channel = cfg.otaChannel;
+    u.status = ota::portalUpdateStateName(portalUpdate_.state());
+    u.version = portalUpdate_.version();
+    u.id = portalUpdate_.id();
+    u.error = portalUpdate_.error();
+    u.detail = portalUpdate_.detail();
+  }
+#endif
+}
+
 void AppController::startRequest(TxKind kind, const TelemetrySample& sample) {
   const auto& cfg = configStore_.config();
-  const bool isTest = kind == TxKind::Test;
+  // Neither counts as a delivery of measurements
+  const bool isTest = kind == TxKind::Test || kind == TxKind::Status;
   txKind_ = kind;
   txSample_ = sample;
   txSampleObsolete_ = false;
@@ -631,7 +755,8 @@ void AppController::startRequest(TxKind kind, const TelemetrySample& sample) {
   CompatMeasurement& m = *mPtr;
   m.deviceId = effectiveDeviceId(cfg);
   m.softwareVersion = kFirmwareVersion;
-  m.sensorType = sensorTypeToString(txSample_.sensorType);
+  m.hasTemperature = kind != TxKind::Status;
+  m.sensorType = sensorTypeToString(m.hasTemperature ? txSample_.sensorType : tempService_.sensorType());
   m.temperatureC = txSample_.temperatureCenti / 100.0f;
   m.hasHumidity = txSample_.humidityDeci != TelemetrySample::kNoHumidity;
   m.humidityPct = m.hasHumidity ? txSample_.humidityDeci / 10.0f : 0.0f;
@@ -646,8 +771,9 @@ void AppController::startRequest(TxKind kind, const TelemetrySample& sample) {
   m.wifiSsid = network_.connectedSsid();
   uptime::updateFromMillis(millis());
   m.uptimeSec = uptime::nowSeconds64();
-  if (buffer_.enabled()) m.measuredAtEpoch = txSample_.epoch;
+  if (buffer_.enabled() && m.hasTemperature) m.measuredAtEpoch = txSample_.epoch;
   m.buffered = kind == TxKind::Backlog;
+  if (!m.buffered) addReports(m);
 
   std::unique_ptr<HttpRequest> req(new HttpRequest());
   std::unique_ptr<HttpResponse> failure(new HttpResponse());
@@ -683,13 +809,20 @@ void AppController::pollTransfer() {
     finishObsoleteTransfer(*res);
     return;
   }
-  telemetry_.completeRequest(*res, txKind_ == TxKind::Test);
+  telemetry_.completeRequest(*res, txKind_ == TxKind::Test || txKind_ == TxKind::Status);
+#if !defined(OTN_DISABLE_OTA)
+  if (configStore_.config().portalUpdatesEnabled && res->ok &&
+      (txKind_ == TxKind::Live || txKind_ == TxKind::Status)) {
+    portalUpdate_.onAnswer(res->body, res->tlsUsed, kFirmwareVersion, uptime::nowSeconds32());
+  }
+#endif
   finishTransfer(*res);
 }
 
 // The answer belongs to the previous API settings and says nothing about the current ones.
 void AppController::finishObsoleteTransfer(const HttpResponse& res) {
   diag_.add(LogLevel::Info, OTN_STR("Antwoord op oude API-instellingen genegeerd"));
+  if (txKind_ == TxKind::Status) return;
   if (txKind_ == TxKind::Test) return;  // Still pending: sendNext() repeats it with the new settings
   if (txKind_ == TxKind::Backlog) {
     if (res.ok) buffer_.pop(txBufferSeq_);
@@ -715,6 +848,13 @@ void AppController::finishTransfer(HttpResponse& res) {
     // The server works again: no reason to sit out the waiting time of earlier failures.
     if (res.ok) nextLiveMs_ = millis();
     finishTestSend(out);
+    return;
+  }
+
+  if (txKind_ == TxKind::Status) {
+    diag_.add(res.ok ? LogLevel::Info : LogLevel::Warn,
+              (res.ok ? OTN_STR("Sensorfout gemeld aan de server ")
+                      : OTN_STR("Sensorfout melden aan de server mislukt ")) + http);
     return;
   }
 
@@ -841,8 +981,8 @@ void AppController::persistHistory() {
   }
 }
 
-void AppController::restartControlled(const std::string& reason) {
-  diag_.add(LogLevel::Error, reason);
+void AppController::restartControlled(const std::string& reason, LogLevel level) {
+  diag_.add(level, reason);
   persistBuffer();
   persistHistory();
   hal::restartDevice();
@@ -869,6 +1009,12 @@ void AppController::checkEsp32OtaHealth() {
   }
   if (hal::confirmOtaValid()) {
     otaPendingVerify_ = false;
+#if !defined(OTN_DISABLE_OTA)
+    if (portalUpdate_.state() == ota::PortalUpdate::State::Installing) {
+      portalUpdate_.confirmed();
+      storePortalUpdate();
+    }
+#endif
     diag_.add(LogLevel::Info, OTN_STR("OTA image bevestigd als VALID (rollback geannuleerd)"));
   }
 }
@@ -927,6 +1073,7 @@ void AppController::loop() {
   checkLimits();
   sendNext();
 
+  maybeInstallPortalUpdate();
   maybeCheckForUpdate();
   checkEsp32OtaHealth();
 }

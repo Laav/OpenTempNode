@@ -109,6 +109,7 @@ jobs:
             src/config/config_store.cpp \
             src/ota/fw_image_check.cpp \
             src/ota/ota_signature.cpp \
+            src/ota/portal_update.cpp \
             src/ota/semver.cpp \
             src/app/interval_scheduler.h \
             src/ota/ota_health.h \
@@ -142,6 +143,7 @@ jobs:
             src/security/hmac_helper.cpp \
             src/ota/fw_image_check.cpp \
             src/ota/ota_signature.cpp \
+            src/ota/portal_update.cpp \
             src/ota/semver.cpp \
             src/network/wifi_machine.cpp \
             src/network/wifi_util.cpp \

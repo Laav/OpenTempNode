@@ -75,6 +75,31 @@ bool buildCompatV1Payload(const CompatMeasurement& m, std::string& outJson) {
     doc["buffered"] = m.buffered;
   }
 
+  if (m.health.enabled) {
+    const HealthReport& h = m.health;
+    JsonObject o = doc["health"].to<JsonObject>();
+    o["free_heap"] = h.freeHeap;
+    o["min_free_heap"] = h.minFreeHeap;
+    o["max_block"] = h.maxBlock;
+    o["min_max_block"] = h.minMaxBlock;
+    o["reset_reason"] = h.resetReason;
+    o["sensor_status"] = h.sensorStatus;
+    o["sensor_errors"] = h.sensorErrors;
+    o["wifi_disconnects"] = h.wifiDisconnects;
+    o["wifi_spare"] = h.spareWifi;
+    o["send_failures"] = h.sendFailures;
+  }
+  if (m.update.enabled) {
+    const UpdateReport& u = m.update;
+    JsonObject o = doc["update"].to<JsonObject>();
+    o["channel"] = u.channel;
+    o["status"] = u.status;
+    if (!u.version.empty()) o["version"] = u.version;
+    if (!u.id.empty()) o["id"] = u.id;
+    if (!u.error.empty()) o["error"] = u.error;
+    if (!u.detail.empty()) o["detail"] = u.detail;
+  }
+
   JsonArray values = doc["sensordatavalues"].to<JsonArray>();
 
   auto addValue = [&](const char* type, const std::string& val) {
@@ -86,7 +111,9 @@ bool buildCompatV1Payload(const CompatMeasurement& m, std::string& outJson) {
   char tempBuf[24];
   std::snprintf(tempBuf, sizeof(tempBuf), "%.2f", static_cast<double>(m.temperatureC));
 
-  if (m.sensorType == "dht22") {
+  if (!m.hasTemperature) {
+    // No made-up value: the server must not store a measurement
+  } else if (m.sensorType == "dht22") {
     addValue("temperature", tempBuf);
     if (m.hasHumidity) {
       char humBuf[24];
@@ -104,7 +131,7 @@ bool buildCompatV1Payload(const CompatMeasurement& m, std::string& outJson) {
   } else {
     addValue("DS18B20_temperature", tempBuf);
   }
-  if (!m.buffered) {
+  if (!m.buffered && m.hasTemperature) {
     addValue("samples", std::to_string(m.loopSamples));
     addValue("min_micro", std::to_string(m.minLoopMicros));
     addValue("max_micro", std::to_string(m.maxLoopMicros));

@@ -145,6 +145,53 @@ void test_measured_at_only_with_offline_buffer() {
   TEST_ASSERT_EQUAL_STRING("interval", arr[1]["value_type"].as<const char*>());
 }
 
+void test_health_and_update_only_when_enabled() {
+  CompatMeasurement m;
+  m.deviceId = "1";
+  std::string plain;
+  TEST_ASSERT_TRUE(buildCompatV1Payload(m, plain));
+  m.health.freeHeap = 1;  // Filled in, but not enabled
+  m.update.version = "OTN-9.0.0";
+  std::string json;
+  TEST_ASSERT_TRUE(buildCompatV1Payload(m, json));
+  TEST_ASSERT_EQUAL_STRING(plain.c_str(), json.c_str());
+  TEST_ASSERT_TRUE(json.find("health") == std::string::npos);
+
+  m.health.enabled = true;
+  m.health.resetReason = "PANIC";
+  m.health.sensorStatus = "ok";
+  m.health.wifiDisconnects = 4;
+  m.update.enabled = true;
+  m.update.channel = "beta";
+  m.update.status = "failed";
+  m.update.error = "not_newer";
+  TEST_ASSERT_TRUE(buildCompatV1Payload(m, json));
+  JsonDocument doc;
+  TEST_ASSERT_FALSE(deserializeJson(doc, json));
+  TEST_ASSERT_EQUAL_INT(1, doc["health"]["free_heap"].as<int>());
+  TEST_ASSERT_EQUAL_INT(4, doc["health"]["wifi_disconnects"].as<int>());
+  TEST_ASSERT_EQUAL_STRING("PANIC", doc["health"]["reset_reason"].as<const char*>());
+  TEST_ASSERT_FALSE(doc["health"]["wifi_spare"].as<bool>());
+  TEST_ASSERT_EQUAL_STRING("not_newer", doc["update"]["error"].as<const char*>());
+  TEST_ASSERT_TRUE(doc["update"]["id"].isNull());
+}
+
+void test_sign_of_life_without_measurement_has_no_temperature() {
+  for (const char* type : {"ds18b20", "dht22", "bmp280"}) {
+    CompatMeasurement m;
+    m.deviceId = "1";
+    m.sensorType = type;
+    m.hasTemperature = false;
+    std::string json;
+    TEST_ASSERT_TRUE(buildCompatV1Payload(m, json));
+    JsonDocument doc;
+    TEST_ASSERT_FALSE(deserializeJson(doc, json));
+    TEST_ASSERT_EQUAL_INT(2, doc["sensordatavalues"].size());
+    TEST_ASSERT_EQUAL_STRING("interval", doc["sensordatavalues"][0]["value_type"].as<const char*>());
+    TEST_ASSERT_EQUAL_STRING("signal", doc["sensordatavalues"][1]["value_type"].as<const char*>());
+  }
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_compat_v1_payload_includes_portal_fields_and_runtime_meta);
@@ -152,5 +199,7 @@ int main() {
   RUN_TEST(test_dht22_payload_uses_temperature_and_humidity);
   RUN_TEST(test_bmp280_payload_includes_compat_temperature_and_pressure);
   RUN_TEST(test_measured_at_only_with_offline_buffer);
+  RUN_TEST(test_health_and_update_only_when_enabled);
+  RUN_TEST(test_sign_of_life_without_measurement_has_no_temperature);
   return UNITY_END();
 }

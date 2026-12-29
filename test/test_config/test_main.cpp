@@ -528,6 +528,78 @@ void test_too_long_secrets_are_refused_instead_of_cut_off() {
   TEST_ASSERT_TRUE(cfg.adminPassword.empty());
 }
 
+void test_spare_wifi_and_portal_options() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "1");
+  std::string err;
+  TEST_ASSERT_TRUE(deserializeConfigJson("{\"device_name\":\"x\",\"wifi_ssid\":\"Thuis\"}", cfg, false, err, false));
+  TEST_ASSERT_FALSE(cfg.wifi2Enabled);
+  TEST_ASSERT_FALSE(cfg.healthEnabled);
+  TEST_ASSERT_FALSE(cfg.portalUpdatesEnabled);
+
+  TEST_ASSERT_FALSE(deserializeConfigJson("{\"wifi2_enabled\":true}", cfg, true, err));
+  TEST_ASSERT_FALSE(deserializeConfigJson("{\"wifi2_ssid\":\"R\",\"wifi2_password\":\"kort\"}", cfg, true, err));
+  TEST_ASSERT_FALSE(deserializeConfigJson("{\"wifi2_ssid\":\"" + std::string(33, 'a') + "\"}", cfg, true, err));
+  TEST_ASSERT_TRUE(deserializeConfigJson(
+      "{\"wifi2_enabled\":true,\"wifi2_ssid\":\"Reserve\",\"wifi2_password\":\"reserve-geheim\","
+      "\"health_enabled\":true,\"portal_updates_enabled\":true}", cfg, true, err));
+  // An empty password keeps the stored one; both networks are independent
+  TEST_ASSERT_TRUE(deserializeConfigJson("{\"wifi2_ssid\":\"Reserve\",\"wifi2_password\":\"\"}", cfg, true, err));
+  TEST_ASSERT_EQUAL_STRING("reserve-geheim", cfg.wifi2Password.c_str());
+  TEST_ASSERT_EQUAL_STRING("Thuis", cfg.wifiSsid.c_str());
+  TEST_ASSERT_TRUE(cfg.wifiPassword.empty());
+
+  // The password is never shown or exported, and an import cannot change it
+  std::string json;
+  TEST_ASSERT_TRUE(serializeConfigJson(cfg, json, false));
+  TEST_ASSERT_TRUE(json.find("reserve-geheim") == std::string::npos);
+  TEST_ASSERT_TRUE(json.find("\"wifi2_password_set\":true") != std::string::npos);
+  TEST_ASSERT_TRUE(serializeConfigExportJson(cfg, json));
+  TEST_ASSERT_TRUE(json.find("wifi2_password") == std::string::npos);
+  TEST_ASSERT_TRUE(json.find("reserve-geheim") == std::string::npos);
+  TEST_ASSERT_TRUE(deserializeConfigImportJson(
+      "{\"wifi2_ssid\":\"Reserve\",\"wifi2_password\":\"ingesmokkeld\",\"clear_wifi2_password\":true}", cfg, err));
+  TEST_ASSERT_EQUAL_STRING("reserve-geheim", cfg.wifi2Password.c_str());
+  DeviceConfig copy;
+  initDefaultConfig(copy, "2");
+  TEST_ASSERT_TRUE(deserializeConfigImportJson(json, copy, err));
+  TEST_ASSERT_TRUE(copy.wifi2Enabled);
+  TEST_ASSERT_TRUE(copy.wifi2Password.empty());
+  TEST_ASSERT_TRUE(copy.healthEnabled);
+  TEST_ASSERT_TRUE(copy.portalUpdatesEnabled);
+
+  // Storage keeps everything
+  TEST_ASSERT_TRUE(serializeConfigJson(cfg, json, true));
+  TEST_ASSERT_TRUE(deserializeConfigJson(json, copy, false, err, false));
+  TEST_ASSERT_EQUAL_STRING("reserve-geheim", copy.wifi2Password.c_str());
+  // Another network never gets the old password; without a name there is no spare
+  TEST_ASSERT_TRUE(deserializeConfigJson("{\"wifi2_ssid\":\"Gasten\"}", cfg, true, err));
+  TEST_ASSERT_TRUE(cfg.wifi2Password.empty());
+  TEST_ASSERT_TRUE(deserializeConfigJson("{\"wifi2_enabled\":false,\"wifi2_ssid\":\"\"}", cfg, true, err));
+  TEST_ASSERT_FALSE(cfg.wifi2Enabled);
+}
+
+void test_largest_settings_still_fit() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, std::string(48, '9'));
+  cfg.deviceName = std::string(64, 'n');
+  cfg.wifiSsid = cfg.wifi2Ssid = std::string(32, 's');
+  cfg.wifiPassword = cfg.wifi2Password = cfg.apPassword = std::string(63, 'p');
+  cfg.apiHost = std::string(128, 'h');
+  cfg.apiPath = "/" + std::string(127, 'q');
+  cfg.apiKey = cfg.hmacSecret = std::string(128, 'k');
+  cfg.adminUser = std::string(32, 'u');
+  cfg.adminPassword = std::string(64, 'w');
+  cfg.otaManifestUrl = "https://" + std::string(184, 'm');
+  cfg.ntpServer1 = cfg.ntpServer2 = std::string(64, 't');
+  std::string json;
+  TEST_ASSERT_TRUE(serializeConfigJson(cfg, json, true));
+  TEST_ASSERT_LESS_OR_EQUAL(defaults::kMaxConfigFileBytes, json.size());
+  TEST_ASSERT_TRUE(serializeConfigExportJson(cfg, json));
+  printf("export max %zu\n", json.size());
+  TEST_ASSERT_LESS_OR_EQUAL(defaults::kMaxImportBodyBytes, json.size());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_secrets_are_masked_when_include_secrets_false);
@@ -552,5 +624,7 @@ int main() {
   RUN_TEST(test_mdns_setting);
   RUN_TEST(test_optional_extras_are_off_by_default);
   RUN_TEST(test_too_long_secrets_are_refused_instead_of_cut_off);
+  RUN_TEST(test_spare_wifi_and_portal_options);
+  RUN_TEST(test_largest_settings_still_fit);
   return UNITY_END();
 }

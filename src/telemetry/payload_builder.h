@@ -5,10 +5,37 @@
 
 namespace otn {
 
+// Optional: tells the server why a device falters (OTN-2.0)
+struct HealthReport {
+  bool enabled = false;
+  uint32_t freeHeap = 0;
+  uint32_t minFreeHeap = 0;  // Lowest since the restart
+  uint32_t maxBlock = 0;     // Largest free block
+  uint32_t minMaxBlock = 0;
+  std::string resetReason;
+  const char* sensorStatus = "";  // Fixed codes, see docs/portal-koppeling.md
+  uint32_t sensorErrors = 0;      // Counters since the restart
+  uint32_t wifiDisconnects = 0;
+  uint32_t sendFailures = 0;
+  bool spareWifi = false;
+};
+
+// Optional: what became of an update the server asked for (OTN-2.0)
+struct UpdateReport {
+  bool enabled = false;
+  std::string channel;
+  const char* status = "";
+  std::string version;
+  std::string id;
+  std::string error;
+  std::string detail;
+};
+
 struct CompatMeasurement {
   std::string deviceId;
   std::string softwareVersion;
   std::string sensorType = "ds18b20";  // "ds18b20", "dht22", or "bmp280"
+  bool hasTemperature = true;  // False: only a sign of life with the health report
   float temperatureC = 0.0f;
   bool hasHumidity = false;
   float humidityPct = 0.0f;
@@ -26,6 +53,8 @@ struct CompatMeasurement {
   // Offline buffer (OTN-1.5.3+). 0 = omit `measured_at`, which keeps the payload identical to 1.5.2.
   uint32_t measuredAtEpoch = 0;
   bool buffered = false;  // Late delivery: loop/RSSI diagnostics of that moment are unknown and omitted
+  HealthReport health;
+  UpdateReport update;
 };
 
 // Strips known hardware/portal prefixes (esp8266-, esp32-, esp32-s3-, otn-, sensor-, etc.),

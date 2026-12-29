@@ -2,6 +2,26 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-2.0.0-beta.3` (testversie)
+
+**Voor bordjes op afstand.** Een reservenetwerk, inzicht in hoe het met het bordje gaat, en updates die je vanuit je eigen portal klaarzet. Alles zit achter een vinkje en staat standaard uit.
+
+> **Dit is een testversie.** `OTN-1.5.5` blijft de stabiele versie. Deze versie is nog niet op echte bordjes getest.
+
+### Nieuw
+- **Reserve-WiFi** (onder *Netwerk*): valt het gewone netwerk weg of werkt het niet goed, dan gaat het bordje naar het tweede netwerk. Later kijkt het zelf of het gewone netwerk terug is. Pas als beide wegblijven, opent de nood-hotspot. Het tweede wachtwoord wordt nooit getoond of geëxporteerd.
+- **Gezondheid meesturen** (onder *Sensor & API → Extra's*): vrij geheugen, reden van de laatste herstart en aantallen storingen gaan mee met elke meting. Bij een kapotte sensor komt er een bericht zonder meting, zodat je portal het verschil ziet met een bordje dat uit staat. Zet dit pas aan als je portal deze berichten verwerkt.
+- **Updates klaarzetten vanuit de portal** (onder *Onderhoud*): de portal vraagt in zijn antwoord op een meting om een versie, en het bordje meldt terug hoe het afliep. De portal levert zelf geen firmware: het bordje installeert alleen een nieuwere versie uit zijn eigen updatekanaal, met een geldige handtekening. Na drie mislukte pogingen, of als de nieuwe versie niet start, stopt het.
+- **[Beschrijving voor portals](docs/portal-koppeling.md)** met alle velden, statussen en voorbeelden.
+
+### Goed om te weten
+- Met de vinkjes uit is het bericht aan de server gelijk aan dat van eerdere versies.
+- Een **ESP8266** kan na een update niet vanzelf terug naar de vorige versie. Probeer daar eerst één keer *Installeer update*, voordat je updates vanuit de portal toestaat. Bordjes met 1 MB kunnen geen updates via het netwerk krijgen.
+
+### CI & tests
+- Nieuw: tests voor het wisselen tussen de netwerken, de extra velden, en updateverzoeken met een verkeerde versie, een ongeldige handtekening, een afgebroken download of firmware die niet start.
+- **Niet uitgevoerd:** tests op fysieke hardware. Zie [`docs/hardwaretestplan.md`](docs/hardwaretestplan.md).
+
 ## `OTN-2.0.0-beta.2` (testversie)
 
 **Extra's zijn een keuze.** Nieuwe functies voor bordjes op afstand zitten achter een vinkje en staan standaard uit.

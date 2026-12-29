@@ -75,13 +75,13 @@ Log in met gebruikersnaam **`admin`** en het wachtwoord dat je in stap 3 hebt ge
 
 - **Status:** Actuele temperatuur (plus vochtigheid/luchtdruk bij DHT22/BMP280), het verloop over de laatste 24 uur of 7 dagen *(vanaf `OTN-2.0.0`)*, laatste meting, WiFi-sterkte en knop **Test API-verzending**.
   ![Tabblad Status](screenshots/01-status.png)
-- **Netwerk:** WiFi wijzigen of terugzetten naar een open netwerk (*WiFi-wachtwoord wissen*). Nieuwe gegevens worden eerst getest; werken ze niet, dan komt het vorige netwerk terug. Hier kies je ook of het apparaat alleen externe DNS-servers gebruikt en, op een ESP32 vanaf `OTN-2.0.0`, of het bereikbaar is op een vaste naam.
+- **Netwerk:** WiFi wijzigen of terugzetten naar een open netwerk (*WiFi-wachtwoord wissen*). Nieuwe gegevens worden eerst getest; werken ze niet, dan komt het vorige netwerk terug. Hier stel je ook een reserve-WiFi in *(vanaf `OTN-2.0.0`, standaard uit)* en kies je of het apparaat alleen externe DNS-servers gebruikt en, op een ESP32 vanaf `OTN-2.0.0`, of het bereikbaar is op een vaste naam.
   ![Tabblad Netwerk](screenshots/02-netwerk.png)
-- **Sensor & API:** Vul hier het **serveradres** (bijv. `domein.nl`), het **API-pad** (bijv. `/includes/public/meting.inc.php`) en *eventueel* een **API-key** in (alleen als jouw server daarom vraagt). Het `device_id` wordt vanzelf uit het bordje overgenomen. Onder *Extra's* *(vanaf `OTN-2.0.0`)* staan twee opties die standaard uit staan: direct melden bij te koud of te warm, en uitlezen door Home Assistant.
+- **Sensor & API:** Vul hier het **serveradres** (bijv. `domein.nl`), het **API-pad** (bijv. `/includes/public/meting.inc.php`) en *eventueel* een **API-key** in (alleen als jouw server daarom vraagt). Het `device_id` wordt vanzelf uit het bordje overgenomen. Onder *Extra's* *(vanaf `OTN-2.0.0`)* staan opties die standaard uit staan: direct melden bij te koud of te warm, uitlezen door Home Assistant en de gezondheid van het bordje meesturen naar je [portal](portal-koppeling.md).
   ![Tabblad Sensor & API](screenshots/03-api-auth.png)
 - **Systeem:** Gezondheid, vrij geheugen, uptime, netwerkdiagnose en recente meldingen. *Diagnose downloaden* geeft een bestand zonder wachtwoorden of adressen, handig bij een storingsmelding.
   ![Tabblad Systeem](screenshots/04-systeem.png)
-- **Onderhoud:** Automatisch *zoeken* naar updates (alleen melden, installeren doe je zelf met **OK – installeer**), handmatige `.bin` upload *(alleen ondertekende firmware; niet op 1 MB flash)*, wachtwoord wijzigen en herstarten.
+- **Onderhoud:** Automatisch *zoeken* naar updates (alleen melden, installeren doe je zelf met **OK – installeer**, of vanuit je [portal](portal-koppeling.md) als je dat aanzet), handmatige `.bin` upload *(alleen ondertekende firmware; niet op 1 MB flash)*, wachtwoord wijzigen en herstarten.
   ![Tabblad Onderhoud](screenshots/05-onderhoud.png)
 - **Hulp:** Korte herkenningsgids met eenvoudige tekeningen voor **DS18B20**, **DHT22** en **BMP280**, en uitleg om later je tijdelijke WiFi-wachtwoord weer via USB op te halen.
   ![Tabblad Hulp](screenshots/07-hulp.png)
