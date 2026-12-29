@@ -2,7 +2,7 @@
 
 Clean-room C++ implementatie (MIT) zonder code uit `opendata-stuttgart/sensors-software`.
 
-## Structuur (bijgewerkt t/m `OTN-2.0.0-beta.1`)
+## Structuur (bijgewerkt t/m `OTN-2.0.0-beta.2`)
 
 - `src/app/`: Niet-blokkerende `millis()`-state machine, overflow-safe monotone `UptimeClock` (`uptime_clock.h`), lichtgewicht heap-watermark diagnostiek (`min_free_heap` / `min_max_alloc`), vast meetschema (`interval_scheduler.h`), asynchrone `Test API-verzending` (uitgevoerd vanuit `loop()`), watchdog, `serial_cmd.*` (`OTN?AP` → `OTN:AP {...}` alleen over USB-serieel; op `esp32s3` op zowel `Serial` als `Serial0`), loopstatistieken (`samples`, `min_micro`, `max_micro`), epoch-gebaseerde updatecontrole (`1–93` dagen met chip-id jitter, 6 uur retry bij fout, nooit automatisch installeren) en ESP32 OTA health-check.
   - Zie [Meten en verzenden](#meten-en-verzenden-otn-153) voor het meetschema en de meetbuffer.
@@ -102,8 +102,10 @@ De ESP8266 heeft één kern en te weinig RAM voor een tweede TLS-stack. Zet daar
 
 | Route (inloggen verplicht) | Antwoord |
 | :--- | :--- |
-| `GET /api/reading` | Laatste meting, zie [home-assistant.md](home-assistant.md) |
+| `GET /api/reading` | Laatste meting, zie [home-assistant.md](home-assistant.md). `403` zolang `reading_api_enabled` uit staat (standaard) |
 | `GET /api/history` | `temp_centi` (0,01 °C) en `second_deci` (0,1 % of 0,1 hPa), van oud naar nieuw; `null` is een kwartier zonder meting. Het laatste element is het lopende kwartier, `current_slot_age_sec` geleden begonnen. |
+
+**Temperatuurgrenzen** (`limits_enabled`, standaard uit; `src/sensors/limit_guard.h`): elke minuut een extra meting. Bij het verlaten of weer bereiken van het bereik gaat er direct een gewone meting naar de server, los van het meetschema. Terug naar normaal telt pas 0,5 °C binnen de grens, en er zit minstens 5 minuten tussen twee extra meldingen.
 
 **mDNS** draait alleen op ESP32 en ESP32-S3. Op ESP8266 zou de responder geheugen kosten dat TLS nodig heeft.
 

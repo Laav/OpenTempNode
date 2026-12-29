@@ -498,6 +498,20 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
         <button class="btn bad" onclick="if(confirm('HMAC-secret wissen?'))saveCfg({clear_hmac_secret:true})">HMAC-secret wissen</button>
       </div>
     </div>
+    <div class="card">
+      <h3>Extra's</h3>
+      <label class="chk"><input type="checkbox" id="limits_enabled" onchange="toggleLimits()"> Direct melden aan de server bij te koud of te warm</label>
+      <div id="limitsBox">
+        <div class="row">
+          <div><label class="f" for="limit_min_c">Ondergrens (&deg;C)</label><input id="limit_min_c" type="number" step="0.5" min="-40" max="85"></div>
+          <div><label class="f" for="limit_max_c">Bovengrens (&deg;C)</label><input id="limit_max_c" type="number" step="0.5" min="-40" max="85"></div>
+        </div>
+      </div>
+      <div class="hint">Het apparaat meet dan elke minuut en stuurt bij het passeren van een grens meteen een gewone meting, zonder op het meetinterval te wachten. Ook als de temperatuur weer normaal is. Een waarschuwing versturen doet je server.</div>
+      <label class="chk" style="margin-top:16px"><input type="checkbox" id="reading_api_enabled"> Uitlezen door Home Assistant of een eigen script toestaan</label>
+      <div class="hint">De laatste meting staat dan op <code>/api/reading</code>, met dezelfde inlog als deze pagina. Er verschijnt niets vanzelf in Home Assistant. <a href="https://github.com/Laav/OpenTempNode/blob/main/docs/home-assistant.md" target="_blank" rel="noopener">Voorbeeld en uitleg</a>.</div>
+      <div class="btn-bar"><button class="btn" onclick="saveExtras()">Extra's opslaan</button></div>
+    </div>
   </section>
 
   <section id="tab-sys" class="hide">
@@ -755,7 +769,7 @@ details.adv[open] summary{margin-bottom:8px;color:var(--fg)}
       <h3>Veelgestelde vragen</h3>
       <ul class="faq-list">
         <li><strong>Temperatuurverloop:</strong> elk punt in de grafiek is het gemiddelde over een kwartier. Het verloop staat in het werkgeheugen: een update of geplande herstart overleeft het, stroomuitval niet.</li>
-        <li><strong>Uitlezen met Home Assistant:</strong> op <code>/api/reading</code> staat de laatste meting als kleine JSON, met dezelfde inlog als deze pagina. <a href="https://github.com/Laav/OpenTempNode/blob/main/docs/home-assistant.md" target="_blank" rel="noopener">Voorbeeld en uitleg</a>.</li>
+        <li><strong>Bordje terugvinden op het netwerk:</strong> het meldt zich bij de router met de apparaatnaam. Een netwerkscanner of de apparatenlijst van je router toont die naam meestal bij het IP-adres.</li>
         <li><strong>Juiste firmware-update kiezen:</strong> gebruik bij handmatige upload op het tabblad <em>Onderhoud</em> altijd exact het bestand voor jouw bord (<code>opentempnode-esp8266-nodemcu.bin</code>, <code>opentempnode-esp32dev.bin</code> of <code>opentempnode-esp32s3.bin</code>) &mdash; nooit een <code>-merged.bin</code> (die is alleen voor eerste USB-installatie).</li>
         <li><strong>HTTPS werkt niet:</strong> controleer op <em>Systeem</em> of <strong>NTP gesynchroniseerd</strong> op <em>Ja</em> staat (de sensor heeft internettoegang nodig op poort UDP 123).</li>
         <li><strong>Andere pin gebruiken:</strong> gebruik je een andere GPIO-pin dan standaard? Pas die dan aan onder <em>Sensor &amp; API</em>; ongeldige flash- of bootpinnen worden automatisch geweigerd.</li>
@@ -814,6 +828,7 @@ function wifiError(ssid,pwd){
   if(pwd&&!(n>=8&&n<=63)&&!/^[0-9a-f]{64}$/i.test(pwd))return 'Een WiFi-wachtwoord heeft 8 tot 63 tekens. Laat het leeg bij een open netwerk.';
   return '';
 }
+function toggleLimits(){$('limitsBox').classList.toggle('hide',!$('limits_enabled').checked);}
 function toggleDns(){$('dnsRow').classList.toggle('hide',!$('dns_external').checked);}
 let _toastTimer=null,_curTab='status',_curFav='',_pageLoadedAt='';
 function setFavicon(hex){
@@ -982,10 +997,11 @@ function renderStatus(d){
   setMeta([d.hardware_type,d.firmware_version,d.debug_mode?'DEBUG':'',d.ip]);
   const b=$('hdrBadge');
   const apiErr=d.sensor_ok&&d.wifi_connected&&!!d.last_tx_error;
-  b.textContent=!d.sensor_ok?'Sensorfout':(!d.wifi_connected?'Geen WiFi':(apiErr?'API-fout':'OK'));
-  b.className='hdr-stat '+(!d.sensor_ok?'s-bad':((!d.wifi_connected||apiErr)?'s-warn':'s-ok'));
+  const lim=({low:'Te koud',high:'Te warm'})[d.limit_state]||'';
+  b.textContent=!d.sensor_ok?'Sensorfout':(!d.wifi_connected?'Geen WiFi':(apiErr?'API-fout':lim||'OK'));
+  b.className='hdr-stat '+(!d.sensor_ok?'s-bad':((!d.wifi_connected||apiErr||lim)?'s-warn':'s-ok'));
   b.title=apiErr?d.last_tx_error:'';
-  setFavicon(!d.sensor_ok?'b42318':((!d.wifi_connected||apiErr)?'b45309':'157347'));
+  setFavicon(!d.sensor_ok?'b42318':((!d.wifi_connected||apiErr||lim)?'b45309':'157347'));
   if(!_pageLoadedAt){
     _pageLoadedAt=d.server_epoch>0?new Date(d.server_epoch*1000).toLocaleString('nl-NL'):('uptime '+fmtUp(d.uptime_sec||0));
     if($('ftrTime'))$('ftrTime').textContent='Pagina geladen: '+_pageLoadedAt;
@@ -1254,12 +1270,12 @@ function exportCsv(){
 async function loadCfg(only){
   let r;try{r=await api('/api/config');}catch{return false;}
   if(!r.ok)return false;const c=r.d,want=k=>!only||only.includes(k);
-  ['device_name','device_id','sensor_type','onewire_pin','i2c_sda_pin','i2c_scl_pin','temp_offset_c','hum_offset_pct','pres_offset_hpa','interval_sec','api_host','api_path','api_port','timeout_sec','auth_mode','wifi_ssid','wifi_tx_power','admin_user','ota_manifest_url','ota_check_days','ota_channel','dns_server_1','dns_server_2'].forEach(k=>{if($(k)&&want(k))$(k).value=c[k]??'';});
-  ['api_enabled','buffer_enabled','api_hmac','ota_check_enabled','ota_report_header','dns_external','mdns_enabled'].forEach(k=>{if(want(k))$(k).checked=!!c[k];});
+  ['device_name','device_id','sensor_type','onewire_pin','i2c_sda_pin','i2c_scl_pin','temp_offset_c','hum_offset_pct','pres_offset_hpa','interval_sec','api_host','api_path','api_port','timeout_sec','auth_mode','wifi_ssid','wifi_tx_power','admin_user','ota_manifest_url','ota_check_days','ota_channel','dns_server_1','dns_server_2','limit_min_c','limit_max_c'].forEach(k=>{if($(k)&&want(k))$(k).value=c[k]??'';});
+  ['api_enabled','buffer_enabled','api_hmac','ota_check_enabled','ota_report_header','dns_external','mdns_enabled','limits_enabled','reading_api_enabled'].forEach(k=>{if(want(k))$(k).checked=!!c[k];});
   if(want('api_https'))$('api_https').value=c.api_https?'true':'false';
   ['wifi_password','api_key','hmac_secret','admin_password'].forEach(k=>{if(want(k))$(k).value='';});
   _savedSsid=c.wifi_ssid||'';
-  toggleOtaDays();toggleSensorPins();toggleAuthMode();toggleDns();
+  toggleOtaDays();toggleSensorPins();toggleAuthMode();toggleDns();toggleLimits();
   $('wifiPwdHint').textContent=c.wifi_password_set?'Status: wachtwoord ingesteld (verborgen).':'Status: geen wachtwoord ingesteld.';
   $('apiKeyHint').textContent=c.api_key_set?'Status: API-key ingesteld (verborgen).':'Status: geen API-key ingesteld.';
   $('hmacSecretHint').textContent=c.hmac_secret_set?'Status: HMAC-secret ingesteld (verborgen).':'Status: geen apart HMAC-secret ingesteld (verplicht voor modus Alleen HMAC-SHA256).';
@@ -1291,6 +1307,14 @@ function forceWifi(){
   if(!confirm(`"${ssid}" opslaan zonder werkende test? Doe dit alleen als het netwerk nu niet in de buurt is. Zonder verbinding opent het apparaat na een halve minuut de nood-hotspot.`))return;
   saveCfg({wifi_ssid:ssid,wifi_password:pwd},true);
 }
+function saveExtras(){
+  const on=$('limits_enabled').checked,p={limits_enabled:on,reading_api_enabled:$('reading_api_enabled').checked};
+  if(on){
+    if(!val('limit_min_c')||!val('limit_max_c')){msg('Vul een ondergrens en een bovengrens in.','bad');return;}
+    p.limit_min_c=Number(val('limit_min_c'));p.limit_max_c=Number(val('limit_max_c'));
+  }
+  saveCfg(p);
+}
 function saveDns(){saveCfg({dns_external:$('dns_external').checked,dns_server_1:val('dns_server_1').trim()||'9.9.9.9',dns_server_2:val('dns_server_2').trim()});}
 function saveApi(){saveCfg({
   device_name:val('device_name'),device_id:val('device_id'),sensor_type:val('sensor_type'),
@@ -1318,7 +1342,7 @@ function exportDiag(){return once('diag',async()=>{
   if(!await loadStatus())throw new Error('Diagnose ophalen mislukt');
   const d=_last,out={};
   // Only named fields leave the device, so a new status field cannot leak by accident
-  ('hardware_type firmware_version uptime_sec reset_reason config_warning partition free_heap max_alloc min_free_heap min_max_alloc heap_frag ntp_status wifi_connected wifi_phase wifi_mode wifi_channel wifi_dhcp wifi_attempts wifi_last_fail wifi_disconnect_reason wifi_disconnects wifi_outage_sec wifi_next_retry_sec wifi_test wifi_test_fail rssi reached_via ap_active ap_reason ap_clients ap_uptime_sec ap_start_failures dns_external sensor_type sensor_ok sensor_status valid_reads temp_errors reading_age_sec next_measurement_sec missed_measurements tx_busy tx_background tx_ok tx_fail last_http_status last_error_kind last_error_permanent retry_delay_sec api_reachability tls_status last_mfln buffer_enabled buffer_count buffer_capacity buffer_dropped buffer_without_time ota_update_available ota_channel ota_message ota_pending_verify ota_rolled_back').split(' ').forEach(k=>{if(k in d)out[k]=d[k];});
+  ('hardware_type firmware_version uptime_sec reset_reason config_warning partition free_heap max_alloc min_free_heap min_max_alloc heap_frag ntp_status wifi_connected wifi_phase wifi_mode wifi_channel wifi_dhcp wifi_attempts wifi_last_fail wifi_disconnect_reason wifi_disconnects wifi_outage_sec wifi_next_retry_sec wifi_test wifi_test_fail rssi reached_via ap_active ap_reason ap_clients ap_uptime_sec ap_start_failures dns_external sensor_type sensor_ok sensor_status valid_reads temp_errors reading_age_sec next_measurement_sec missed_measurements limit_state tx_busy tx_background tx_ok tx_fail last_http_status last_error_kind last_error_permanent retry_delay_sec api_reachability tls_status last_mfln buffer_enabled buffer_count buffer_capacity buffer_dropped buffer_without_time ota_update_available ota_channel ota_message ota_pending_verify ota_rolled_back').split(' ').forEach(k=>{if(k in d)out[k]=d[k];});
   const hide=[d.device_name,d.device_id,d.chip_id,d.ap_ssid,d.mdns_name,_savedSsid,val('api_host')].filter(x=>x&&x.length>2);
   const clean=t=>hide.reduce((x,h)=>x.split(h).join('***'),String(t)).replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g,'x.x.x.x').replace(/\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi,'xx:xx');
   ['config_warning','ota_message'].forEach(k=>{if(out[k])out[k]=clean(out[k]);});

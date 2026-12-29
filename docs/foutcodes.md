@@ -1,4 +1,4 @@
-# Overzicht foutcodes – OpenTempNode (`OTN-2.0.0-beta.1`)
+# Overzicht foutcodes – OpenTempNode (`OTN-2.0.0-beta.2`)
 
 Centrale naslaggids voor alle API-, transport-, sensor- en OTA-foutcodes die in `/api/status`, de tabbladen *Status* / *Systeem* en de seriële console voorkomen.
 

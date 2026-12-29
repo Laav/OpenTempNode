@@ -114,6 +114,10 @@ void ArduinoWifiRadio::setHostname(const std::string& hostname) {
   WiFi.hostname(hostname.c_str());
 #else
   WiFi.setHostname(hostname.c_str());
+  // The core only passes the name on when the interface is enabled. Without this the router would
+  // hear about a new name after the next restart.
+  esp_netif_t* sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  if (sta) esp_netif_set_hostname(sta, WiFi.getHostname());
 #endif
 }
 

@@ -288,6 +288,28 @@ async function main() {
       assert.equal(asked(), 2);
       assert.equal(await page.isVisible('#hPlot'), true);
     },
+    async 'extras: off by default, limits checked and shown'(page) {
+      Object.assign(dev.config, { limits_enabled: false, reading_api_enabled: false, limit_min_c: 5, limit_max_c: 40 });
+      dev.routes['POST /api/config'] = (send, { body }) => { Object.assign(dev.config, JSON.parse(body)); send(200, { message: 'ok' }); };
+      await page.goto(base);
+      await page.click('nav >> text=Sensor');
+      await page.waitForFunction(() => document.getElementById('api_host').value !== '');
+      assert.equal(await page.isChecked('#limits_enabled'), false);
+      assert.equal(await page.isChecked('#reading_api_enabled'), false);
+      assert.equal(await page.isVisible('#limit_min_c'), false);
+      await page.check('#limits_enabled');
+      await page.fill('#limit_max_c', '');
+      await page.click("text=Extra's opslaan");
+      await page.waitForSelector('#msg.bad:not(.hide)');
+      assert.equal(dev.config.limits_enabled, false);
+      await page.fill('#limit_max_c', '35.5');
+      await page.click("text=Extra's opslaan");
+      await page.waitForSelector('#msg.ok:not(.hide)');
+      assert.deepEqual([dev.config.limits_enabled, dev.config.limit_min_c, dev.config.limit_max_c, dev.config.reading_api_enabled], [true, 5, 35.5, false]);
+      dev.status.limit_state = 'high';
+      await page.evaluate(() => loadStatus());
+      assert.deepEqual(await page.evaluate(() => [hdrBadge.textContent, hdrBadge.className]), ['Te warm', 'hdr-stat s-warn']);
+    },
     async 'name on the network: only where supported'(page) {
       await page.goto(base);
       await page.waitForFunction(() => _last);
