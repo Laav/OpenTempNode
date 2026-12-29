@@ -25,13 +25,13 @@ REQUIRED_IDS = [
 REQUIRED_SETTINGS = [
     "device_name", "device_id", "mdns_enabled", "led_enabled", "led_pin",
     "sensor_type", "interval_sec", "onewire_pin", "i2c_sda_pin", "i2c_scl_pin", "sensor2_id",
-    "temp_offset_c", "hum_offset_pct", "pres_offset_hpa", "limits_enabled", "limit_min_c", "limit_max_c",
+    "temp_offset_c", "hum_offset_pct", "pres_offset_hpa",
     "wifi_ssid", "wifi_password", "wifi2_enabled", "wifi2_ssid", "wifi2_password", "wifi_tx_power",
     "dns_external", "dns_server_1", "dns_server_2",
     "api_enabled", "api_host", "api_path", "api_https", "api_port", "api_key", "auth_mode", "api_hmac",
     "hmac_secret", "timeout_sec", "buffer_enabled", "health_enabled", "portal_config_enabled",
     "portal_updates_enabled", "ota_report_header", "ota_check_enabled", "ota_check_days", "ota_channel",
-    "ota_manifest_url", "admin_user", "admin_password", "reading_api_enabled",
+    "ota_manifest_url", "admin_user", "admin_password",
 ]
 
 REQUIRED_FUNCTIONS = [

@@ -1,9 +1,8 @@
 #include "app/portal_config.h"
 
 #include <ArduinoJson.h>
-#include <cmath>
 
-#include "config/config_schema.h"
+#include "default_config.h"
 #include "ota/portal_update.h"
 
 namespace otn {
@@ -57,17 +56,10 @@ PortalConfig::Action PortalConfig::onAnswer(const std::string& body, bool verifi
             next.intervalSec > defaults::kMaxIntervalSec) {
           return reject("invalid_value", "interval_s");
         }
-      } else if (key == "limits_enabled") {
-        if (!v.is<bool>()) return reject("invalid_value", "limits_enabled");
-        next.limitsEnabled = v.as<bool>();
-      } else if (key == "limit_min" || key == "limit_max") {
-        if (!v.is<float>()) return reject("invalid_value", key.c_str());
-        (key == "limit_min" ? next.limitMinC : next.limitMaxC) = std::round(v.as<float>() * 10.0f) / 10.0f;
       } else {
         return reject("unknown_field", ota::isPlainToken(key, kMaxIdLen) ? key.c_str() : "");
       }
     }
-    if (!areValidLimits(next.limitMinC, next.limitMaxC)) return reject("invalid_value", "limit_min");
     settings = next;
     return Action::Apply;
   }
@@ -77,6 +69,24 @@ PortalConfig::Action PortalConfig::onAnswer(const std::string& body, bool verifi
     return Action::None;
   }
   return Action::Restart;
+}
+
+bool PortalConfig::learnAccepts(const std::string& body) {
+  if (body.find("\"accepts\"") == std::string::npos) return false;
+  JsonDocument doc;
+  if (deserializeJson(doc, body)) return false;
+  const uint8_t before = accepts_;
+  for (const JsonVariantConst v : doc["accepts"].as<JsonArrayConst>()) {
+    if (v == "health") accepts_ |= kHealth;
+    if (v == "config") accepts_ |= kConfig;
+  }
+  return accepts_ != before;
+}
+
+bool PortalConfig::forgetAccepts() {
+  const bool known = accepts_ != 0;
+  accepts_ = 0;
+  return known;
 }
 
 void PortalConfig::applied(uint32_t uptimeSec) {
@@ -96,6 +106,7 @@ std::string PortalConfig::serialize() const {
   doc["error"] = error_;
   doc["detail"] = detail_;
   doc["restart"] = restartId_;
+  doc["accepts"] = accepts_;
   std::string out;
   serializeJson(doc, out);
   return out;
@@ -106,6 +117,7 @@ void PortalConfig::restore(const std::string& json) {
   if (deserializeJson(doc, json)) return;
   id_ = readId(doc["config"]);
   restartId_ = readId(doc["restart"]);
+  accepts_ = doc["accepts"] | 0;
   error_ = std::string(doc["error"] | "").substr(0, kMaxIdLen);
   detail_ = std::string(doc["detail"] | "").substr(0, kMaxIdLen);
 }

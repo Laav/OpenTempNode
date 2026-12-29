@@ -74,7 +74,7 @@ input[type=number]{max-width:130px}
 input[type=file]{padding:7px}
 input[type=checkbox]{width:18px;height:18px;min-height:0;margin:2px 10px 0 0;flex:none;accent-color:var(--pri)}
 .chk{display:flex;margin:14px 0 0;font-weight:550}
-.chk+.hint{margin-left:28px}
+.chk+.hint,.chk+.hint~.hint{margin-left:28px}
 .sub{margin-left:28px}
 .row{display:flex;flex-wrap:wrap;gap:0 16px}
 details{margin-top:20px;padding-top:14px;border-top:1px solid var(--bdr-s)}
@@ -187,7 +187,7 @@ window.toggleTheme=()=>{t=document.documentElement.dataset.theme==='dark'?'light
 <div class="h-head"><h2 id="hTitle">Verloop</h2><div><span id="hWhat" class="seg hide" role="group" aria-label="Meetwaarde"><button type="button" onclick="setHist('what',0)">Temperatuur</button><button type="button" id="hSecond" onclick="setHist('what',1)">-</button></span><span id="hSpan" class="seg hide" role="group" aria-label="Periode"><button type="button" onclick="setHist('span',0)">24 uur</button><button type="button" onclick="setHist('span',1)">7 dagen</button></span></div></div>
 <p id="hEmpty" class="hint">Het verloop verschijnt hier na de eerste metingen.</p>
 <div id="hPlot" class="plot hide" tabindex="0" role="img"></div>
-<div id="hFoot" class="h-foot hide"><span id="hStat"></span><button class="lnk" type="button" onclick="exportCsv()">Downloaden als CSV</button></div>
+<div id="hFoot" class="h-foot hide"><span id="hStat"></span></div>
 </div>
 <div class="acts"><button class="btn" type="button" onclick="doPost('/api/sensor/read')">Nu meten</button><button class="btn" type="button" onclick="doPost('/api/find')">Zoek dit bordje</button><a class="btn" style="text-decoration:none" href="#controle">Installatie controleren</a></div>
 </section>
@@ -259,15 +259,10 @@ window.toggleTheme=()=>{t=document.documentElement.dataset.theme==='dark'?'light
 </div>
 <div class="part" data-if="sensor_type=ds18b20">
 <h3>Tweede sensor</h3>
-<label class="f" for="sensor2_id">Extra DS18B20 op dezelfde draden</label>
+<p>Sensor 1: <code id="sensor1Id">-</code></p>
+<label class="f" for="sensor2_id">Sensor 2, een extra DS18B20 op dezelfde draden</label>
 <select id="sensor2_id" data-c><option value="">Geen</option></select>
 <p class="hint" id="secondNote"></p>
-</div>
-<div class="part">
-<h3>Te koud of te warm</h3>
-<label class="chk"><input type="checkbox" id="limits_enabled" data-c>Direct melden aan de server</label>
-<p class="hint">Het bordje meet dan elke minuut en verzendt meteen als een grens wordt gepasseerd, ook weer terug. Een waarschuwing sturen doet je server.</p>
-<div class="row sub" data-if="limits_enabled"><div><label class="f" for="limit_min_c">Kouder dan (&deg;C)</label><input id="limit_min_c" data-c type="number" min="-40" max="85" step="any" required></div><div><label class="f" for="limit_max_c">Warmer dan (&deg;C)</label><input id="limit_max_c" data-c type="number" min="-40" max="85" step="any" required></div></div>
 </div>
 <details><summary>Metingen bijstellen</summary>
 <p class="hint">Wordt bij elke meting opgeteld. <span id="calNow"></span></p>
@@ -328,15 +323,17 @@ window.toggleTheme=()=>{t=document.documentElement.dataset.theme==='dark'?'light
 <p class="hint" data-secret="api_key"></p>
 <div class="part">
 <h3>Extra voor je portal</h3>
-<p class="hint">Zet deze pas aan als je server ze verwerkt. <a href="https://github.com/Laav/OpenTempNode/blob/main/docs/portal-koppeling.md" target="_blank" rel="noopener">Beschrijving voor de server</a></p>
+<p class="hint">Voor een server die ze verwerkt. <a href="https://github.com/Laav/OpenTempNode/blob/main/docs/portal-koppeling.md" target="_blank" rel="noopener">Beschrijving voor de server</a></p>
 <label class="chk"><input type="checkbox" id="buffer_enabled" data-c>Metingen bewaren bij een storing en later nazenden</label>
 <p class="hint">Bij stroomuitval gaan ze verloren.</p>
 <label class="chk"><input type="checkbox" id="health_enabled" data-c>Gezondheid meesturen</label>
-<p class="hint">Geheugen, herstarts en storingen. Ook een bericht als de sensor stuk is.</p>
+<p class="hint">Geheugen, herstarts en storingen. Ook een bericht als de sensor stuk is. <span data-acc="1"></span></p>
 <label class="chk"><input type="checkbox" id="portal_config_enabled" data-c>Instellingen en herstart vanuit de server toestaan</label>
-<p class="hint">Alleen het meetinterval en de temperatuurgrenzen, en alleen via HTTPS.</p>
+<p class="hint">Je server kan dan het meetinterval wijzigen en het bordje herstarten, alleen via HTTPS. WiFi, wachtwoorden en sleutels blijven buiten bereik. <span data-acc="2"></span></p>
 <div data-has="ota_supported"><label class="chk"><input type="checkbox" id="portal_updates_enabled" data-c>Updates uitvoeren die de server klaarzet</label>
-<p class="hint">Alleen ondertekende versies uit het updatekanaal van dit bordje.<span data-has="!hw_rollback" id="portalUpdRisk"> Dit bordje kan niet vanzelf terug: start een update niet, dan is USB nodig.</span></p></div>
+<p class="hint"><b>Aan:</b> kies je in je portal een update voor dit bordje, dan installeert het die zelf na de volgende meting. Het meet dan een paar minuten niet, herstart en meldt de uitslag aan je portal. Je instellingen blijven bewaard.</p>
+<p class="hint"><b>Uit:</b> een update uit de portal wordt genegeerd. Je installeert alleen zelf, bij Onderhoud.</p>
+<p class="hint">Het bordje kiest nooit zelf een update. Het accepteert alleen een nieuwere, ondertekende versie uit zijn eigen updatekanaal.<span data-has="!hw_rollback" id="portalUpdRisk"> Dit bordje kan niet vanzelf terug: start een update niet, dan is USB nodig.</span></p></div>
 </div>
 <details><summary>Geavanceerd</summary>
 <label class="f" for="auth_mode">Aanmelden bij de server</label>
@@ -360,11 +357,6 @@ window.toggleTheme=()=>{t=document.documentElement.dataset.theme==='dark'?'light
 <label class="f" for="admin_password">Nieuw wachtwoord</label>
 <input id="admin_password" data-c type="password" maxlength="64" autocomplete="new-password" placeholder="Leeg laten om het te houden">
 <p class="hint">Vergeten? Dan helpt alleen opnieuw installeren via USB, met <em>Erase device</em> op de flasherpagina.</p>
-<div class="part">
-<h3>Andere apparaten</h3>
-<label class="chk"><input type="checkbox" id="reading_api_enabled" data-c>Uitlezen door Home Assistant of een script</label>
-<p class="hint">De laatste meting staat dan op <code>/api/reading</code>, met dezelfde inlog. <a href="https://github.com/Laav/OpenTempNode/blob/main/docs/home-assistant.md" target="_blank" rel="noopener">Voorbeeld</a></p>
-</div>
 <div class="save"><button class="btn pri" type="submit">Opslaan</button></div>
 </form>
 </div>
@@ -513,7 +505,7 @@ function sync(){
     const dirty=Object.keys(changes(f)).length>0;
     $('menu').querySelector(`[href$="${f.id.slice(2)}"]`).classList.toggle('dirty',dirty);
   });
-  wiring();
+  sensors();wiring();
 }
 // With `only`, just the fields that were saved are refreshed: input elsewhere on the page stays
 async function loadCfg(only){
@@ -604,13 +596,16 @@ function wiring(){
   $('wireNote').textContent=t==='bmp280'?'Het adres (0x76 of 0x77) wordt vanzelf gevonden.':t==='dht22'?'Een losse sensor met 4 pootjes heeft een weerstand van 10 kΩ nodig tussen 3V3 en out.':'Plaats een weerstand van 4,7 kΩ tussen 3V3 en de datadraad. Gebruik 3V3, geen 5V.';
   $('pinNote').textContent=PINNOTE[hw]||'';
 }
+// Sensor 1 is the first one on the wire that was not chosen as the second
 function sensors(){
   const sel=$('sensor2_id'),cur=sel.value,found=((_last&&_last.sensors_found)||'').split(' ').filter(Boolean),saved=_cfg.sensor2_id||'';
-  const ids=[...new Set(found.concat(saved||[]))];
-  if(sel.options.length!==ids.length+1||ids.some((x,i)=>sel.options[i+1].value!==x)){
-    sel.replaceChildren(new Option('Geen',''),...ids.map(x=>new Option(x+(found.includes(x)?'':' (niet gevonden)'),x)));
+  const ids=[...new Set(found.concat(saved||[]))],now=found.find(x=>x!==saved);
+  const text=x=>x+(!found.includes(x)?' (niet gevonden)':x===now?found.length>1?' (nu sensor 1, wisselt om)':' (is sensor 1)':'');
+  if(sel.options.length!==ids.length+1||ids.some((x,i)=>sel.options[i+1].text!==text(x))){
+    sel.replaceChildren(new Option('Geen',''),...ids.map(x=>{const o=new Option(text(x),x);o.disabled=x===now&&found.length<2;return o;}));
     sel.value=cur;if(sel.selectedIndex<0)sel.value=saved;
   }
+  $('sensor1Id').textContent=found.find(x=>x!==sel.value)||'niet gevonden';
   $('secondNote').textContent=found.length>1||saved?'Weet je niet welke dit is? Kies er een, kijk op het overzicht en houd de sensor in je hand. Bij een andere keuze begint de grafiek opnieuw.'
     :'Sluit een tweede DS18B20 aan op dezelfde drie draden. Na de volgende meting kun je hem hier kiezen.';
 }
@@ -671,9 +666,8 @@ const signal=r=>`${r>=-65?'goed':r>=-78?'redelijk':'zwak'} signaal (${r} dBm)`;
 // The three links between the thermometer and the server: [mark, name, text, small text, settings page]
 function links(d){
   const c=_cfg,type=(d.sensor_type||'').toUpperCase();
-  const lim={low:'Kouder dan de grens',high:'Warmer dan de grens'}[d.limit_state];
   const sensor=!d.sensor_ok?['bad',d.has_reading||d.temp_errors?`Geen meting: ${d.sensor_status||'onbekend'}`:'Nog geen meting','Controleer de draden, de soort en de pin.','sensor']
-    :lim?['warn',lim,'','sensor']:['ok',`${type} meet`,d.temp_errors?`${d.temp_errors} van ${d.valid_reads+d.temp_errors} metingen mislukt`:''];
+    :['ok',`${type} meet`,d.temp_errors?`${d.temp_errors} van ${d.valid_reads+d.temp_errors} metingen mislukt`:''];
   if(d.sensor_ok&&d.sensor2_status&&d.temp2_c===undefined)sensor.splice(0,4,'warn','Tweede sensor geeft geen meting',d.sensor2_status,'sensor');
   const wifi=d.wifi_connected?[d.rssi<-78?'warn':'ok',d.wifi_spare?`Op het reservenetwerk ${c.wifi2_ssid||''}`:`Verbonden met ${c.wifi_ssid||'WiFi'}`,`${signal(d.rssi)}, ${d.ip}`]
     :[c.wifi_ssid?'bad':'off',c.wifi_ssid?'Niet verbonden':'Nog niet ingesteld',c.wifi_ssid?_failTxt[d.wifi_last_fail]||'':'','wifi'];
@@ -720,6 +714,7 @@ function renderStatus(d){
   $('calNow').textContent=d.has_reading?`Nu gemeten: ${nl(d.raw_temp_c??d.temp_c,2)} °C${off?`, getoond als ${nl(d.temp_c,2)} °C`:''}.`:'';
   $('mdnsNow').textContent=d.mdns_name?`Nu: http://${d.mdns_name}/.`:'';
   all('[data-has]').forEach(e=>{const k=e.dataset.has,no=k[0]==='!';e.classList.toggle('hide',!!d[no?k.slice(1):k]===no);});
+  all('[data-acc]').forEach(e=>{e.textContent=d.server_accepts&e.dataset.acc?'Je server verwerkt dit.':'Het bordje wacht tot je server meldt dat hij dit verwerkt.';});
   sensors();wiring();
 
   const can=d.ota_supported!==false&&d.ota_update_available&&d.ota_can_install;
@@ -950,16 +945,6 @@ function drawHist(){
   let w=0;
   if(window.ResizeObserver)new ResizeObserver(()=>{if(box.clientWidth!==w){w=box.clientWidth;drawHist();}}).observe(box);
 }
-function exportCsv(){
-  const h=_hist;if(!h||!h.pts.length)return;
-  const k=h.second&&_hKinds[h.second],two=n=>String(n).padStart(2,'0');
-  const rows=h.pts.map(p=>{
-    const d=new Date(p.from);
-    return [`${d.getFullYear()}-${two(d.getMonth()+1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`,nl(p.temp,2)].concat(k?[p.second===null?'':nl(p.second,1)]:[]).join(';');
-  });
-  // Semicolons, decimal commas and a BOM: opens directly in a Dutch spreadsheet
-  download('opentempnode-verloop.csv','\uFEFF'+['Begin kwartier;Temperatuur (°C)'+(k?`;${k.name} (${k.unit})`:'')].concat(rows).join('\r\n')+'\r\n','text/csv;charset=utf-8');
-}
 
 // --- Maintenance ---
 function download(name,text,type='application/json'){
@@ -977,7 +962,7 @@ function exportDiag(){return once('diag',async()=>{
   if(!await loadStatus())throw new Error('Diagnose ophalen mislukt');
   const d=_last,out={};
   // Only named fields leave the device, so a new status field cannot leak by accident
-  ('hardware_type firmware_version uptime_sec reset_reason config_warning partition free_heap max_alloc min_free_heap min_max_alloc heap_frag ntp_status wifi_connected wifi_spare wifi_phase wifi_mode wifi_channel wifi_dhcp wifi_attempts wifi_last_fail wifi_disconnect_reason wifi_disconnects wifi_outage_sec wifi_next_retry_sec wifi_test wifi_test_fail rssi reached_via ap_active ap_reason ap_clients ap_uptime_sec ap_start_failures dns_external sensor_type sensor_ok sensor_status sensor2_status valid_reads temp_errors reading_age_sec next_measurement_sec missed_measurements limit_state tx_busy tx_background tx_ok tx_fail last_http_status last_error_kind last_error_permanent retry_delay_sec api_reachability tls_status last_mfln buffer_enabled buffer_count buffer_capacity buffer_dropped buffer_without_time ota_update_available ota_channel ota_message ota_pending_verify ota_rolled_back').split(' ').forEach(k=>{if(k in d)out[k]=d[k];});
+  ('hardware_type firmware_version uptime_sec reset_reason config_warning partition free_heap max_alloc min_free_heap min_max_alloc heap_frag ntp_status wifi_connected wifi_spare wifi_phase wifi_mode wifi_channel wifi_dhcp wifi_attempts wifi_last_fail wifi_disconnect_reason wifi_disconnects wifi_outage_sec wifi_next_retry_sec wifi_test wifi_test_fail rssi reached_via ap_active ap_reason ap_clients ap_uptime_sec ap_start_failures dns_external sensor_type sensor_ok sensor_status sensor2_status valid_reads temp_errors reading_age_sec next_measurement_sec missed_measurements server_accepts tx_busy tx_background tx_ok tx_fail last_http_status last_error_kind last_error_permanent retry_delay_sec api_reachability tls_status last_mfln buffer_enabled buffer_count buffer_capacity buffer_dropped buffer_without_time ota_update_available ota_channel ota_message ota_pending_verify ota_rolled_back').split(' ').forEach(k=>{if(k in d)out[k]=d[k];});
   const hide=[d.device_name,d.device_id,d.chip_id,d.ap_ssid,d.mdns_name,_cfg.wifi_ssid,_cfg.wifi2_ssid,_cfg.api_host,_cfg.admin_user==='admin'?'':_cfg.admin_user,...(d.sensors_found||'').split(' ')].filter(x=>x&&x.length>2);
   const clean=t=>hide.reduce((x,h)=>x.split(h).join('***'),String(t)).replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g,'x.x.x.x').replace(/\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi,'xx:xx');
   ['config_warning','ota_message'].forEach(k=>{if(out[k])out[k]=clean(out[k]);});

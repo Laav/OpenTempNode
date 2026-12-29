@@ -1,4 +1,4 @@
-# Hardwaretestplan – OpenTempNode `OTN-2.0.0-beta.4`
+# Hardwaretestplan – OpenTempNode `OTN-2.0.0`
 
 **Belangrijk:** Deze tests zijn in de ontwikkelomgeving van deze update **niet** op fysieke hardware uitgevoerd (geen toegang tot ESP8266/ESP32/ESP32-S3-borden). Voer de tests uit [Vrijgave van `OTN-1.5.5`](#vrijgave-van-otn-155) en de rest van de matrix vóór een brede uitrol.
 
@@ -64,7 +64,9 @@ Markeer per kolom: `[ ]` nog niet uitgevoerd, `[x]` geslaagd, `[!]` gefaald.
 
 ## Vrijgave van `OTN-1.5.5` en `OTN-2.0.0`
 
-De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden ook voor deze versies. Tests 57 en 58 kunnen met de testversie `OTN-2.0.0-beta.4`; 60 tot en met 92 zijn nieuw in `OTN-2.0.0`. Minimaal nodig: één `esp8266_nodemcu` en één ESP32 of ESP32-S3. Installeer de testfirmware via USB, zónder wissen. De bestanden staan als artefact `firmware-<bord>` bij de CI-run van het pull request.
+De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden ook voor deze versies. 60 tot en met 95 zijn nieuw in `OTN-2.0.0`; 66, 69 en 70 zijn vervallen met de functies waar ze bij hoorden. Minimaal nodig: één `esp8266_nodemcu` en één ESP32 of ESP32-S3.
+
+**Stand bij de vrijgave van `OTN-2.0.0`:** de testversie `OTN-2.0.0-beta.4` draait op één ESP32: starten, bevestigen na een update, meten en verzenden via HTTPS werken daar. De overige tests, en alle tests op een ESP8266 en ESP32-S3, staan open.
 
 **Noteer vooraf en achteraf** uit *Technische gegevens* (bij *Onderhoud*): vrij geheugen (min), max blok (min), uptime en reset-reden. Download bij elke afwijking het diagnosebestand.
 
@@ -92,24 +94,21 @@ De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden o
 | 57 | Pull-OTA vanaf `1.5.5` naar een nieuwere versie, 3× (kan pas als die er is) | Slaagt binnen enkele minuten; noteer de duur | [ ] | n.v.t. | [ ] | [ ] |
 | 58 | Als 57, met de WiFi of internetverbinding halverwege 5 s weg | Download gaat verder, of duidelijke fout en huidige versie blijft draaien | [ ] | n.v.t. | [ ] | [ ] |
 | 59 | Webinterface in Edge en op een telefoon, licht en donker | Alles is leesbaar; niets valt buiten beeld; de terugknop werkt | [ ] | [ ] | [ ] | [ ] |
-| 60 | Update `1.5.5` → `OTN-2.0.0-beta.4` via het betakanaal, met API en HTTPS actief | Instellingen blijven; verzenden via HTTPS werkt. Noteer vrij geheugen en grootste blok, en vergelijk met `1.5.5` | [ ] | n.v.t. | [ ] | [ ] |
+| 60 | Update `1.5.5` → `OTN-2.0.0` via het stabiele kanaal, met API en HTTPS actief | Instellingen blijven; verzenden via HTTPS werkt. Noteer vrij geheugen en grootste blok, en vergelijk met `1.5.5` | [ ] | n.v.t. | [ ] | [ ] |
 | 61 | Terug naar `1.5.5` via *Zelf een bestand installeren* | Slaagt; instellingen blijven | [ ] | n.v.t. | [ ] | [ ] |
 | 62 | Bordje 24 uur laten meten en de grafiek vergelijken met een andere thermometer | Verloop, laagste en hoogste kloppen; geen onverklaarde gaten | [ ] | [ ] | [ ] | [ ] |
 | 63 | Herstarten via *Onderhoud* | Binnen enkele minuten staat het verloop er weer, met hooguit een klein gat | [ ] | [ ] | [ ] | [ ] |
 | 64 | Stekker eruit en erin | Grafiek begint opnieuw; verder werkt alles | [ ] | [ ] | [ ] | [ ] |
 | 65 | Sensor een uur loskoppelen | Gat in de grafiek; daarna loopt hij door | [ ] | [ ] | [ ] | [ ] |
-| 66 | `/api/reading` elke minuut laten opvragen door Home Assistant, 24 uur lang | Waarden kloppen; geen inlogblokkade; geheugen blijft stabiel | [ ] | [ ] | [ ] | [ ] |
 | 67 | `http://<naam>.local` openen, ook nadat de router uit en aan is geweest | Pagina opent; na uitzetten van het vinkje niet meer | n.v.t. | n.v.t. | [ ] | [ ] |
 | 68 | Eén dag de statuspagina open laten staan | Grafiek loopt mee; metingen en verzending gaan door | [ ] | [ ] | [ ] | [ ] |
-| 69 | *Direct melden* aan, bovengrens net boven kamertemperatuur, sensor in de hand houden en daarna loslaten | Binnen ongeveer een minuut een extra meting op de server, en later een als het weer normaal is | [ ] | [ ] | [ ] | [ ] |
-| 70 | `/api/reading` openen vóór en na het aanzetten van het vinkje | Eerst een melding dat uitlezen uit staat, daarna de meting | [ ] | [ ] | [ ] | [ ] |
 | 71 | Apparaatnaam wijzigen en daarna de apparatenlijst van de router of een netwerkscanner bekijken | De nieuwe naam staat bij het IP-adres, zonder herstart | [ ] | [ ] | [ ] | [ ] |
 | 72 | *Reserve-WiFi* instellen (bijvoorbeeld de hotspot van een telefoon) en de router uitzetten | Binnen een minuut verbonden met het reservenetwerk; metingen komen aan; geen nood-hotspot | [ ] | [ ] | [ ] | [ ] |
 | 73 | Router weer aan, het reservenetwerk aan laten | Binnen 10 tot 40 minuten terug op het gewone netwerk; geen herstart | [ ] | [ ] | [ ] | [ ] |
 | 74 | Beide netwerken uit | Nood-hotspot na ongeveer 45 s; na inschakelen van een van beide weer verbonden | [ ] | [ ] | [ ] | [ ] |
 | 75 | *Gezondheid meesturen* aan, 24 uur, HTTPS | `health` komt aan; vrij geheugen en grootste blok niet lager dan met het vinkje uit | [ ] | [ ] | [ ] | [ ] |
 | 76 | Sensor losmaken met *Gezondheid meesturen* aan | Per meetinterval één bericht zonder meting, met `not_found`; na aansluiten weer gewone metingen | [ ] | [ ] | [ ] | [ ] |
-| 77 | Update vanuit de portal klaarzetten (bordje op `beta.3`, portal vraagt `beta.4`) | Installatie na de eerstvolgende meting; één herstart; verslag `installed`; instellingen blijven | [ ] | n.v.t. | [ ] | [ ] |
+| 77 | Update vanuit de portal klaarzetten (bordje op `beta.4`, portal vraagt `2.0.0`) | Installatie na de eerstvolgende meting; één herstart; verslag `installed`; instellingen blijven | [ ] | n.v.t. | [ ] | [ ] |
 | 78 | Tijdens zo'n update de WiFi uitzetten | Oude versie blijft werken; verslag `retrying` met `download_failed`; nieuwe poging na een uur | [ ] | n.v.t. | [ ] | [ ] |
 | 79 | Een versie vragen die niet in het kanaal staat | Geen installatie; verslag `not_in_channel` | [ ] | n.v.t. | [ ] | [ ] |
 | 80 | Vinkje *Updates uitvoeren die de server klaarzet* uit, verzoek blijft staan | Er gebeurt niets | [ ] | n.v.t. | [ ] | [ ] |
@@ -122,10 +121,13 @@ De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden o
 | 86 | Bordje met sensor op pin 2 (D4) en *Zoek dit bordje* | Melding; metingen blijven goed | [ ] | [ ] | [ ] | [ ] |
 | 87 | Tweede DS18B20 op dezelfde draden aansluiten en kiezen | Beide temperaturen kloppen op het bordje en in de portal | [ ] | [ ] | [ ] | [ ] |
 | 88 | Tweede sensor losmaken | Hoofdmeting gaat door; melding over de tweede sensor | [ ] | [ ] | [ ] | [ ] |
-| 89 | Interval en grenzen wijzigen vanuit de portal | Actief na de eerstvolgende meting; portal toont de nieuwe waarden | [ ] | [ ] | [ ] | [ ] |
+| 89 | Interval wijzigen vanuit de portal | Actief na de eerstvolgende meting; portal toont de nieuwe waarden | [ ] | [ ] | [ ] | [ ] |
 | 90 | Herstart vanuit de portal | Precies één herstart; portal toont dat het gelukt is | [ ] | [ ] | [ ] | [ ] |
 | 91 | Vinkje *Instellingen en herstart vanuit de server toestaan* uit, verzoek blijft staan | Er gebeurt niets | [ ] | [ ] | [ ] | [ ] |
-| 92 | Alles aan (lampje, tweede sensor, gezondheid, portal), HTTPS, 24 uur | Geen herstarts; grootste vrije blok vergelijkbaar met `beta.3` | [ ] | [ ] | [ ] | [ ] |
+| 92 | Alles aan (lampje, tweede sensor, gezondheid, portal), HTTPS, 24 uur | Geen herstarts; grootste vrije blok vergelijkbaar met `1.5.5` | [ ] | [ ] | [ ] | [ ] |
+| 93 | Update `1.5.5` → `OTN-2.0.0`, eerst met de oude en daarna met de bijgewerkte portal | Metingen blijven steeds aankomen; gezondheid verschijnt vanaf het tweede bericht na het bijwerken van de portal | [ ] | [ ] | [ ] | [ ] |
+| 94 | Bij *Tweede sensor* wisselen tussen beide adressen | *Sensor 1* noemt steeds het andere adres; de temperaturen wisselen mee | [ ] | [ ] | [ ] | [ ] |
+| 95 | Update `OTN-2.0.0-beta.4` → `OTN-2.0.0` | Instellingen blijven; vinkjes die uit stonden, blijven uit | [ ] | [ ] | [ ] | [ ] |
 
 ### 72-uurstest (doorlopend)
 

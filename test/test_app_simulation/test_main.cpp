@@ -990,52 +990,9 @@ void test_other_sensor_type_starts_a_new_history() {
   TEST_ASSERT_EQUAL_UINT32(1, countPoints(doc));
 }
 
-void test_crossed_limit_is_reported_at_once() {
-  for (bool async : {false, true}) {
-    startWorld(async, false, 900);
-    w.fixedTemperature = 20.0;
-    w.edit = [](DeviceConfig& c) { c.limitsEnabled = true; };
-    runUntil(kHour + 5 * kMinute);
-    const size_t regular = w.received.size();
-    // Within the limits nothing extra is sent
-    TEST_ASSERT_UINT32_WITHIN(2, 5, regular);
-    runUntil(kHour + 6 * kMinute);
-    const size_t before = w.received.size();
-    w.fixedTemperature = 41.0;
-    runUntil(w.nowMs + 70 * kSec);
-    TEST_ASSERT_EQUAL_UINT32(before + 1, w.received.size());
-    TEST_ASSERT_TRUE(std::fabs(w.received.back().temperature - 41.0) < 0.01);
-    // Hovering around the limit is one event
-    const size_t reported = w.received.size();
-    for (int i = 0; i < 8; ++i) {
-      w.fixedTemperature = i % 2 ? 40.2 : 39.8;
-      runUntil(w.nowMs + 30 * kSec);
-    }
-    TEST_ASSERT_LESS_OR_EQUAL(reported + 1, w.received.size());
-    // Back to normal is reported too, but never more often than once in five minutes
-    w.fixedTemperature = 20.0;
-    const size_t hovering = w.received.size();
-    runUntil(w.nowMs + 7 * kMinute);
-    TEST_ASSERT_GREATER_THAN(hovering, w.received.size());
-    TEST_ASSERT_TRUE(std::fabs(w.received.back().temperature - 20.0) < 0.01);
-    const size_t start = w.received.size();
-    for (int i = 0; i < 60; ++i) {
-      w.fixedTemperature = i % 2 ? 45.0 : 0.0;
-      runUntil(w.nowMs + 60 * kSec);
-    }
-    TEST_ASSERT_LESS_OR_EQUAL(start + 12 + 5, w.received.size());
-    TEST_ASSERT_EQUAL_UINT32(0, w.badSignatures);
-  }
-}
-
-void test_limits_are_off_by_default() {
-  startWorld(false, false, 900);
-  w.fixedTemperature = 60.0;
-  runUntil(3 * kHour);
-  TEST_ASSERT_UINT32_WITHIN(1, 13, w.received.size());
-}
-
 // --- Spare WiFi, health and updates requested by the server -------------------------------------
+
+static const char* const kKnowsAll = "{\"ok\":true,\"accepts\":[\"health\",\"config\"]}";
 
 void test_spare_wifi_keeps_measurements_coming() {
   startWorld(true, false, 300);
@@ -1044,6 +1001,7 @@ void test_spare_wifi_keeps_measurements_coming() {
     c.wifi2Ssid = "Reserve";
     c.healthEnabled = true;
   };
+  w.answer = kKnowsAll;
   runUntil(kHour);
   std::string ssid;
   bool spare = false;
@@ -1074,6 +1032,7 @@ void test_failing_sensor_is_reported_with_health_only() {
   for (bool health : {false, true}) {
     startWorld(false, true, 900);
     w.edit = [health](DeviceConfig& c) { c.healthEnabled = health; };
+    w.answer = kKnowsAll;
     runUntil(kHour);
     uint32_t reports = 0;
     std::string status;
@@ -1196,7 +1155,7 @@ static std::string lastConfigReport;
 static void startConfigWorld(bool enabled, const char* answer) {
   startWorld(false, false, 900);
   lastConfigReport.clear();
-  w.answer = answer;
+  w.answer = std::string("{\"accepts\":[\"config\"],") + (answer + 1);
   w.server = [](const HttpRequest& req) {
     JsonDocument doc;
     deserializeJson(doc, req.payload);
@@ -1227,12 +1186,53 @@ void test_server_settings_are_applied_once() {
   TEST_ASSERT_EQUAL_STRING("applied 23 1800 -", lastConfigReport.c_str());
 }
 
-void test_server_settings_and_restart_are_ignored_by_default() {
+void test_server_settings_and_restart_are_ignored_when_off() {
   startConfigWorld(false, "{\"config\":{\"id\":\"23\",\"interval_s\":600},\"restart\":{\"id\":\"24\"}}");
   runUntil(kDay);
   TEST_ASSERT_EQUAL_STRING("", lastConfigReport.c_str());
   TEST_ASSERT_EQUAL_UINT32(0, w.restarts);
-  TEST_ASSERT_EQUAL_UINT32(0, w.files.count(defaults::kPortalConfigPath));
+}
+
+// Health and settings are on by default, but a server has to say first that it knows the fields.
+void test_unknown_server_keeps_getting_the_old_payload() {
+  static uint32_t extras, empty;
+  extras = empty = 0;
+  startWorld(false, false, 900);
+  w.server = [](const HttpRequest& req) {
+    JsonDocument doc;
+    deserializeJson(doc, req.payload);
+    if (!doc["health"].isNull() || !doc["config"].isNull() || !doc["update"].isNull()) ++extras;
+    if (doc["sensordatavalues"][0]["value_type"] == "interval") {
+      ++empty;
+      return 200;
+    }
+    return storeMeasurement(req);
+  };
+  w.answer = "OK - meting verwerkt";
+  runUntil(5 * kHour);
+  w.sensorOk = false;
+  runUntil(8 * kHour);
+  w.sensorOk = true;
+  runUntil(10 * kHour);
+  TEST_ASSERT_EQUAL_UINT32(0, extras + empty);
+  TEST_ASSERT_EQUAL_UINT32(0, w.fileWrites);
+  // Once known it is remembered, also by a device that restarts with a broken sensor
+  w.answer = kKnowsAll;
+  runUntil(12 * kHour);
+  TEST_ASSERT_GREATER_THAN(5, extras);
+  TEST_ASSERT_EQUAL_UINT32(1, w.fileWrites);
+  w.sensorOk = false;
+  w.pressRestart = true;
+  runUntil(14 * kHour);
+  TEST_ASSERT_GREATER_THAN(5, empty);
+  // Another server starts from scratch
+  w.sensorOk = true;
+  w.answer = "";
+  w.edit = [](DeviceConfig& c) { c.apiPath = "/ander"; };
+  runUntil(14 * kHour + kMinute);
+  const uint32_t before = extras;
+  runUntil(18 * kHour);
+  TEST_ASSERT_EQUAL_UINT32(before, extras);
 }
 
 void test_server_restart_happens_once() {
@@ -1333,8 +1333,6 @@ int main() {
   RUN_TEST(test_history_covers_the_last_day_and_skips_outages);
   RUN_TEST(test_history_survives_a_planned_restart);
   RUN_TEST(test_other_sensor_type_starts_a_new_history);
-  RUN_TEST(test_crossed_limit_is_reported_at_once);
-  RUN_TEST(test_limits_are_off_by_default);
   RUN_TEST(test_spare_wifi_keeps_measurements_coming);
   RUN_TEST(test_failing_sensor_is_reported_with_health_only);
   RUN_TEST(test_requested_update_is_installed_once_and_reported);
@@ -1343,7 +1341,8 @@ int main() {
   RUN_TEST(test_failed_downloads_stop_after_three_attempts);
   RUN_TEST(test_server_cannot_get_around_the_signature);
   RUN_TEST(test_server_settings_are_applied_once);
-  RUN_TEST(test_server_settings_and_restart_are_ignored_by_default);
+  RUN_TEST(test_server_settings_and_restart_are_ignored_when_off);
+  RUN_TEST(test_unknown_server_keeps_getting_the_old_payload);
   RUN_TEST(test_server_restart_happens_once);
   RUN_TEST(test_second_sensor_is_sent_and_buffered);
   RUN_TEST(test_led_is_opt_in_and_find_works_without_it);

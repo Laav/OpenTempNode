@@ -8,9 +8,6 @@ namespace otn {
 // The settings a server may change
 struct PortalSettings {
   uint32_t intervalSec = 0;
-  bool limitsEnabled = false;
-  float limitMinC = 0.0f;
-  float limitMaxC = 0.0f;
 };
 
 // Settings and a restart that the server asks for in its answer to a measurement:
@@ -34,6 +31,16 @@ class PortalConfig {
   // Call and store right before the restart
   void restarting() { restartId_ = pendingRestartId_; }
 
+  // Optional fields that the server says it knows: {"accepts":["health","config"]}. Remembered until
+  // forgetAccepts(), so also a device that starts with a broken sensor may report that.
+  // Both return true when something changed and has to be stored.
+  static constexpr uint8_t kHealth = 1;
+  static constexpr uint8_t kConfig = 2;
+  bool learnAccepts(const std::string& body);
+  bool forgetAccepts();
+  bool accepts(uint8_t field) const { return (accepts_ & field) != 0; }
+  uint8_t acceptBits() const { return accepts_; }
+
   std::string serialize() const;
   void restore(const std::string& json);
 
@@ -51,6 +58,7 @@ class PortalConfig {
   std::string detail_;
   std::string restartId_;
   std::string pendingRestartId_;
+  uint8_t accepts_ = 0;
   uint32_t appliedAtSec_ = 0;
   bool appliedNow_ = false;  // appliedAtSec_ is valid
 };

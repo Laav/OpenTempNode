@@ -1,14 +1,28 @@
 # Gezondheid, instellingen en updates via de portal
 
-Gezondheid en updates vanaf `OTN-2.0.0-beta.3`; instellingen, herstart en de tweede sensor vanaf `OTN-2.0.0-beta.4`. Elk onderdeel staat achter een eigen vinkje op het bordje en zijn standaard uit. Staan ze uit, dan is de payload gelijk aan die van eerdere versies en negeert het bordje elk verzoek. Een portal die deze velden niet kent, hoeft dus niets te veranderen. **Werk eerst de portal bij en zet daarna pas de vinkjes aan.**
+Vanaf `OTN-2.0.0`. Een server die deze velden niet kent, hoeft niets te veranderen: hij krijgt dezelfde payload als van `OTN-1.5`.
 
 Adres, headers, authenticatie en de HMAC-handtekening zijn ongewijzigd ([backend-migratie.md](backend-migratie.md)). De nieuwe velden zitten in de JSON-body en vallen dus onder dezelfde handtekening.
 
-| Vinkje | Plek | Instelling |
-|---|---|---|
-| Gezondheid meesturen | Instellingen, Server | `health_enabled` |
-| Instellingen en herstart vanuit de server toestaan | Instellingen, Server | `portal_config_enabled` |
-| Updates uitvoeren die de server klaarzet | Instellingen, Server | `portal_updates_enabled` |
+| Vinkje | Plek | Instelling | Standaard |
+|---|---|---|---|
+| Gezondheid meesturen | Instellingen, Server | `health_enabled` | aan |
+| Instellingen en herstart vanuit de server toestaan | Instellingen, Server | `portal_config_enabled` | aan |
+| Updates uitvoeren die de server klaarzet | Instellingen, Server | `portal_updates_enabled` | uit |
+
+## 0. Laat weten wat je server kent
+
+Het bordje stuurt `health` en `config` pas mee als de server heeft gemeld dat hij die velden verwerkt. Zet daarvoor in elk `2xx`-antwoord op een meting:
+
+```json
+{ "ok": true, "accepts": ["health", "config"] }
+```
+
+- `health`: het bordje stuurt `health` mee, en bij een kapotte sensor een bericht zonder meting. `config`: het stuurt `config` en `restart` mee.
+- Het eerste bericht is dus nog zonder deze velden, het volgende met. Bij een nagezonden meting (`buffered: true`) telt de melding niet.
+- Het bordje onthoudt de melding, ook na een herstart, tot iemand op het bordje de servergegevens wijzigt. Weglaten trekt de melding niet in.
+- Onbekende woorden en andere velden in het antwoord worden genegeerd.
+- `update` valt hier niet onder: dat gaat mee zodra het vinkje op het bordje aan staat.
 
 ## 1. Wat het bordje stuurt
 
@@ -18,7 +32,7 @@ De velden `health`, `config`, `restart` en `update` komen bij een gewone meting.
 {
   "chip_id": "12345678",
   "esp8266id": "12345678",
-  "software_version": "OTN-2.0.0-beta.3",
+  "software_version": "OTN-2.0.0",
   "local_ip": "192.168.1.42",
   "wifi_ssid": "VoorbeeldWiFi",
   "uptime_s": 86412,
@@ -35,7 +49,7 @@ De velden `health`, `config`, `restart` en `update` komen bij een gewone meting.
     "send_failures": 1
   },
   "update": {
-    "channel": "beta",
+    "channel": "stable",
     "status": "ready"
   },
   "sensordatavalues": [
@@ -67,7 +81,7 @@ De tellers beginnen na een herstart opnieuw. Een lagere `uptime_s` dan bij het v
 
 ### Bericht zonder meting
 
-Geeft de sensor geen meting, dan stuurt een bordje met `health_enabled` hooguit één keer per meetinterval een bericht zonder temperatuur. Zonder dit bericht zou de portal alleen stilte zien.
+Geeft de sensor geen meting, dan stuurt een bordje met `health_enabled`, na `accepts`, hooguit één keer per meetinterval een bericht zonder temperatuur. Zonder dit bericht zou de portal alleen stilte zien.
 
 - `sensordatavalues` bevat dan alleen `interval` en `signal`.
 - `health.sensor_status` is niet `ok`.
@@ -90,7 +104,7 @@ De waarde ontbreekt als die sensor niet te lezen was. Zij gaat ook mee met nagez
 De portal zet het verzoek in het antwoord op een gewone meting of een bericht zonder meting. Het bordje vraagt zelf nergens om en luistert niet naar verbindingen van buitenaf.
 
 ```json
-{ "ok": true, "update": { "version": "OTN-2.0.0-beta.4", "id": "17" } }
+{ "ok": true, "update": { "version": "OTN-2.0.1", "id": "17" } }
 ```
 
 | Veld | Verplicht | Regels |
@@ -112,9 +126,9 @@ Het bordje meldt de uitkomst in `update` bij de eerstvolgende meting, en blijft 
 
 ```json
 "update": {
-  "channel": "beta",
+  "channel": "stable",
   "status": "retrying",
-  "version": "OTN-2.0.0-beta.4",
+  "version": "OTN-2.0.1",
   "id": "17",
   "error": "download_failed",
   "detail": "OTA download onvolledig"
@@ -148,14 +162,11 @@ Het bordje meldt de uitkomst in `update` bij de eerstvolgende meting, en blijft 
 
 ## 4. Instellingen en herstart
 
-Vanaf `OTN-2.0.0-beta.4`, met het vinkje `portal_config_enabled`. Elke gewone meting en elk bericht zonder meting bevat dan de waarden die het bordje nu gebruikt:
+Met het vinkje `portal_config_enabled`, na `accepts`. Elke gewone meting en elk bericht zonder meting bevat dan de waarden die het bordje nu gebruikt:
 
 ```json
 "config": {
   "interval_s": 900,
-  "limits_enabled": false,
-  "limit_min": 5.0,
-  "limit_max": 40.0,
   "status": "applied",
   "id": "23"
 },
@@ -167,7 +178,7 @@ Vanaf `OTN-2.0.0-beta.4`, met het vinkje `portal_config_enabled`. Elke gewone me
 ```json
 {
   "ok": true,
-  "config": { "id": "23", "interval_s": 600, "limits_enabled": true, "limit_min": 2, "limit_max": 35.5 },
+  "config": { "id": "23", "interval_s": 600 },
   "restart": { "id": "24" }
 }
 ```
@@ -176,14 +187,11 @@ Vanaf `OTN-2.0.0-beta.4`, met het vinkje `portal_config_enabled`. Elke gewone me
 |---|---|
 | `config.id`, `restart.id` | Verplicht. Tekst of positief getal, hooguit 32 tekens (letters, cijfers, `.`, `-`, `_`). Zonder geldig `id` wordt het verzoek genegeerd |
 | `config.interval_s` | Geheel getal van 30 tot en met 86400 |
-| `config.limits_enabled` | `true` of `false` |
-| `config.limit_min`, `config.limit_max` | Getal van -40 tot en met 85, afgerond op 0,1. `limit_max` is minstens 2 hoger dan `limit_min` |
 
-- Stuur alleen de velden die moeten veranderen. Wat ontbreekt, blijft zoals het is. De controle geldt voor het geheel: ook een nieuwe `limit_min` naast de bestaande `limit_max`.
+- Stuur alleen de velden die moeten veranderen. Wat ontbreekt, blijft zoals het is.
 - Het bordje voert **alles of niets** uit. Ook een onbekend veld in `config` leidt tot weigering.
 - Herhaal het verzoek tot het verslag hetzelfde `id` noemt. Elk `id` wordt **één keer** verwerkt. Wijzigt iemand de instelling daarna op het bordje zelf, dan geldt die wijziging, ook als de portal het oude verzoek blijft herhalen.
 - Het verzoek telt alleen over HTTPS met een geldig certificaat.
-- De grenzen bepalen alleen wanneer het bordje **eerder meet en verzendt**. Een alarm verstuurt het bordje niet.
 
 ### Het verslag
 
@@ -197,7 +205,7 @@ Vanaf `OTN-2.0.0-beta.4`, met het vinkje `portal_config_enabled`. Elke gewone me
 |---|---|
 | `https_required` | Het verzoek kwam niet over HTTPS |
 | `invalid_value` | Verkeerd type of buiten bereik; `detail` noemt het veld |
-| `unknown_field` | Deze versie kent het veld in `detail` niet |
+| `unknown_field` | Deze versie kent het veld in `detail` niet. Geldt ook voor `limits_enabled`, `limit_min` en `limit_max` uit `OTN-2.0.0-beta.4`: die zijn vervallen |
 | `storage` | Opslaan mislukt |
 
 `id`, `error` en `detail` ontbreken als ze leeg zijn. Na het toepassen meet en verzendt het bordje binnen ongeveer 5 seconden opnieuw, dus het verslag komt meteen. Een geweigerd verzoek is na een herstart vergeten; `applied` en de laatste herstart blijven bewaard.
@@ -212,7 +220,7 @@ Vanaf `OTN-2.0.0-beta.4`, met het vinkje `portal_config_enabled`. Elke gewone me
 
 ## 5. Aanbevolen verwerking in de portal
 
-1. Controleer eerst de authenticatie, zoals nu, en verwerk daarna pas `health`, `config` en `update`.
+1. Controleer eerst de authenticatie, zoals nu, zet `accepts` in elk antwoord, en verwerk daarna pas `health`, `config` en `update`.
 2. Bewaar per bordje de laatste `health` en het laatste `update`. Een bericht zonder `update` betekent dat het vinkje uit staat, dat de firmware ouder is of dat het een ESP8266 met 1 MB is (die kan geen updates via het netwerk krijgen). Sla nagezonden metingen hierbij over.
 3. Bied "update klaarzetten" alleen aan als `update` meekomt, en toon het kanaal erbij. Bied instellingen en herstart alleen aan als `config` meekomt, en vul het formulier met de gemelde waarden.
 4. Stuur het openstaande verzoek mee in elk antwoord. Sluit het af bij `installed`, `failed` of `rolled_back` met dezelfde `version` en hetzelfde `id`.

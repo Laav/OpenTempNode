@@ -104,12 +104,8 @@ bool buildCompatV1Payload(const CompatMeasurement& m, std::string& outJson) {
 
   if (m.config.enabled) {
     const ConfigReport& c = m.config;
-    const auto tenth = [](float v) { return std::lround(v * 10.0f) / 10.0; };
     JsonObject o = doc["config"].to<JsonObject>();
     o["interval_s"] = c.intervalSec;
-    o["limits_enabled"] = c.limitsEnabled;
-    o["limit_min"] = tenth(c.limitMinC);
-    o["limit_max"] = tenth(c.limitMaxC);
     o["status"] = c.status;
     if (!c.id.empty()) o["id"] = c.id;
     if (!c.error.empty()) o["error"] = c.error;

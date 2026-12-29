@@ -24,8 +24,8 @@ const baseConfig = {
   api_host: 'meting.example.org', api_https: true, admin_password_set: true, admin_user: 'admin', interval_sec: 900,
   dns_external: false, dns_server_1: '9.9.9.9', dns_server_2: '149.112.112.112', api_enabled: true, api_port: 443,
   api_path: '/meting', timeout_sec: 15, wifi2_enabled: false, wifi2_ssid: '', health_enabled: false, sensor2_id: '',
-  portal_updates_enabled: false, portal_config_enabled: false, limits_enabled: false, limit_min_c: 5, limit_max_c: 40,
-  reading_api_enabled: false, onewire_pin: 4, temp_offset_c: 0, led_enabled: false, led_pin: 2,
+  portal_updates_enabled: false, portal_config_enabled: false,
+  onewire_pin: 4, temp_offset_c: 0, led_enabled: false, led_pin: 2,
 };
 const courseOf = (temps, more = {}) => ({
   slot_sec: 900, capacity: 96, interval_sec: 900, current_slot_age_sec: 300, second: '', temp_centi: temps, second_deci: [], ...more,
@@ -177,10 +177,10 @@ async function main() {
       Object.assign(dev.status, { sensor_ok: true, last_tx_error: 'HTTP 403' });
       await page.evaluate(() => loadStatus());
       assert.equal(await page.innerText('#hdrMeta'), 'Server: HTTP 403');
-      Object.assign(dev.status, { last_tx_error: '', limit_state: 'high' });
+      Object.assign(dev.status, { last_tx_error: '', rssi: -85 });
       await page.evaluate(() => loadStatus());
       assert.equal(await page.getAttribute('#hdrMeta', 'class'), 'warn');
-      Object.assign(dev.status, { limit_state: '' });
+      Object.assign(dev.status, { rssi: -60 });
       dev.config.api_enabled = false;
       await page.evaluate(async () => { await loadCfg(); await loadStatus(); });
       assert.equal(await page.innerText('#hdrMeta'), 'Nog niet volledig ingesteld');
@@ -226,6 +226,17 @@ async function main() {
       await page.click('#s-bordje >> text=Zoek dit bordje');
       await page.waitForSelector('#msg.ok:has-text("knippert")');
       await page.evaluate(() => { location.hash = 'instellingen/sensor'; });
+      // Sensor 1 is named, and follows the choice, so that the same one is never used twice
+      const options = () => page.evaluate(() => [...sensor2_id.options].map(o => `${o.text}${o.disabled ? ' x' : ''}`));
+      assert.equal(await page.innerText('#sensor1Id'), '28AA000000000001');
+      assert.deepEqual(await options(), ['Geen', '28AA000000000001 (nu sensor 1, wisselt om)', '28AA000000000002']);
+      await page.selectOption('#sensor2_id', '28AA000000000001');
+      assert.equal(await page.innerText('#sensor1Id'), '28AA000000000002');
+      dev.status.sensors_found = '28AA000000000001';
+      await page.evaluate(() => { sensor2_id.value = ''; return loadStatus(); });
+      assert.deepEqual(await options(), ['Geen', '28AA000000000001 (is sensor 1) x']);
+      dev.status.sensors_found = '28AA000000000001 28AA000000000002';
+      await page.evaluate(() => loadStatus());
       await page.selectOption('#sensor2_id', '28AA000000000002');
       await page.click('#s-sensor [type=submit]');
       await page.waitForFunction(() => _cfg.sensor2_id);
@@ -373,7 +384,7 @@ async function main() {
       await page.waitForFunction(() => +document.querySelector('#hPlot svg').getAttribute('viewBox').split(' ')[2] < 320);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     },
-    async 'course: a week, second value and CSV'(page) {
+    async 'course: a week, second value'(page) {
       const temps = Array.from({ length: 672 }, (_, i) => (i < 560 ? 1500 : 2000));
       dev.history = courseOf(temps, { capacity: 672, second: 'humidity', second_deci: temps.map((_, i) => (i === 671 ? null : 455)) });
       dev.status.sensor_type = 'dht22';
@@ -386,12 +397,6 @@ async function main() {
       await page.click('#hSecond');
       assert.equal(await page.innerText('#hTitle'), 'Luchtvochtigheid, laatste 7 dagen');
       assert.match(await page.innerText('#hStat'), /Laagste 46 %/);
-      const [file] = await Promise.all([page.waitForEvent('download'), page.click('text=Downloaden als CSV')]);
-      const lines = fs.readFileSync(await file.path(), 'utf8').split('\r\n');
-      assert.equal(lines[0], '\uFEFFBegin kwartier;Temperatuur (°C);Luchtvochtigheid (%)');
-      assert.match(lines[1], /^\d{4}-\d\d-\d\d \d\d:\d\d;15,00;45,5$/);
-      assert.match(lines[672], /;20,00;$/);
-      assert.equal(lines.length, 674);
     },
     async 'course: is not asked for with every status, and a failure keeps the graph'(page) {
       const asked = () => dev.calls.filter(c => c.key === 'GET /api/history').length;
@@ -405,23 +410,6 @@ async function main() {
       await page.evaluate(() => poll());
       assert.equal(asked(), 2);
       assert.equal(await page.isVisible('#hPlot'), true);
-    },
-    async 'limits: off by default, checked before saving'(page) {
-      await page.goto(`${base}#instellingen/sensor`);
-      await page.waitForSelector('#s-sensor');
-      assert.equal(await page.isChecked('#limits_enabled'), false);
-      assert.equal(await page.isVisible('#limit_min_c'), false);
-      await page.check('#limits_enabled');
-      await page.fill('#limit_max_c', '');
-      await page.click('#s-sensor [type=submit]');
-      await page.waitForSelector('#msg.bad:has-text("Warmer dan")');
-      assert.equal(dev.saved.length, 0);
-      await page.fill('#limit_max_c', '35.5');
-      await page.click('#s-sensor [type=submit]');
-      await page.waitForSelector('#msg.ok');
-      assert.deepEqual(dev.saved, [{ limits_enabled: true, limit_max_c: 35.5 }]);
-      await page.evaluate(() => { location.hash = 'instellingen/toegang'; });
-      assert.equal(await page.isChecked('#reading_api_enabled'), false);
     },
     async 'spare WiFi: opt-in, checked, and absent from the diagnosis'(page) {
       dev.routes['POST /api/config'] = (send, { body }) => {
@@ -469,9 +457,11 @@ async function main() {
       await page.click('#s-server [type=submit]');
       await page.waitForSelector('#msg.ok');
       assert.deepEqual(dev.saved, [{ health_enabled: true, portal_config_enabled: true, portal_updates_enabled: true }]);
-      dev.status.hw_rollback = true;
+      assert.match(await page.innerText('[data-acc="1"]'), /wacht tot je server/);
+      Object.assign(dev.status, { hw_rollback: true, server_accepts: 3 });
       await page.evaluate(() => loadStatus());
       assert.equal(await page.isVisible('#portalUpdRisk'), false);
+      assert.match(await page.innerText('[data-acc="2"]'), /verwerkt dit/);
       dev.status.ota_supported = false;
       await page.evaluate(() => loadStatus());
       assert.equal(await page.isVisible('#portal_updates_enabled'), false);

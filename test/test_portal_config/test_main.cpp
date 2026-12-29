@@ -13,8 +13,6 @@ namespace {
 PortalSettings current() {
   PortalSettings s;
   s.intervalSec = 900;
-  s.limitMinC = 5.0f;
-  s.limitMaxC = 40.0f;
   return s;
 }
 
@@ -40,15 +38,11 @@ void test_only_named_fields_change() {
   ASSERT_ACTION(Apply, c.onAnswer("{\"config\":{\"id\":23,\"interval_s\":600}}", true, 10, s));
   c.applied(10);
   TEST_ASSERT_EQUAL_UINT32(600, s.intervalSec);
-  TEST_ASSERT_EQUAL_FLOAT(5.0f, s.limitMinC);
-  TEST_ASSERT_FALSE(s.limitsEnabled);
   TEST_ASSERT_EQUAL_STRING("23", c.id().c_str());
   TEST_ASSERT_EQUAL_STRING("applied", c.status());
-  ASSERT_ACTION(Apply, c.onAnswer("{\"config\":{\"id\":\"24\",\"limits_enabled\":true,\"limit_min\":-2.04,\"limit_max\":30}}",
-                                  true, 10 + PortalConfig::kMinGapSec, s));
-  TEST_ASSERT_TRUE(s.limitsEnabled);
-  TEST_ASSERT_EQUAL_FLOAT(-2.0f, s.limitMinC);
-  TEST_ASSERT_EQUAL_FLOAT(30.0f, s.limitMaxC);
+  // An id without fields is a valid request that changes nothing
+  ASSERT_ACTION(Apply, c.onAnswer("{\"config\":{\"id\":\"24\"}}", true, 10 + PortalConfig::kMinGapSec, s));
+  TEST_ASSERT_EQUAL_UINT32(600, s.intervalSec);
 }
 
 void test_a_request_is_applied_once_also_after_a_restart() {
@@ -87,26 +81,41 @@ void test_all_or_nothing() {
       {"\"interval_s\":\"60\"", "invalid_value", "interval_s"},
       {"\"interval_s\":60.5", "invalid_value", "interval_s"},
       {"\"interval_s\":-60", "invalid_value", "interval_s"},
-      {"\"limits_enabled\":1", "invalid_value", "limits_enabled"},
-      {"\"limit_min\":\"x\"", "invalid_value", "limit_min"},
-      {"\"limit_max\":null", "invalid_value", "limit_max"},
-      {"\"limit_max\":6", "invalid_value", "limit_min"},
-      {"\"limit_min\":-41", "invalid_value", "limit_min"},
-      {"\"limit_max\":86", "invalid_value", "limit_min"},
+      {"\"limits_enabled\":true", "unknown_field", "limits_enabled"},
       {"\"wifi_ssid\":\"x\"", "unknown_field", "wifi_ssid"},
       {"\"<b>\":1", "unknown_field", ""},
   };
   for (const auto& t : cases) {
     PortalConfig c;
     PortalSettings s = current();
-    const std::string body = std::string("{\"config\":{\"id\":\"9\",\"limits_enabled\":true,") + t.fields + "}}";
+    const std::string body = std::string("{\"config\":{\"id\":\"9\",\"interval_s\":60,") + t.fields + "}}";
     ASSERT_ACTION(None, c.onAnswer(body, true, 1000, s));
     TEST_ASSERT_EQUAL_STRING("rejected", c.status());
     TEST_ASSERT_EQUAL_STRING(t.error, c.error().c_str());
     TEST_ASSERT_EQUAL_STRING(t.detail, c.detail().c_str());
     TEST_ASSERT_EQUAL_UINT32(900, s.intervalSec);
-    TEST_ASSERT_FALSE(s.limitsEnabled);
   }
+}
+
+void test_accepted_fields_are_learned_and_kept() {
+  PortalConfig c;
+  for (const char* body : {"", "OK - meting verwerkt", "{\"ok\":true}", "{\"accepts\":", "{\"accepts\":true}",
+                           "{\"accepts\":\"health\"}", "{\"accepts\":[1,null,\"x\"]}", "{\"accepts\":{\"health\":1}}"}) {
+    TEST_ASSERT_FALSE(c.learnAccepts(body));
+  }
+  TEST_ASSERT_EQUAL_UINT32(0, c.acceptBits());
+  TEST_ASSERT_TRUE(c.learnAccepts("{\"ok\":true,\"accepts\":[\"health\"]}"));
+  TEST_ASSERT_TRUE(c.accepts(PortalConfig::kHealth));
+  TEST_ASSERT_FALSE(c.accepts(PortalConfig::kConfig));
+  const char* both = "{\"accepts\":[\"health\",\"config\",\"later\"],\"config\":{\"id\":\"1\"}}";
+  TEST_ASSERT_TRUE(c.learnAccepts(both));
+  TEST_ASSERT_FALSE(c.learnAccepts(both));  // Nothing new to store
+  PortalConfig after;
+  after.restore(c.serialize());
+  TEST_ASSERT_TRUE(after.accepts(PortalConfig::kHealth) && after.accepts(PortalConfig::kConfig));
+  TEST_ASSERT_TRUE(after.forgetAccepts());
+  TEST_ASSERT_FALSE(after.forgetAccepts());
+  TEST_ASSERT_EQUAL_UINT32(0, after.acceptBits());
 }
 
 void test_plain_http_is_refused() {
@@ -159,6 +168,7 @@ int main() {
   RUN_TEST(test_a_request_is_applied_once_also_after_a_restart);
   RUN_TEST(test_new_requests_have_to_wait);
   RUN_TEST(test_all_or_nothing);
+  RUN_TEST(test_accepted_fields_are_learned_and_kept);
   RUN_TEST(test_plain_http_is_refused);
   RUN_TEST(test_restart_once_and_not_right_after_a_start);
   RUN_TEST(test_settings_go_before_a_restart);

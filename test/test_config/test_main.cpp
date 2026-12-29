@@ -487,35 +487,17 @@ void test_mdns_setting() {
   TEST_ASSERT_FALSE(copy.mdnsEnabled);
 }
 
-void test_optional_extras_are_off_by_default() {
+void test_fields_of_the_betas_are_ignored() {
   DeviceConfig cfg;
   initDefaultConfig(cfg, "1");
   std::string err;
-  // Also after an update from a version without these fields
-  TEST_ASSERT_TRUE(deserializeConfigJson("{\"device_name\":\"x\",\"mdns_enabled\":true}", cfg, false, err, false));
-  TEST_ASSERT_FALSE(cfg.readingApiEnabled);
-  TEST_ASSERT_FALSE(cfg.limitsEnabled);
-  TEST_ASSERT_EQUAL_FLOAT(5.0f, cfg.limitMinC);
-  TEST_ASSERT_EQUAL_FLOAT(40.0f, cfg.limitMaxC);
-  TEST_ASSERT_TRUE(deserializeConfigJson(
-      "{\"reading_api_enabled\":true,\"limits_enabled\":true,\"limit_min_c\":-2.5,\"limit_max_c\":30}", cfg, true, err));
-  for (const char* bad : {"{\"limit_min_c\":29}", "{\"limit_max_c\":-3}", "{\"limit_max_c\":86}",
-                          "{\"limit_min_c\":-41}", "{\"limit_min_c\":\"koud\"}"}) {
-    TEST_ASSERT_FALSE(deserializeConfigJson(bad, cfg, true, err));
-    TEST_ASSERT_EQUAL_FLOAT(-2.5f, cfg.limitMinC);
-  }
+  const std::string old = "{\"device_name\":\"x\",\"reading_api_enabled\":true,\"limits_enabled\":true,\"limit_min_c\":-2.5}";
+  TEST_ASSERT_TRUE(deserializeConfigJson(old, cfg, false, err, false));
+  TEST_ASSERT_TRUE(deserializeConfigImportJson(old, cfg, err));
+  TEST_ASSERT_EQUAL_STRING("x", cfg.deviceName.c_str());
   std::string json;
   TEST_ASSERT_TRUE(serializeConfigExportJson(cfg, json));
-  DeviceConfig copy;
-  initDefaultConfig(copy, "2");
-  TEST_ASSERT_TRUE(deserializeConfigImportJson(json, copy, err));
-  TEST_ASSERT_TRUE(copy.readingApiEnabled);
-  TEST_ASSERT_TRUE(copy.limitsEnabled);
-  TEST_ASSERT_EQUAL_FLOAT(-2.5f, copy.limitMinC);
-  TEST_ASSERT_EQUAL_FLOAT(30.0f, copy.limitMaxC);
-  // A damaged file does not stop the device
-  TEST_ASSERT_TRUE(deserializeConfigJson("{\"limit_min_c\":50,\"limit_max_c\":10}", copy, false, err, false));
-  TEST_ASSERT_EQUAL_FLOAT(5.0f, copy.limitMinC);
+  TEST_ASSERT_TRUE(json.find("limit") == std::string::npos && json.find("reading") == std::string::npos);
 }
 
 void test_too_long_secrets_are_refused_instead_of_cut_off() {
@@ -534,7 +516,7 @@ void test_spare_wifi_and_portal_options() {
   std::string err;
   TEST_ASSERT_TRUE(deserializeConfigJson("{\"device_name\":\"x\",\"wifi_ssid\":\"Thuis\"}", cfg, false, err, false));
   TEST_ASSERT_FALSE(cfg.wifi2Enabled);
-  TEST_ASSERT_FALSE(cfg.healthEnabled);
+  TEST_ASSERT_TRUE(cfg.healthEnabled);  // Only used once the server says it knows the field
   TEST_ASSERT_FALSE(cfg.portalUpdatesEnabled);
 
   TEST_ASSERT_FALSE(deserializeConfigJson("{\"wifi2_enabled\":true}", cfg, true, err));
@@ -605,7 +587,7 @@ void test_led_second_sensor_and_portal_settings() {
   DeviceConfig cfg;
   initDefaultConfig(cfg, "1");
   TEST_ASSERT_FALSE(cfg.ledEnabled);
-  TEST_ASSERT_FALSE(cfg.portalConfigEnabled);
+  TEST_ASSERT_TRUE(cfg.portalConfigEnabled);
   TEST_ASSERT_TRUE(cfg.sensor2Id.empty());
   std::string err;
   TEST_ASSERT_TRUE(deserializeConfigJson(
@@ -655,7 +637,7 @@ int main() {
   RUN_TEST(test_wifi_fields_are_checked_by_length_in_bytes);
   RUN_TEST(test_external_dns_settings);
   RUN_TEST(test_mdns_setting);
-  RUN_TEST(test_optional_extras_are_off_by_default);
+  RUN_TEST(test_fields_of_the_betas_are_ignored);
   RUN_TEST(test_too_long_secrets_are_refused_instead_of_cut_off);
   RUN_TEST(test_spare_wifi_and_portal_options);
   RUN_TEST(test_largest_settings_still_fit);

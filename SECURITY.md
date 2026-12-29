@@ -4,9 +4,8 @@
 
 | Versie | Beveiligingsupdates |
 | :--- | :--- |
-| `OTN-2.0.0` | Testversie op het betakanaal (`OTN-2.0.0-beta.4`) |
-| **`OTN-1.5.x`** | Actief ondersteund (huidige release: `OTN-1.5.5`) |
-| `OTN-1.4.x` en ouder | Niet meer actief ondersteund — upgrade naar `OTN-1.5.x` |
+| **`OTN-2.0.x`** | Actief ondersteund (huidige release: `OTN-2.0.0`) |
+| `OTN-1.5.x` en ouder | Niet meer actief ondersteund: werk bij naar `OTN-2.0.0` |
 
 ## Kwetsbaarheden melden
 
@@ -46,10 +45,10 @@ Heb je een beveiligingsprobleem ontdekt in OpenTempNode? Meld dit **niet** in ee
 
 ### Naam op het netwerk (mDNS)
 - ESP32 en ESP32-S3 melden vanaf `OTN-2.0.0` hun apparaatnaam op het lokale netwerk, zodat `http://<naam>.local` werkt. Iedereen op dat netwerk kan de naam zien. Uitzetten kan onder *Instellingen → Bordje*.
-- mDNS kent geen echtheidscontrole: een ander apparaat kan zich met dezelfde naam melden. Gebruik op een netwerk met onbekenden het IP-adres. Inloggen blijft altijd verplicht, ook voor `/api/history` en `/api/reading`. Die laatste antwoordt alleen als de beheerder uitlezen heeft aangezet (standaard uit).
+- mDNS kent geen echtheidscontrole: een ander apparaat kan zich met dezelfde naam melden. Gebruik op een netwerk met onbekenden het IP-adres. Inloggen blijft altijd verplicht, ook voor `/api/history`.
 
 ### Verzoeken van de server
-- De server kan alleen het meetinterval, de temperatuurgrenzen, een herstart en een update vragen, en alleen als de beheerder dat onder *Instellingen → Server* heeft aangezet (standaard uit). Het bordje luistert daarvoor alleen naar een antwoord over HTTPS met een geldig certificaat.
+- De server kan alleen een ander meetinterval, een herstart en een update vragen. Meetinterval en herstart staan standaard aan, updates standaard uit; de beheerder wijzigt dat onder *Instellingen → Server*. Een verzoek wordt één keer uitgevoerd, met minstens 5 minuten ertussen. Het bordje luistert daarvoor alleen naar een antwoord over HTTPS met een geldig certificaat.
 - WiFi, serveradres, wachtwoorden en sleutels zijn op deze manier niet te wijzigen of op te vragen.
 
 ### DNS

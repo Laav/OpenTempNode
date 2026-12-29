@@ -49,12 +49,6 @@ bool isValidRomId(const std::string& id) {
 
 }  // namespace
 
-bool areValidLimits(float minC, float maxC) {
-  return isValidOffset(minC, defaults::kMinLimitC, defaults::kMaxLimitC) &&
-         isValidOffset(maxC, defaults::kMinLimitC, defaults::kMaxLimitC) &&
-         maxC - minC >= defaults::kMinLimitSpanC;
-}
-
 bool isLedPinFree(const DeviceConfig& cfg) {
   if (cfg.sensorType == "bmp280") return cfg.ledPin != cfg.i2cSdaPin && cfg.ledPin != cfg.i2cSclPin;
   return cfg.ledPin != cfg.oneWirePin;
@@ -104,13 +98,9 @@ void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId) {
   cfg.dnsServer1 = defaults::kDefaultDns1;
   cfg.dnsServer2 = defaults::kDefaultDns2;
   cfg.mdnsEnabled = defaults::kDefaultMdnsEnabled;
-  cfg.readingApiEnabled = false;
-  cfg.limitsEnabled = false;
-  cfg.limitMinC = defaults::kDefaultLimitMinC;
-  cfg.limitMaxC = defaults::kDefaultLimitMaxC;
-  cfg.healthEnabled = false;
+  cfg.healthEnabled = true;
   cfg.portalUpdatesEnabled = false;
-  cfg.portalConfigEnabled = false;
+  cfg.portalConfigEnabled = true;
   cfg.sensor2Id = "";
   cfg.ledEnabled = false;
   cfg.ledPin = defaults::kDefaultLedPin;
@@ -322,10 +312,6 @@ bool serializeConfigJson(const DeviceConfig& cfg, std::string& outJson, bool inc
   doc["dns_server_1"] = cfg.dnsServer1;
   doc["dns_server_2"] = cfg.dnsServer2;
   doc["mdns_enabled"] = cfg.mdnsEnabled;
-  doc["reading_api_enabled"] = cfg.readingApiEnabled;
-  doc["limits_enabled"] = cfg.limitsEnabled;
-  doc["limit_min_c"] = roundTenth(cfg.limitMinC);
-  doc["limit_max_c"] = roundTenth(cfg.limitMaxC);
   doc["health_enabled"] = cfg.healthEnabled;
   doc["portal_updates_enabled"] = cfg.portalUpdatesEnabled;
   doc["portal_config_enabled"] = cfg.portalConfigEnabled;
@@ -377,10 +363,6 @@ bool serializeConfigExportJson(const DeviceConfig& cfg, std::string& outJson) {
   doc["dns_server_1"] = cfg.dnsServer1;
   doc["dns_server_2"] = cfg.dnsServer2;
   doc["mdns_enabled"] = cfg.mdnsEnabled;
-  doc["reading_api_enabled"] = cfg.readingApiEnabled;
-  doc["limits_enabled"] = cfg.limitsEnabled;
-  doc["limit_min_c"] = roundTenth(cfg.limitMinC);
-  doc["limit_max_c"] = roundTenth(cfg.limitMaxC);
   doc["health_enabled"] = cfg.healthEnabled;
   doc["portal_updates_enabled"] = cfg.portalUpdatesEnabled;
   doc["portal_config_enabled"] = cfg.portalConfigEnabled;
@@ -463,12 +445,11 @@ bool deserializeConfigImportJson(const std::string& json, DeviceConfig& cfg,
       !requireStr("auth_mode") || !requireStr("admin_user") || !requireStr("ota_manifest_url") ||
       !requireStr("ota_channel") || !requireStr("ntp_server_1") || !requireStr("ntp_server_2") ||
       !requireStr("dns_server_1") || !requireStr("dns_server_2") || !requireBool("dns_external") ||
-      !requireBool("mdns_enabled") || !requireBool("reading_api_enabled") ||
+      !requireBool("mdns_enabled") ||
       !requireBool("health_enabled") || !requireBool("portal_updates_enabled") ||
       !requireBool("portal_config_enabled") || !requireBool("led_enabled") ||
       !requireInt("led_pin") || !requireStr("sensor2_id") ||
       !requireBool("wifi2_enabled") || !requireStr("wifi2_ssid") ||
-      !requireBool("limits_enabled") || !requireNum("limit_min_c") || !requireNum("limit_max_c") ||
       !requireBool("api_enabled") || !requireBool("api_https") || !requireBool("api_hmac") ||
       !requireBool("buffer_enabled") ||
       !requireBool("ota_check_enabled") || !requireBool("ota_report_header") ||
@@ -843,7 +824,6 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if (doc["ntp_server_1"].is<const char*>()) next.ntpServer1 = doc["ntp_server_1"].as<const char*>();
   if (doc["ntp_server_2"].is<const char*>()) next.ntpServer2 = doc["ntp_server_2"].as<const char*>();
   if (doc["mdns_enabled"].is<bool>()) next.mdnsEnabled = doc["mdns_enabled"].as<bool>();
-  if (doc["reading_api_enabled"].is<bool>()) next.readingApiEnabled = doc["reading_api_enabled"].as<bool>();
   if (doc["health_enabled"].is<bool>()) next.healthEnabled = doc["health_enabled"].as<bool>();
   if (doc["portal_updates_enabled"].is<bool>()) {
     next.portalUpdatesEnabled = doc["portal_updates_enabled"].as<bool>();
@@ -869,23 +849,6 @@ bool deserializeConfigJson(const std::string& json, DeviceConfig& cfg,
   if (strictValidation && next.ledEnabled && !isLedPinFree(next)) {
     OTN_ASSIGN(outError, "Het statuslampje en de sensor zitten op dezelfde pin; kies een andere pin of zet het lampje uit");
     return false;
-  }
-  if (doc["limits_enabled"].is<bool>()) next.limitsEnabled = doc["limits_enabled"].as<bool>();
-  const auto readLimit = [&doc](const char* key, float& target) {
-    if (doc[key].isNull()) return true;
-    if (!doc[key].is<float>()) return false;
-    target = doc[key].as<float>();
-    return true;
-  };
-  if (!readLimit("limit_min_c", next.limitMinC) || !readLimit("limit_max_c", next.limitMaxC) ||
-      !areValidLimits(next.limitMinC, next.limitMaxC)) {
-    if (strictValidation) {
-      OTN_ASSIGN(outError, "Temperatuurgrenzen moeten tussen -40 en 85 graden liggen, met minstens 2 graden ertussen");
-      return false;
-    }
-    appendWarn("temperatuurgrenzen teruggezet naar standaard");
-    next.limitMinC = defaults::kDefaultLimitMinC;
-    next.limitMaxC = defaults::kDefaultLimitMaxC;
   }
   if (doc["dns_external"].is<bool>()) next.dnsExternal = doc["dns_external"].as<bool>();
   if (doc["dns_server_1"].is<const char*>()) next.dnsServer1 = trimCopy(doc["dns_server_1"].as<const char*>());
