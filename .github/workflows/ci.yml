@@ -112,6 +112,7 @@ jobs:
             src/ota/semver.cpp \
             src/app/interval_scheduler.h \
             src/ota/ota_health.h \
+            src/sensors/limit_guard.h \
             src/security/base64.cpp \
             src/security/ecdsa_p256.cpp \
             src/security/hmac_helper.cpp \

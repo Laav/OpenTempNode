@@ -181,6 +181,7 @@ void AppController::begin() {
     info.bufferCapacity = static_cast<uint32_t>(buffer_.capacity());
     info.bufferDropped = buffer_.droppedCount();
     info.bufferWithoutTime = static_cast<uint32_t>(buffer_.countWithoutTime());
+    info.limitState = limits_.state();
     info.otaPendingVerify = otaPendingVerify_;
     info.otaRolledBack = otaRolledBack_;
     return info;
@@ -262,6 +263,7 @@ void AppController::applyRuntimeConfig() {
     telemetry_.onApiSettingsChanged();
     txSettingsObsolete_ = http_.busy();
   }
+  limits_.reset();
   applyBufferConfig();
   if (livePending_ && !deviceChanged) keepForLater(live_);
   livePending_ = false;  // Measured again within 5 s with the new settings
@@ -477,8 +479,11 @@ __attribute__((noinline)) void AppController::logTxDiag(const HttpResponse& res,
 
 bool AppController::readSensor() {
   const bool ok = tempService_.readNow();
-  if (ok) history_.add(uptime::nowSeconds32(), tempService_.stats());
-  return ok;
+  if (!ok) return false;
+  history_.add(uptime::nowSeconds32(), tempService_.stats());
+  const auto& cfg = configStore_.config();
+  if (cfg.limitsEnabled) limits_.update(tempService_.stats().currentC, cfg.limitMinC, cfg.limitMaxC);
+  return true;
 }
 
 bool AppController::measure(std::string& outError) {
@@ -508,6 +513,34 @@ void AppController::runScheduledMeasurement() {
   if (!measure(err)) {
     schedule_.retryIn(millis(), defaults::kSensorRetryMs);
     return;
+  }
+  queueLiveSample();
+}
+
+// Between the scheduled measurements: a crossed limit should not have to wait for the next one.
+void AppController::checkLimits() {
+  const uint32_t now = millis();
+  if (!configStore_.config().limitsEnabled ||
+      static_cast<uint32_t>(now - lastLimitCheckMs_) < defaults::kLimitCheckMs) {
+    return;
+  }
+  lastLimitCheckMs_ = now;
+  // A failing sensor is reported by the scheduled measurement
+  if (!readSensor() || !limits_.needsReport()) return;
+  if (limitReported_ && static_cast<uint32_t>(now - lastLimitReportMs_) < defaults::kMinLimitReportGapMs) return;
+  limitReported_ = true;
+  lastLimitReportMs_ = now;
+  queueLiveSample();
+}
+
+void AppController::queueLiveSample() {
+  if (limits_.needsReport()) {
+    limits_.markReported();
+    const bool ok = limits_.state() == LimitGuard::State::Ok;
+    diag_.add(ok ? LogLevel::Info : LogLevel::Warn,
+              ok ? OTN_STR("Temperatuur weer binnen de grenzen")
+                 : (limits_.state() == LimitGuard::State::Low ? OTN_STR("Temperatuur onder de ondergrens")
+                                                              : OTN_STR("Temperatuur boven de bovengrens")));
   }
   if (!configStore_.config().apiEnabled) {
     livePending_ = false;
@@ -891,6 +924,7 @@ void AppController::loop() {
   // Sending runs directly from loop() (clean cont-stack), never inside handleClient().
   pollTransfer();
   if (schedule_.due(millis())) runScheduledMeasurement();
+  checkLimits();
   sendNext();
 
   maybeCheckForUpdate();

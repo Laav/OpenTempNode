@@ -8,6 +8,7 @@
 #include "config/config_store.h"
 #include "diagnostics/diag_log.h"
 #include "network/network_manager.h"
+#include "sensors/limit_guard.h"
 #include "sensors/reading_history.h"
 #include "sensors/temp_service.h"
 #include "telemetry/http_worker.h"
@@ -30,6 +31,8 @@ class AppController {
   bool readSensor();
   bool measure(std::string& outError);
   void runScheduledMeasurement();
+  void checkLimits();
+  void queueLiveSample();
 
   // Sending: at most one request at a time; the newest measurement goes before the backlog.
   void sendNext();
@@ -84,6 +87,10 @@ class AppController {
   TelemetryBuffer buffer_;
   ReadingHistory history_;
   bool historyOnFlash_ = false;  // Saved before the restart; waits for the clock
+  LimitGuard limits_;
+  uint32_t lastLimitCheckMs_ = 0;
+  uint32_t lastLimitReportMs_ = 0;
+  bool limitReported_ = false;  // lastLimitReportMs_ is valid
   HttpWorker http_;
 
   // Newest measurement that still has to be sent

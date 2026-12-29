@@ -705,6 +705,7 @@ void WebServerApp::handleGetStatus() {
     doc[F("missed_measurements")] = rt.missedMeasurements;
     doc[F("tx_busy")] = rt.sending;
     doc[F("buffer_enabled")] = cfg.bufferEnabled;
+    if (cfg.limitsEnabled) doc[F("limit_state")] = limitStateName(rt.limitState);
     doc[F("buffer_count")] = rt.bufferCount;
     doc[F("buffer_capacity")] = rt.bufferCapacity;
     doc[F("buffer_dropped")] = rt.bufferDropped;
@@ -756,6 +757,10 @@ void WebServerApp::handleGetStatus() {
 void WebServerApp::handleGetReading() {
   if (!requireConfiguredAndAuth()) return;
   const auto& cfg = configStore_.config();
+  if (!cfg.readingApiEnabled) {
+    sendMessage(403, false, OTN_STR("Uitlezen staat uit; zet het aan onder Sensor & API"));
+    return;
+  }
   const TempStats& ts = tempService_.stats();
   const uint32_t now = uptime::nowSeconds32();
   const bool stale = isReadingStale(ts, now, cfg.intervalSec);

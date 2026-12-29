@@ -2,6 +2,28 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-2.0.0-beta.2` (testversie)
+
+**Extra's zijn een keuze.** Nieuwe functies voor bordjes op afstand zitten achter een vinkje en staan standaard uit.
+
+> **Dit is een testversie.** `OTN-1.5.5` blijft de stabiele versie. Deze versie is nog niet op echte bordjes getest.
+
+> **Gebruik je `/api/reading` al met `OTN-2.0.0-beta.1`?** Na deze update staat dat uit. Zet het vinkje aan onder **Sensor & API → Extra's**.
+
+### Nieuw
+- **Direct melden bij te koud of te warm** (standaard uit): het bordje meet elke minuut en stuurt bij het passeren van een ingestelde grens meteen een gewone meting naar de server, en nog een als de temperatuur weer normaal is. Hooguit één extra melding per 5 minuten. Het bericht aan de server heeft dezelfde vorm als altijd; de waarschuwing zelf verstuurt je server.
+
+### Gewijzigd
+- **Uitlezen door Home Assistant** (`GET /api/reading`) zit achter een vinkje en staat standaard uit.
+- Grafiek, CSV en de naam op het netwerk (mDNS, alleen ESP32) blijven zoals ze waren.
+
+### Fixed
+- **Nieuwe apparaatnaam op ESP32:** de router hoort een gewijzigde naam nu meteen in plaats van pas na een herstart. Netwerkscanners die de naam van de router gebruiken, tonen zo de juiste naam bij het IP-adres.
+
+### CI & tests
+- Nieuw: tests voor de temperatuurgrenzen, ook bij een temperatuur die rond de grens schommelt, en voor de nieuwe instellingen.
+- **Niet uitgevoerd:** tests op fysieke hardware. Zie [`docs/hardwaretestplan.md`](docs/hardwaretestplan.md).
+
 ## `OTN-2.0.0-beta.1` (testversie)
 
 **Het verloop van de temperatuur, op het bordje zelf.** De statuspagina laat zien hoe warm het was, niet alleen hoe warm het is. Daar is geen server of cloud voor nodig.

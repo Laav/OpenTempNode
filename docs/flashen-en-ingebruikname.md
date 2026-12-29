@@ -77,7 +77,7 @@ Log in met gebruikersnaam **`admin`** en het wachtwoord dat je in stap 3 hebt ge
   ![Tabblad Status](screenshots/01-status.png)
 - **Netwerk:** WiFi wijzigen of terugzetten naar een open netwerk (*WiFi-wachtwoord wissen*). Nieuwe gegevens worden eerst getest; werken ze niet, dan komt het vorige netwerk terug. Hier kies je ook of het apparaat alleen externe DNS-servers gebruikt en, op een ESP32 vanaf `OTN-2.0.0`, of het bereikbaar is op een vaste naam.
   ![Tabblad Netwerk](screenshots/02-netwerk.png)
-- **Sensor & API:** Vul hier het **serveradres** (bijv. `domein.nl`), het **API-pad** (bijv. `/includes/public/meting.inc.php`) en *eventueel* een **API-key** in (alleen als jouw server daarom vraagt). Het `device_id` wordt vanzelf uit het bordje overgenomen.
+- **Sensor & API:** Vul hier het **serveradres** (bijv. `domein.nl`), het **API-pad** (bijv. `/includes/public/meting.inc.php`) en *eventueel* een **API-key** in (alleen als jouw server daarom vraagt). Het `device_id` wordt vanzelf uit het bordje overgenomen. Onder *Extra's* *(vanaf `OTN-2.0.0`)* staan twee opties die standaard uit staan: direct melden bij te koud of te warm, en uitlezen door Home Assistant.
   ![Tabblad Sensor & API](screenshots/03-api-auth.png)
 - **Systeem:** Gezondheid, vrij geheugen, uptime, netwerkdiagnose en recente meldingen. *Diagnose downloaden* geeft een bestand zonder wachtwoorden of adressen, handig bij een storingsmelding.
   ![Tabblad Systeem](screenshots/04-systeem.png)

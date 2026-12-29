@@ -117,6 +117,7 @@ struct World {
   bool failWrites = false;
   bool pressRestart = false;
   std::string history;
+  double fixedTemperature = -999.0;
   uint32_t retryAfterSec = 0;
   uint32_t dnsAtRequest = 0;
   uint32_t requestsDuringScan = 0;
@@ -136,7 +137,10 @@ struct SimRadio {
 };
 SimRadio radio;
 
-double temperatureAt(uint32_t epoch) { return (epoch / 60 % 3000) / 100.0; }
+double temperatureAt(uint32_t epoch) {
+  if (w.fixedTemperature > -100.0) return w.fixedTemperature;
+  return (epoch / 60 % 3000) / 100.0;
+}
 
 int storeMeasurement(const HttpRequest& req) {
   JsonDocument doc;
@@ -924,6 +928,51 @@ void test_other_sensor_type_starts_a_new_history() {
   TEST_ASSERT_EQUAL_UINT32(1, countPoints(doc));
 }
 
+void test_crossed_limit_is_reported_at_once() {
+  for (bool async : {false, true}) {
+    startWorld(async, false, 900);
+    w.fixedTemperature = 20.0;
+    w.edit = [](DeviceConfig& c) { c.limitsEnabled = true; };
+    runUntil(kHour + 5 * kMinute);
+    const size_t regular = w.received.size();
+    // Within the limits nothing extra is sent
+    TEST_ASSERT_UINT32_WITHIN(2, 5, regular);
+    runUntil(kHour + 6 * kMinute);
+    const size_t before = w.received.size();
+    w.fixedTemperature = 41.0;
+    runUntil(w.nowMs + 70 * kSec);
+    TEST_ASSERT_EQUAL_UINT32(before + 1, w.received.size());
+    TEST_ASSERT_TRUE(std::fabs(w.received.back().temperature - 41.0) < 0.01);
+    // Hovering around the limit is one event
+    const size_t reported = w.received.size();
+    for (int i = 0; i < 8; ++i) {
+      w.fixedTemperature = i % 2 ? 40.2 : 39.8;
+      runUntil(w.nowMs + 30 * kSec);
+    }
+    TEST_ASSERT_LESS_OR_EQUAL(reported + 1, w.received.size());
+    // Back to normal is reported too, but never more often than once in five minutes
+    w.fixedTemperature = 20.0;
+    const size_t hovering = w.received.size();
+    runUntil(w.nowMs + 7 * kMinute);
+    TEST_ASSERT_GREATER_THAN(hovering, w.received.size());
+    TEST_ASSERT_TRUE(std::fabs(w.received.back().temperature - 20.0) < 0.01);
+    const size_t start = w.received.size();
+    for (int i = 0; i < 60; ++i) {
+      w.fixedTemperature = i % 2 ? 45.0 : 0.0;
+      runUntil(w.nowMs + 60 * kSec);
+    }
+    TEST_ASSERT_LESS_OR_EQUAL(start + 12 + 5, w.received.size());
+    TEST_ASSERT_EQUAL_UINT32(0, w.badSignatures);
+  }
+}
+
+void test_limits_are_off_by_default() {
+  startWorld(false, false, 900);
+  w.fixedTemperature = 60.0;
+  runUntil(3 * kHour);
+  TEST_ASSERT_UINT32_WITHIN(1, 13, w.received.size());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_slow_network_does_not_stretch_the_interval);
@@ -953,5 +1002,7 @@ int main() {
   RUN_TEST(test_history_covers_the_last_day_and_skips_outages);
   RUN_TEST(test_history_survives_a_planned_restart);
   RUN_TEST(test_other_sensor_type_starts_a_new_history);
+  RUN_TEST(test_crossed_limit_is_reported_at_once);
+  RUN_TEST(test_limits_are_off_by_default);
   return UNITY_END();
 }

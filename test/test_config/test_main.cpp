@@ -487,6 +487,37 @@ void test_mdns_setting() {
   TEST_ASSERT_FALSE(copy.mdnsEnabled);
 }
 
+void test_optional_extras_are_off_by_default() {
+  DeviceConfig cfg;
+  initDefaultConfig(cfg, "1");
+  std::string err;
+  // Also after an update from a version without these fields
+  TEST_ASSERT_TRUE(deserializeConfigJson("{\"device_name\":\"x\",\"mdns_enabled\":true}", cfg, false, err, false));
+  TEST_ASSERT_FALSE(cfg.readingApiEnabled);
+  TEST_ASSERT_FALSE(cfg.limitsEnabled);
+  TEST_ASSERT_EQUAL_FLOAT(5.0f, cfg.limitMinC);
+  TEST_ASSERT_EQUAL_FLOAT(40.0f, cfg.limitMaxC);
+  TEST_ASSERT_TRUE(deserializeConfigJson(
+      "{\"reading_api_enabled\":true,\"limits_enabled\":true,\"limit_min_c\":-2.5,\"limit_max_c\":30}", cfg, true, err));
+  for (const char* bad : {"{\"limit_min_c\":29}", "{\"limit_max_c\":-3}", "{\"limit_max_c\":86}",
+                          "{\"limit_min_c\":-41}", "{\"limit_min_c\":\"koud\"}"}) {
+    TEST_ASSERT_FALSE(deserializeConfigJson(bad, cfg, true, err));
+    TEST_ASSERT_EQUAL_FLOAT(-2.5f, cfg.limitMinC);
+  }
+  std::string json;
+  TEST_ASSERT_TRUE(serializeConfigExportJson(cfg, json));
+  DeviceConfig copy;
+  initDefaultConfig(copy, "2");
+  TEST_ASSERT_TRUE(deserializeConfigImportJson(json, copy, err));
+  TEST_ASSERT_TRUE(copy.readingApiEnabled);
+  TEST_ASSERT_TRUE(copy.limitsEnabled);
+  TEST_ASSERT_EQUAL_FLOAT(-2.5f, copy.limitMinC);
+  TEST_ASSERT_EQUAL_FLOAT(30.0f, copy.limitMaxC);
+  // A damaged file does not stop the device
+  TEST_ASSERT_TRUE(deserializeConfigJson("{\"limit_min_c\":50,\"limit_max_c\":10}", copy, false, err, false));
+  TEST_ASSERT_EQUAL_FLOAT(5.0f, copy.limitMinC);
+}
+
 void test_too_long_secrets_are_refused_instead_of_cut_off() {
   DeviceConfig cfg;
   initDefaultConfig(cfg, "1");
@@ -519,6 +550,7 @@ int main() {
   RUN_TEST(test_wifi_fields_are_checked_by_length_in_bytes);
   RUN_TEST(test_external_dns_settings);
   RUN_TEST(test_mdns_setting);
+  RUN_TEST(test_optional_extras_are_off_by_default);
   RUN_TEST(test_too_long_secrets_are_refused_instead_of_cut_off);
   return UNITY_END();
 }

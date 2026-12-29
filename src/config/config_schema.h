@@ -68,6 +68,14 @@ struct DeviceConfig {
 
   // Answer to http://<device name>.local (ESP32 only)
   bool mdnsEnabled = defaults::kDefaultMdnsEnabled;
+
+  // GET /api/reading for home automation (login required)
+  bool readingApiEnabled = false;
+
+  // Send a measurement right away when the temperature leaves or re-enters this range
+  bool limitsEnabled = false;
+  float limitMinC = defaults::kDefaultLimitMinC;
+  float limitMaxC = defaults::kDefaultLimitMaxC;
 };
 
 void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId);
