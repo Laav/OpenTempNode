@@ -52,9 +52,10 @@ Je hoeft **zelf niets te downloaden**: de website herkent automatisch jouw bordj
 1. Verbind op je telefoon of laptop met het tijdelijke WiFi-netwerk `OpenTempNode-<nummer>` met het wachtwoord uit stap 2.
 2. Open **Microsoft Edge** en ga naar `http://192.168.4.1/`. Opent je telefoon zelf een klein inlogvenster? Volg dan de aanwijzing daarin en gebruik je gewone browser: zo'n venster kan niet inloggen en sluit soms vanzelf.
 3. Je ziet het eenvoudige scherm **Eerste keer instellen**:
-   - Kies een eigen **beheerwachtwoord** (minimaal 8 tekens, met oogje/vinkje om mee te lezen tijdens typen).
-   - Kies direct jouw eigen **WiFi-netwerk** en vul het wachtwoord in.
-4. Klik op **Opslaan & starten**. Het apparaat probeert je WiFi meteen. De hotspot blijft nog even open, zodat je na het inloggen het nieuwe adres kunt lezen. Klopt het WiFi-wachtwoord niet, dan blijft de hotspot beschikbaar.
+   - Geef het bordje een **naam**, bijvoorbeeld de plek waar het hangt.
+   - Kies jouw eigen **WiFi-netwerk** en vul het wachtwoord in.
+   - Kies een **beheerwachtwoord** van minimaal 8 tekens.
+4. Klik op **Opslaan** en daarna op **Inloggen en controleren**. Het apparaat probeert je WiFi meteen. De hotspot blijft nog even open, zodat je na het inloggen het nieuwe adres kunt lezen. Klopt het WiFi-wachtwoord niet, dan blijft de hotspot beschikbaar.
 
 ![Eerste keer instellen](screenshots/08-eerste-setup.png)
 
@@ -71,20 +72,40 @@ Zodra de sensor stabiel met jouw eigen WiFi verbonden is, verdwijnt het tijdelij
 
 Log in met gebruikersnaam **`admin`** en het wachtwoord dat je in stap 3 hebt gekozen.
 
-### Overzicht van de tabbladen
+De **installatiecontrole** meet één keer, bekijkt de WiFi en stuurt een testmeting naar je server. Bij elk onderdeel staat of het werkt, of wat je kunt doen. Je kunt de controle altijd opnieuw starten vanaf het overzicht.
 
-- **Status:** Actuele temperatuur (plus vochtigheid/luchtdruk bij DHT22/BMP280), het verloop over de laatste 24 uur of 7 dagen *(vanaf `OTN-2.0.0`)*, laatste meting, WiFi-sterkte en knop **Test API-verzending**.
-  ![Tabblad Status](screenshots/01-status.png)
-- **Netwerk:** WiFi wijzigen of terugzetten naar een open netwerk (*WiFi-wachtwoord wissen*). Nieuwe gegevens worden eerst getest; werken ze niet, dan komt het vorige netwerk terug. Hier stel je ook een reserve-WiFi in *(vanaf `OTN-2.0.0`, standaard uit)* en kies je of het apparaat alleen externe DNS-servers gebruikt en, op een ESP32 vanaf `OTN-2.0.0`, of het bereikbaar is op een vaste naam.
-  ![Tabblad Netwerk](screenshots/02-netwerk.png)
-- **Sensor & API:** Vul hier het **serveradres** (bijv. `domein.nl`), het **API-pad** (bijv. `/includes/public/meting.inc.php`) en *eventueel* een **API-key** in (alleen als jouw server daarom vraagt). Het `device_id` wordt vanzelf uit het bordje overgenomen. Onder *Extra's* *(vanaf `OTN-2.0.0`)* staan opties die standaard uit staan: direct melden bij te koud of te warm, uitlezen door Home Assistant en de gezondheid van het bordje meesturen naar je [portal](portal-koppeling.md).
-  ![Tabblad Sensor & API](screenshots/03-api-auth.png)
-- **Systeem:** Gezondheid, vrij geheugen, uptime, netwerkdiagnose en recente meldingen. *Diagnose downloaden* geeft een bestand zonder wachtwoorden of adressen, handig bij een storingsmelding.
-  ![Tabblad Systeem](screenshots/04-systeem.png)
-- **Onderhoud:** Automatisch *zoeken* naar updates (alleen melden, installeren doe je zelf met **OK – installeer**, of vanuit je [portal](portal-koppeling.md) als je dat aanzet), handmatige `.bin` upload *(alleen ondertekende firmware; niet op 1 MB flash)*, wachtwoord wijzigen en herstarten.
-  ![Tabblad Onderhoud](screenshots/05-onderhoud.png)
-- **Hulp:** Korte herkenningsgids met eenvoudige tekeningen voor **DS18B20**, **DHT22** en **BMP280**, en uitleg om later je tijdelijke WiFi-wachtwoord weer via USB op te halen.
-  ![Tabblad Hulp](screenshots/07-hulp.png)
+![Installatiecontrole](screenshots/07-controle.png)
+
+### Waar vind je wat
+
+De indeling hieronder geldt vanaf `OTN-2.0.0-beta.4`.
+
+- **Overzicht:** de temperatuur, of sensor, WiFi en server werken, en het verloop over de laatste 24 uur (ESP8266) of 7 dagen (ESP32). *Zoek dit bordje* laat het lampje een minuut snel knipperen.
+  ![Overzicht](screenshots/01-overzicht.png)
+- **Instellingen → Bordje:** naam, bereikbaar op naam (ESP32) en het statuslampje.
+  ![Instellingen van het bordje](screenshots/02-instellingen.png)
+- **Instellingen → Sensor:** soort, meetinterval, aansluitschema, tweede sensor, temperatuurgrenzen en bijstellen.
+  ![Instellingen van de sensor](screenshots/03-sensor.png)
+- **Instellingen → WiFi:** netwerk, reservenetwerk, eigen DNS-servers en zendvermogen. Een ander netwerk wordt eerst geprobeerd; werkt het niet, dan komt het vorige terug.
+- **Instellingen → Server:** adres, sleutel en wat je [portal](portal-koppeling.md) mag. Je kunt het volledige webadres in één keer plakken.
+  ![Instellingen van de server](screenshots/04-server.png)
+- **Instellingen → Toegang:** beheerwachtwoord en uitlezen door [Home Assistant](home-assistant.md).
+- **Onderhoud:** updates, meldingen, technische gegevens, diagnosebestand, reservekopie, herstarten en wissen.
+  ![Onderhoud](screenshots/05-onderhoud.png)
+
+### Het lampje
+
+Zet je het lampje aan, dan zie je zonder computer hoe het gaat.
+
+| Lampje | Betekenis |
+| :--- | :--- |
+| Heel kort, elke 5 seconden | Alles werkt |
+| Eén seconde aan | Er wordt gemeten |
+| 2 keer knipperen | Geen WiFi |
+| 3 keer knipperen | De server is niet bereikt |
+| 4 keer knipperen | De sensor geeft geen meting |
+| Rustig aan en uit | De WiFi is nog niet ingesteld |
+| Een minuut snel knipperen | Iemand zoekt dit bordje |
 
 ---
 
@@ -97,11 +118,12 @@ Log in met gebruikersnaam **`admin`** en het wachtwoord dat je in stap 3 hebt ge
 | **Toon WiFi-wachtwoord** krijgt geen antwoord | Haal de kabel kort los en steek hem opnieuw in, sluit andere programma's en probeer bij een ESP32-S3 ook de andere USB-poort. |
 | Beheerwachtwoord vergeten | Sluit de sensor via USB aan, open de flasherpagina en installeer opnieuw met **Erase device** aangevinkt. |
 | `.bin` wordt geweigerd | Alleen ondertekende firmware vanaf `OTN-1.5.3` wordt via de webpagina geaccepteerd. Een oudere versie terugzetten kan via USB. Zie [ota-ondertekening.md](ota-ondertekening.md). |
-| *OTA download onvolledig* | De huidige versie blijft gewoon actief. Op een ESP8266 met `OTN-1.5.4` of ouder installeer je de update één keer via **Onderhoud → Handmatig bijwerken**. Vanaf `OTN-1.5.5` haalt het bordje de firmware in kleine stukken op. |
-| Hoe probeer ik een testversie? | Zet bij **Onderhoud** het updatekanaal op **Beta**, sla op en kies **Nu controleren**. Terug kan met de stabiele `.bin` via **Handmatig bijwerken**; zet daarna het kanaal weer op **Stable**. |
+| *OTA download onvolledig* | De huidige versie blijft gewoon actief. Op een ESP8266 met `OTN-1.5.4` of ouder installeer je de update één keer via **Onderhoud** (*Handmatig bijwerken*). Vanaf `OTN-1.5.5` haalt het bordje de firmware in kleine stukken op. |
+| Hoe probeer ik een testversie? | Zet bij **Onderhoud** het updatekanaal op **Bèta**, sla op en kies **Nu controleren**. Terug kan met de stabiele `.bin` via **Zelf een bestand installeren**; zet daarna het kanaal weer op **Stabiel**. |
 | De grafiek is leeg of begint opnieuw | Het verloop staat in het werkgeheugen en is na stroomuitval weg. Na een update of geplande herstart komt het terug zodra de klok gelijk loopt. |
 | `http://<naam>.local` werkt niet | Dit werkt alleen op ESP32 en ESP32-S3 en niet in elk netwerk (bijvoorbeeld een gastnetwerk of een VPN). Gebruik dan het IP-adres. |
-| Geen temperatuur (`Sensor niet gevonden`) | Controleer de bedrading via het tabblad **Hulp**. |
+| Geen temperatuur (`Sensor niet gevonden`) | Controleer de bedrading met het schema onder **Instellingen → Sensor**. |
+| Het lampje blijft uit | Niet elk bordje heeft een lampje, en soms zit het op een andere pin. Bij een ESP32-S3 is dat 48 of 38. Je stelt het in onder **Instellingen → Bordje**. |
 | De WiFi is weg | Het apparaat blijft meten en opent na ongeveer een halve minuut de nood-hotspot. Naam en wachtwoord vraag je op via USB met **Toon WiFi-wachtwoord**. Komt de WiFi terug, dan verbindt het apparaat vanzelf. |
 | Het apparaat vindt mijn server niet meer na het aanzetten van externe DNS | Namen die alleen je router kent, werken dan niet. Vul een IP-adres in of zet het vinkje uit. Lukt ook de tijd niet meer, dan blokkeert je netwerk waarschijnlijk externe DNS-servers. |
 | `HTTP 409` in een eigen script | Het apparaat verstuurt net een meting. Probeer het na 3 seconden opnieuw. |

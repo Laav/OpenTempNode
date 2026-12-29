@@ -2,7 +2,7 @@
 
 Vanaf `OTN-2.0.0` geeft het bordje zijn laatste meting op `GET /api/reading`. Daarmee kan Home Assistant, of een eigen script, de waarden lokaal ophalen. Verzenden naar een server blijft gewoon werken.
 
-> **Standaard uit.** Zet het eerst aan onder **Sensor & API → Extra's** (vanaf `OTN-2.0.0-beta.2`). Er verschijnt nooit iets vanzelf in Home Assistant: zonder het vinkje, het beheerwachtwoord en de instellingen hieronder gebeurt er niets.
+> **Standaard uit.** Zet het eerst aan onder **Instellingen → Toegang**. Er verschijnt nooit iets vanzelf in Home Assistant: zonder het vinkje, het beheerwachtwoord en de instellingen hieronder gebeurt er niets.
 
 ## Antwoord
 

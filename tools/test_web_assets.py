@@ -15,17 +15,29 @@ import gen_web_assets  # noqa: E402
 
 
 REQUIRED_IDS = [
-    "hdrName", "hdrMeta", "hdrBadge", "favicon", "tabs",
-    "tab-setup", "tab-status", "tab-wifi", "tab-api", "tab-sys", "tab-maint", "tab-help",
-    "sTemp", "sTempLbl", "sTempCal", "sSensor", "yLog", "otaUploadCard", "wifiTxPowerWrap",
-    "offline", "netInfo", "dns_external", "nPhase",
+    "hdrName", "hdrMeta", "favicon", "tabs", "offline", "netInfo", "msg",
+    "p-setup", "p-overzicht", "p-controle", "p-instellingen", "p-onderhoud",
+    "s-bordje", "s-sensor", "s-wifi", "s-server", "s-toegang", "s-update",
+    "sTemp", "chain", "hPlot", "checks", "yLog", "facts", "otaFile", "cfgFile",
+]
+
+# Every setting that can be changed in the page: the id of the field is the name of the setting.
+REQUIRED_SETTINGS = [
+    "device_name", "device_id", "mdns_enabled", "led_enabled", "led_pin",
+    "sensor_type", "interval_sec", "onewire_pin", "i2c_sda_pin", "i2c_scl_pin", "sensor2_id",
+    "temp_offset_c", "hum_offset_pct", "pres_offset_hpa", "limits_enabled", "limit_min_c", "limit_max_c",
+    "wifi_ssid", "wifi_password", "wifi2_enabled", "wifi2_ssid", "wifi2_password", "wifi_tx_power",
+    "dns_external", "dns_server_1", "dns_server_2",
+    "api_enabled", "api_host", "api_path", "api_https", "api_port", "api_key", "auth_mode", "api_hmac",
+    "hmac_secret", "timeout_sec", "buffer_enabled", "health_enabled", "portal_config_enabled",
+    "portal_updates_enabled", "ota_report_header", "ota_check_enabled", "ota_check_days", "ota_channel",
+    "ota_manifest_url", "admin_user", "admin_password", "reading_api_enabled",
 ]
 
 REQUIRED_FUNCTIONS = [
-    "loadStatus", "loadCfg", "saveCfg", "saveWifi", "saveApi", "saveOta",
-    "exportConfig", "importConfig", "runTestSend", "checkUpdate", "installOta",
-    "uploadOta", "submitSetup", "updateHelpBoard", "setFavicon",
-    "scanWifi", "scanSetupWifi", "saveDns", "exportDiag", "waitForRestart",
+    "loadStatus", "loadCfg", "saveCfg", "saveForm", "exportConfig", "importConfig", "runCheck",
+    "sendTest", "testSend", "checkUpdate", "installOta", "uploadOta", "submitSetup", "wiring",
+    "scanInto", "exportDiag", "waitForRestart",
 ]
 
 
@@ -74,6 +86,8 @@ def main() -> int:
     # 6. Check essential DOM IDs and JS functions are intact.
     for dom_id in REQUIRED_IDS:
         assert f'id="{dom_id}"' in raw_html, f"missing required DOM id: {dom_id}"
+    for key in REQUIRED_SETTINGS:
+        assert f'id="{key}" data-c' in raw_html, f"missing setting: {key}"
     for fn in REQUIRED_FUNCTIONS:
         assert f"function {fn}(" in raw_html, f"missing required JS function: {fn}"
 

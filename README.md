@@ -2,23 +2,23 @@
 
 **OpenTempNode** is een compacte, modulaire C++/PlatformIO-firmware voor **DS18B20**-, **DHT22/AM2302**- en **BMP280**-sensoren op **ESP8266**, **ESP32** en **ESP32-S3**.
 
-Stabiele versie: **`OTN-1.5.5`**. Testversie: **`OTN-2.0.0-beta.3`**, met het temperatuurverloop op het bordje zelf. De schermafbeeldingen tonen de testversie.
+Stabiele versie: **`OTN-1.5.5`**. Testversie: **`OTN-2.0.0-beta.4`**, met een nieuwe webinterface en het temperatuurverloop op het bordje zelf. De schermafbeeldingen tonen de testversie.
 
 Direct installeren via de browser (stabiele versie): **[OpenTempNode Firmware Flasher](https://laav.github.io/OpenTempNode/)** *(getest op Microsoft Edge)*.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/09-status-donker.png">
-  <img alt="Tabblad Status van de webinterface" src="docs/screenshots/01-status.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/09-overzicht-donker.png">
+  <img alt="Overzicht in de webinterface" src="docs/screenshots/01-overzicht.png">
 </picture>
 
-Alle tabbladen en de eerste installatie staan met schermafbeeldingen in de **[handleiding](docs/flashen-en-ingebruikname.md)**. De webinterface werkt ook op een [telefoon](docs/screenshots/10-mobiel.png).
+De webinterface en de eerste installatie staan met schermafbeeldingen in de **[handleiding](docs/flashen-en-ingebruikname.md)**. De webinterface werkt ook op een [telefoon](docs/screenshots/10-mobiel.png).
 
 ## Wat zit erin
 
 - **Multi-target:** één codebase voor `esp8266_nodemcu` (4 MB), `esp8266_1m` *(zonder OTA)*, `esp32dev` en `esp32s3`.
 - **Sensoren:** ondersteuning voor DS18B20, DHT22/AM2302 en BMP280 met optionele calibratie en GPIO-pinbeveiliging.
 - **Temperatuurverloop** *(testversie)*: grafiek van de laatste 24 uur (ESP8266) of 7 dagen (ESP32), trend en CSV-download, zonder server of cloud.
-- **Optionele extra's** *(testversie, standaard uit)*: een reserve-WiFi, direct melden aan de server bij te koud of te warm, de gezondheid van het bordje meesturen, updates klaarzetten [vanuit je portal](docs/portal-koppeling.md) en uitlezen met [Home Assistant](docs/home-assistant.md).
+- **Optionele extra's** *(testversie, standaard uit)*: een reserve-WiFi, direct melden aan de server bij te koud of te warm, de gezondheid van het bordje meesturen, een statuslampje, een tweede DS18B20, instellingen en updates [vanuit je portal](docs/portal-koppeling.md) en uitlezen met [Home Assistant](docs/home-assistant.md).
 - **Veilige API-koppeling:** HTTP en HTTPS met strikte TLS-certificaatvalidatie, configureerbare server/API-instellingen, fail-closed HMAC-ondertekening, retry-backoff, een optionele buffer voor metingen tijdens storingen en Sensor Portal / v1 JSON-compatibiliteit.
 - **Beveiliging & beheer:** WPA2-setuphotspot met uniek USB-wachtwoord, verplicht beheerwachtwoord met brute-forcebeperking (HTTP Digest: het wachtwoord gaat niet leesbaar over het netwerk), webinterface zonder externe bestanden (licht en donker) en veilige config export/import zonder geheimen.
 - **OTA-updates:** controleert op nieuwe `stable`- of `beta`-releases (alleen melden; installeren gebeurt pas als jij dat vraagt), met controle van een digitale handtekening (ECDSA P-256) vóór installatie en automatisch terugdraaien op ESP32. De ESP8266 haalt de firmware in kleine stukken op en gaat na een onderbreking verder.

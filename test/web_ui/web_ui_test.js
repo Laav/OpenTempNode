@@ -12,7 +12,7 @@ const html = source.split('R"HTML(')[1].split(')HTML"')[0];
 
 const baseStatus = {
   device_name: 'Serre', device_id: '1', chip_id: '123456', mac: '00:11:22:33:44:55', hardware_type: 'esp32',
-  mdns_name: '', firmware_version: 'OTN-1.5.5', ip: '192.168.1.50', uptime_sec: 1000, free_heap: 1, max_alloc: 1, heap_frag: 0,
+  mdns_name: '', firmware_version: 'OTN-1.5.5', server_epoch: 1798455600, last_send_epoch: 1798455500, ntp_synced: true, rssi: -60, hw_rollback: true, ip: '192.168.1.50', uptime_sec: 1000, free_heap: 1, max_alloc: 1, heap_frag: 0,
   sensor_ok: true, sensor_status: 'OK', has_reading: true, temp_c: 21.5, raw_temp_c: 21.5, temp_min: 20, temp_max: 22,
   valid_reads: 3, temp_errors: 0, wifi_connected: true, ip_ok: true, wifi_status: 'Verbonden', wifi_phase: 'connected',
   wifi_mode: 'sta', wifi_dhcp: 'ok', wifi_test: 'none', reached_via: 'network', ap_active: false, ap_reason: 'none',
@@ -22,7 +22,10 @@ const baseStatus = {
 const baseConfig = {
   device_name: 'Serre', device_id: '1', sensor_type: 'ds18b20', wifi_ssid: 'Thuis', wifi_password_set: true,
   api_host: 'meting.example.org', api_https: true, admin_password_set: true, admin_user: 'admin', interval_sec: 900,
-  dns_external: false, dns_server_1: '9.9.9.9', dns_server_2: '149.112.112.112',
+  dns_external: false, dns_server_1: '9.9.9.9', dns_server_2: '149.112.112.112', api_enabled: true, api_port: 443,
+  api_path: '/meting', timeout_sec: 15, wifi2_enabled: false, wifi2_ssid: '', health_enabled: false, sensor2_id: '',
+  portal_updates_enabled: false, portal_config_enabled: false, limits_enabled: false, limit_min_c: 5, limit_max_c: 40,
+  reading_api_enabled: false, onewire_pin: 4, temp_offset_c: 0, led_enabled: false, led_pin: 2,
 };
 const courseOf = (temps, more = {}) => ({
   slot_sec: 900, capacity: 96, interval_sec: 900, current_slot_age_sec: 300, second: '', temp_centi: temps, second_deci: [], ...more,
@@ -31,7 +34,7 @@ const courseOf = (temps, more = {}) => ({
 async function main() {
   const dev = {};
   const reset = () => Object.assign(dev, {
-    status: { ...baseStatus }, config: { ...baseConfig }, history: courseOf([]), setup: false, down: false, hang: false, calls: [], routes: {},
+    status: { ...baseStatus }, config: { ...baseConfig }, history: courseOf([]), setup: false, setupInfo: {}, down: false, hang: false, calls: [], saved: [], routes: {},
     overlap: 0, active: 0,
   });
   reset();
@@ -48,7 +51,7 @@ async function main() {
       dev.calls.push({ key, query: url.search, body });
       const send = (code, obj) => res.writeHead(code, { 'Content-Type': 'application/json' }).end(typeof obj === 'string' ? obj : JSON.stringify(obj));
       if (dev.routes[key]) return dev.routes[key](send, { url, body, req, res });
-      if (key === 'GET /api/setup/status') return send(200, { needs_admin_password: dev.setup, needs_wifi: dev.setup, device_name: 'Serre' });
+      if (key === 'GET /api/setup/status') return send(200, { needs_admin_password: dev.setup, needs_wifi: dev.setup, device_name: dev.setup ? 'OpenTempNode-123456' : 'Serre', ...dev.setupInfo });
       if (key === 'GET /api/status') {
         dev.overlap = Math.max(dev.overlap, ++dev.active);
         await new Promise(r => setTimeout(r, 30));
@@ -57,6 +60,12 @@ async function main() {
       }
       if (key === 'GET /api/history') return send(200, dev.history);
       if (key === 'GET /api/config') return send(200, dev.config);
+      if (key === 'POST /api/config') {
+        const sent = JSON.parse(body);
+        dev.saved.push(sent);
+        Object.assign(dev.config, sent);
+        return send(200, { message: 'Opgeslagen' });
+      }
       return send(404, { error: 'Niet gevonden' });
     });
   });
@@ -73,9 +82,13 @@ async function main() {
         ? { status: 'running', networks: [] }
         : { status: 'done', networks: [{ ssid: 'Net <b>1</b>', rssi: -50, encrypted: true, security: 'WPA2', channel: 6 }] });
       dev.routes['POST /api/setup'] = send => setTimeout(() => send(200, { message: 'ok', wifi_test: true }), 300);
+      dev.setupInfo = { sensor_type: 'ds18b20', sensor_ok: true, temp_c: 19.6 };
       await page.goto(base);
-      await page.click('text=Netwerken scannen >> visible=true');
-      await page.click('#setupScanList button');
+      assert.match(await page.innerText('#setupSensor'), /19,6/);
+      assert.equal(await page.inputValue('#setup_name'), '');
+      await page.fill('#setup_name', 'AED Dorpshuis');
+      await page.click('#p-setup >> text=Netwerken zoeken');
+      await page.click('#setupNets button');
       assert.equal(await page.inputValue('#setup_ssid'), 'Net <b>1</b>');
       await page.fill('#setup_pwd', 'geheim123');
       await page.fill('#setup_pwd2', 'geheim123');
@@ -86,7 +99,14 @@ async function main() {
       await page.fill('#setup_wifi_pwd', 'lang genoeg');
       await page.evaluate(() => { const b = document.getElementById('btnSetup'); b.click(); b.click(); });
       await page.waitForSelector('#setupDone:not(.hide)');
-      assert.equal(dev.calls.filter(c => c.key === 'POST /api/setup').length, 1);
+      const sent = dev.calls.filter(c => c.key === 'POST /api/setup');
+      assert.equal(sent.length, 1);
+      assert.deepEqual(JSON.parse(sent[0].body), { admin_password: 'geheim123', device_name: 'AED Dorpshuis', wifi_ssid: 'Net <b>1</b>', wifi_password: 'lang genoeg' });
+      // The button opens the page with the installation check
+      dev.setup = false;
+      dev.routes = { 'POST /api/sensor/read': send => send(200, { message: 'ok' }), 'POST /api/test-send': send => send(200, {}), 'GET /api/test-send/status': send => send(200, { done: true, ok: true }) };
+      await page.click('#btnSetupNext');
+      await page.waitForSelector('#checkEnd:has-text("Alles werkt")');
     },
     async 'setup: refused save shows the reason and keeps the input'(page) {
       dev.setup = true;
@@ -101,8 +121,8 @@ async function main() {
     },
     async 'outage: banner, automatic recovery, tab and input stay'(page) {
       await page.goto(base);
-      await page.waitForFunction(() => document.getElementById('hdrBadge').textContent === 'OK');
-      await page.click('nav >> text=Sensor');
+      await page.waitForSelector('#hdrMeta.ok');
+      await page.click('nav >> text=Instellingen');
       await page.fill('#device_name', 'Nieuwe naam');
       dev.down = true;
       await page.evaluate(() => poll());
@@ -110,36 +130,134 @@ async function main() {
       dev.down = false;
       await page.waitForSelector('#offline', { state: 'hidden', timeout: 15000 });
       assert.equal(await page.inputValue('#device_name'), 'Nieuwe naam');
-      assert.equal(await page.isVisible('#tab-api'), true);
+      assert.equal(await page.isVisible('#s-bordje'), true);
     },
-    async 'header: status and theme in one control'(page) {
-      const badge = () => page.evaluate(() => [document.getElementById('hdrBadge').textContent, document.getElementById('hdrBadge').className]);
-      await page.goto(base);
-      await page.waitForFunction(() => document.getElementById('hdrBadge').textContent === 'OK');
-      assert.deepEqual(await badge(), ['OK', 'hdr-stat s-ok']);
-      assert.equal(await page.innerText('#hdrMeta'), 'esp32 • OTN-1.5.5 • 192.168.1.50');
-      const before = await page.evaluate(() => effectiveTheme());
-      await page.click('#btnTheme');
-      const after = await page.evaluate(() => effectiveTheme());
-      assert.notEqual(after, before);
-      assert.equal(await page.getAttribute('#btnTheme', 'aria-label'), `Schakel naar ${after === 'dark' ? 'lichte' : 'donkere'} modus`);
+    async 'navigation: every page has its own address, back works on a phone'(page) {
       await page.setViewportSize({ width: 320, height: 640 });
-      dev.status.sensor_ok = false;
-      await page.evaluate(() => loadStatus());
-      assert.deepEqual(await badge(), ['Sensorfout', 'hdr-stat s-bad']);
-      assert.ok(await page.evaluate(() => document.querySelector('.hdr-ctl').getBoundingClientRect().right <= innerWidth));
-    },
-    async 'update status: a failed check is not shown as good'(page) {
-      const pill = () => page.evaluate(() => document.querySelector('#mOtaStat span').className);
       await page.goto(base);
-      await page.waitForFunction(() => document.querySelector('#mOtaStat span'));
-      assert.equal(await pill(), 'pill pill-mut');
-      dev.status.ota_message = 'Antwoord onvolledig ontvangen (0 B, code -10)';
+      await page.waitForSelector('#hdrMeta.ok');
+      await page.click('nav >> text=Instellingen');
+      await page.waitForSelector('#menu');
+      assert.equal(await page.isVisible('#s-bordje'), false);
+      for (const name of ['bordje', 'sensor', 'wifi', 'server', 'toegang']) {
+        await page.click(`#menu [href$=${name}]`);
+        await page.waitForSelector(`#s-${name}`);
+        assert.equal(await page.isVisible('#menu'), false);
+        await page.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true; }));
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name);
+        await page.goBack();
+        await page.waitForSelector('#menu');
+      }
+      await page.goto(`${base}#onderhoud`);
+      await page.waitForSelector('#p-onderhoud');
+      await page.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true; }));
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      // The unsaved mark only appears after a change, and goes away with it
+      await page.goto(`${base}#instellingen/server`);
+      await page.waitForSelector('#s-server');
+      assert.equal(await page.locator('#menu .dirty').count(), 0);
+      await page.fill('#api_host', 'anders.example.org');
+      assert.equal(await page.locator('#menu .dirty').count(), 1);
+      await page.fill('#api_host', 'meting.example.org');
+      assert.equal(await page.locator('#menu .dirty').count(), 0);
+    },
+    async 'overview: says what is wrong and where to fix it'(page) {
+      await page.goto(base);
+      await page.waitForSelector('#hdrMeta.ok');
+      assert.equal(await page.innerText('#hdrMeta'), 'Alles werkt');
+      assert.equal(await page.innerText('#sTemp'), '21,5 °C');
+      const before = await page.evaluate(() => document.documentElement.dataset.theme);
+      await page.click('#btnTheme');
+      assert.notEqual(await page.evaluate(() => document.documentElement.dataset.theme), before);
+      Object.assign(dev.status, { sensor_ok: false, sensor_status: 'Sensor niet gevonden' });
       await page.evaluate(() => loadStatus());
-      assert.equal(await pill(), 'pill pill-warn');
-      Object.assign(dev.status, { ota_message: 'Up-to-date', ota_latest_version: 'OTN-1.5.5' });
+      assert.equal(await page.innerText('#hdrMeta'), 'Sensor: Geen meting: Sensor niet gevonden');
+      await page.click('#chain >> text=Instellen');
+      await page.waitForSelector('#s-sensor');
+      Object.assign(dev.status, { sensor_ok: true, last_tx_error: 'HTTP 403' });
       await page.evaluate(() => loadStatus());
-      assert.equal(await pill(), 'pill pill-ok');
+      assert.equal(await page.innerText('#hdrMeta'), 'Server: HTTP 403');
+      Object.assign(dev.status, { last_tx_error: '', limit_state: 'high' });
+      await page.evaluate(() => loadStatus());
+      assert.equal(await page.getAttribute('#hdrMeta', 'class'), 'warn');
+      Object.assign(dev.status, { limit_state: '' });
+      dev.config.api_enabled = false;
+      await page.evaluate(async () => { await loadCfg(); await loadStatus(); });
+      assert.equal(await page.innerText('#hdrMeta'), 'Nog niet volledig ingesteld');
+    },
+    async 'installation check: every link gets its own verdict'(page) {
+      const marks = () => page.evaluate(() => [...document.querySelectorAll('#checks .mark')].map(m => m.className.slice(5)));
+      let result = { done: true, ok: false, message: 'De server weigert de sleutel (HTTP 401)' };
+      dev.routes['POST /api/sensor/read'] = send => send(200, { message: 'ok' });
+      dev.routes['POST /api/test-send'] = send => send(200, {});
+      dev.routes['GET /api/test-send/status'] = send => send(200, result);
+      await page.goto(`${base}#controle`);
+      await page.waitForSelector('#checkEnd:has-text("Nog niet klaar")');
+      assert.deepEqual(await marks(), ['ok', 'ok', 'bad']);
+      assert.match(await page.innerText('#checks'), /HTTP 401/);
+      result = { done: true, ok: true };
+      await page.click('#btnCheck');
+      await page.waitForSelector('#checkEnd:has-text("Alles werkt")');
+      assert.deepEqual(await marks(), ['ok', 'ok', 'ok']);
+      dev.config.api_enabled = false;
+      dev.status.sensor_ok = false;
+      const sent = dev.calls.filter(c => c.key === 'POST /api/test-send').length;
+      await page.evaluate(() => loadCfg());
+      await page.click('#btnCheck');
+      await page.waitForSelector('#checkEnd:has-text("Nog niet klaar")');
+      assert.deepEqual(await marks(), ['bad', 'ok', 'off']);
+      assert.equal(dev.calls.filter(c => c.key === 'POST /api/test-send').length, sent);
+    },
+    async 'board: LED and second sensor are optional'(page) {
+      dev.status.sensors_found = '28AA000000000001 28AA000000000002';
+      dev.routes['POST /api/find'] = send => send(200, { message: 'Het lampje knippert' });
+      await page.goto(`${base}#instellingen/bordje`);
+      await page.waitForSelector('#s-bordje');
+      assert.equal(await page.isChecked('#led_enabled'), false);
+      assert.equal(await page.isVisible('#led_pin'), false);
+      await page.check('#led_enabled');
+      await page.fill('#led_pin', '');
+      await page.click('#s-bordje [type=submit]');
+      await page.waitForSelector('#msg.bad:has-text("van 0 tot en met 48")');
+      await page.fill('#led_pin', '5');
+      await page.click('#s-bordje [type=submit]');
+      await page.waitForFunction(() => _cfg.led_enabled);
+      assert.deepEqual(dev.saved, [{ led_enabled: true, led_pin: 5 }]);
+      await page.click('#s-bordje >> text=Zoek dit bordje');
+      await page.waitForSelector('#msg.ok:has-text("knippert")');
+      await page.evaluate(() => { location.hash = 'instellingen/sensor'; });
+      await page.selectOption('#sensor2_id', '28AA000000000002');
+      await page.click('#s-sensor [type=submit]');
+      await page.waitForFunction(() => _cfg.sensor2_id);
+      assert.deepEqual(dev.saved[1], { sensor2_id: '28AA000000000002' });
+      Object.assign(dev.status, { temp2_c: 6.75, sensor2_status: 'OK' });
+      await page.evaluate(() => loadStatus());
+      assert.equal(await page.evaluate(() => sSecond.textContent), '6,8 °C');
+      delete dev.status.temp2_c;
+      dev.status.sensor2_status = 'niet gevonden';
+      await page.evaluate(() => loadStatus());
+      assert.match(await page.innerText('#hdrMeta'), /Tweede sensor/);
+      await page.selectOption('#sensor_type', 'dht22');
+      assert.equal(await page.isVisible('#sensor2_id'), false);
+    },
+    async 'server: a pasted address fills in everything, interval in minutes'(page) {
+      await page.goto(`${base}#instellingen/server`);
+      await page.waitForSelector('#s-server');
+      await page.fill('#api_host', 'http://10.0.0.9:8080/in.php?x=1');
+      await page.press('#api_host', 'Tab');
+      await page.waitForSelector('text=Zonder HTTPS');
+      await page.click('#s-server [type=submit]');
+      await page.waitForFunction(() => _cfg.api_port === 8080);
+      assert.deepEqual(dev.saved[0], { api_host: '10.0.0.9', api_path: '/in.php?x=1', api_https: false, api_port: 8080 });
+      await page.evaluate(() => { location.hash = 'instellingen/sensor'; });
+      assert.equal(await page.inputValue('#interval_sec'), '15');
+      await page.fill('#interval_sec', '10');
+      await page.click('#s-sensor [type=submit]');
+      await page.waitForFunction(() => _cfg.interval_sec === 600);
+      assert.deepEqual(dev.saved[1], { interval_sec: 600 });
+      await page.click('#s-sensor [type=submit]');
+      await page.waitForSelector('#msg:has-text("niets gewijzigd")');
+      assert.equal(dev.saved.length, 2);
     },
     async 'polling never overlaps'(page) {
       await page.goto(base);
@@ -147,21 +265,21 @@ async function main() {
       assert.equal(dev.overlap, 1);
     },
     async 'save: device does not answer'(page) {
-      await page.goto(base);
-      await page.click('nav >> text=Sensor');
-      await page.waitForFunction(() => document.getElementById('api_host').value !== '');
+      await page.goto(`${base}#instellingen/sensor`);
+      await page.waitForSelector('#s-sensor');
+      await page.fill('#interval_sec', '5');
       await page.evaluate(() => { const f = api; api = (u, o) => f(u, o, 500); });
       dev.hang = true;
-      await page.click('text=Instellingen opslaan >> visible=true');
+      await page.click('#s-sensor [type=submit]');
       await page.waitForSelector('#msg:has-text("niet op tijd")');
-      assert.equal(await page.isEnabled('text=Instellingen opslaan >> visible=true'), true);
+      assert.equal(await page.isEnabled('#s-sensor [type=submit]'), true);
     },
     async 'save: cut off answer is not a success'(page) {
       dev.routes['POST /api/config'] = send => send(200, '{"message":"Config');
-      await page.goto(base);
-      await page.click('nav >> text=Sensor');
-      await page.waitForFunction(() => document.getElementById('api_host').value !== '');
-      await page.click('text=Instellingen opslaan >> visible=true');
+      await page.goto(`${base}#instellingen/sensor`);
+      await page.waitForSelector('#s-sensor');
+      await page.fill('#interval_sec', '5');
+      await page.click('#s-sensor [type=submit]');
       await page.waitForSelector('#msg.bad:has-text("niet compleet")');
     },
     async 'wifi: failed test is explained and can be forced'(page) {
@@ -175,11 +293,11 @@ async function main() {
         send(200, { message: 'Opgeslagen.', wifi_test: !force });
       };
       await page.goto(base);
-      await page.click('nav >> text=Netwerk');
+      await page.evaluate(() => { location.hash = 'instellingen/wifi'; });
       await page.waitForFunction(() => document.getElementById('wifi_ssid').value === 'Thuis');
       await page.fill('#wifi_ssid', 'Ander');
       await page.fill('#wifi_password', 'wachtwoord1');
-      await page.click('text=Testen en opslaan');
+      await page.click('#s-wifi [type=submit]');
       await page.waitForSelector('#netInfo:has-text("wachtwoord geweigerd")', { timeout: 15000 });
       assert.equal(await page.inputValue('#wifi_ssid'), 'Ander');
       await page.click('#btnCloseTest');
@@ -193,9 +311,10 @@ async function main() {
     },
     async 'wifi: too long name in bytes is stopped in the page'(page) {
       await page.goto(base);
-      await page.click('nav >> text=Netwerk');
+      await page.waitForSelector('#hdrMeta.ok');
+      await page.evaluate(() => { location.hash = 'instellingen/wifi'; });
       await page.fill('#wifi_ssid', 'é'.repeat(20));
-      await page.click('text=Testen en opslaan');
+      await page.click('#s-wifi [type=submit]');
       await page.waitForSelector('#msg:has-text("te lang")');
       assert.equal(dev.calls.some(c => c.key === 'POST /api/config'), false);
     },
@@ -208,17 +327,16 @@ async function main() {
       await page.waitForSelector('#netInfo:has-text("http://192.168.1.50/")');
     },
     async 'dns: opt-in with Quad9 filled in'(page) {
-      dev.routes['POST /api/config'] = send => { dev.config.dns_external = true; send(200, { message: 'ok', wifi_test: false }); };
       await page.goto(base);
-      await page.click('nav >> text=Netwerk');
+      await page.evaluate(() => { location.hash = 'instellingen/wifi'; });
       await page.waitForFunction(() => document.getElementById('wifi_ssid').value === 'Thuis');
+      await page.click('#s-wifi summary');
       assert.equal(await page.isChecked('#dns_external'), false);
       await page.check('#dns_external');
       assert.equal(await page.inputValue('#dns_server_1'), '9.9.9.9');
-      await page.click('text=DNS opslaan');
+      await page.click('#s-wifi [type=submit]');
       await page.waitForSelector('#msg.ok');
-      assert.deepEqual(JSON.parse(dev.calls.find(c => c.key === 'POST /api/config').body),
-        { dns_external: true, dns_server_1: '9.9.9.9', dns_server_2: '149.112.112.112' });
+      assert.deepEqual(dev.saved, [{ dns_external: true }]);
     },
     async 'course: empty, one point, line, gap and trend'(page) {
       const text = id => page.evaluate(i => document.getElementById(i).textContent.trim(), id);
@@ -232,14 +350,14 @@ async function main() {
       await reload(courseOf([2150]));
       assert.equal(await page.isVisible('#hEmpty'), false);
       assert.equal(await text('hStat'), 'Laagste 21,5 °C Gemiddeld 21,5 °C Hoogste 21,5 °C');
-      assert.equal(await page.isVisible('#sTrend'), false);
+      assert.equal(await text('sWhen').then(t => /graad|gelijk|stijgt/.test(t)), false);
       // One missed quarter is bridged, an outage is not
       await reload(courseOf([2000, null, 2000, 2010, 2020, 2030, 2040, 2050, 2060, 2070]));
       assert.equal(await moves(), 1);
-      assert.equal(await text('sTrend'), '↗ 0,4 °C per uur');
+      assert.match(await text('sWhen'), /stijgt 0,4 °C per uur/);
       await reload(courseOf([2000, 2000, null, null, null, null, -550, -550, -550, -550, -550, -550, -550, -550, -550, -550]));
       assert.equal(await moves(), 2);
-      assert.equal(await text('sTrend'), '→ stabiel');
+      assert.match(await text('sWhen'), /blijft gelijk/);
       assert.match(await text('hStat'), /^Laagste -5,5 °C/);
       // Keyboard and pointer show one point
       await page.focus('#hPlot');
@@ -288,27 +406,22 @@ async function main() {
       assert.equal(asked(), 2);
       assert.equal(await page.isVisible('#hPlot'), true);
     },
-    async 'extras: off by default, limits checked and shown'(page) {
-      Object.assign(dev.config, { limits_enabled: false, reading_api_enabled: false, limit_min_c: 5, limit_max_c: 40 });
-      dev.routes['POST /api/config'] = (send, { body }) => { Object.assign(dev.config, JSON.parse(body)); send(200, { message: 'ok' }); };
-      await page.goto(base);
-      await page.click('nav >> text=Sensor');
-      await page.waitForFunction(() => document.getElementById('api_host').value !== '');
+    async 'limits: off by default, checked before saving'(page) {
+      await page.goto(`${base}#instellingen/sensor`);
+      await page.waitForSelector('#s-sensor');
       assert.equal(await page.isChecked('#limits_enabled'), false);
-      assert.equal(await page.isChecked('#reading_api_enabled'), false);
       assert.equal(await page.isVisible('#limit_min_c'), false);
       await page.check('#limits_enabled');
       await page.fill('#limit_max_c', '');
-      await page.click("text=Extra's opslaan");
-      await page.waitForSelector('#msg.bad:not(.hide)');
-      assert.equal(dev.config.limits_enabled, false);
+      await page.click('#s-sensor [type=submit]');
+      await page.waitForSelector('#msg.bad:has-text("Warmer dan")');
+      assert.equal(dev.saved.length, 0);
       await page.fill('#limit_max_c', '35.5');
-      await page.click("text=Extra's opslaan");
-      await page.waitForSelector('#msg.ok:not(.hide)');
-      assert.deepEqual([dev.config.limits_enabled, dev.config.limit_min_c, dev.config.limit_max_c, dev.config.reading_api_enabled], [true, 5, 35.5, false]);
-      dev.status.limit_state = 'high';
-      await page.evaluate(() => loadStatus());
-      assert.deepEqual(await page.evaluate(() => [hdrBadge.textContent, hdrBadge.className]), ['Te warm', 'hdr-stat s-warn']);
+      await page.click('#s-sensor [type=submit]');
+      await page.waitForSelector('#msg.ok');
+      assert.deepEqual(dev.saved, [{ limits_enabled: true, limit_max_c: 35.5 }]);
+      await page.evaluate(() => { location.hash = 'instellingen/toegang'; });
+      assert.equal(await page.isChecked('#reading_api_enabled'), false);
     },
     async 'spare WiFi: opt-in, checked, and absent from the diagnosis'(page) {
       dev.routes['POST /api/config'] = (send, { body }) => {
@@ -317,28 +430,28 @@ async function main() {
         send(200, { message: 'ok' });
       };
       await page.goto(base);
-      await page.click('nav >> text=Netwerk');
+      await page.evaluate(() => { location.hash = 'instellingen/wifi'; });
       await page.waitForFunction(() => document.getElementById('wifi_ssid').value === 'Thuis');
       assert.equal(await page.isChecked('#wifi2_enabled'), false);
       assert.equal(await page.isVisible('#wifi2_ssid'), false);
       await page.check('#wifi2_enabled');
-      await page.click('text=Reserve-WiFi opslaan');
+      await page.click('#s-wifi [type=submit]');
       await page.waitForSelector('#msg.bad:not(.hide)');
       await page.fill('#wifi2_ssid', 'BuurmanGast');
       await page.fill('#wifi2_password', 'kort');
-      await page.click('text=Reserve-WiFi opslaan');
+      await page.click('#s-wifi [type=submit]');
       await page.waitForSelector('#msg:has-text("8 tot 63")');
-      assert.equal(dev.config.wifi2_enabled, undefined);
+      assert.equal(dev.config.wifi2_enabled, false);
       await page.fill('#wifi2_password', 'reserve-geheim');
-      await page.click('text=Reserve-WiFi opslaan');
+      await page.click('#s-wifi [type=submit]');
       await page.waitForSelector('#msg.ok:not(.hide)');
       assert.deepEqual([dev.config.wifi2_enabled, dev.config.wifi2_ssid], [true, 'BuurmanGast']);
       await page.waitForFunction(() => document.getElementById('wifi2_password').value === '');
-      assert.match(await page.innerText('#wifi2PwdHint'), /ingesteld/);
+      assert.match(await page.innerText('[data-secret=wifi2_password]'), /Ingesteld/);
       dev.status.wifi_spare = true;
       dev.status.logs = [{ up: 5, ep: 0, lvl: 'INF', msg: 'verbonden met BuurmanGast' }];
       await page.evaluate(() => loadStatus());
-      assert.equal(await page.evaluate(() => cmWifi.textContent), 'Reserve-WiFi');
+      assert.match(await page.evaluate(() => chain.textContent), /reservenetwerk BuurmanGast/);
       const [file] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => exportDiag())]);
       const text = fs.readFileSync(await file.path(), 'utf8');
       assert.equal(text.includes('BuurmanGast'), false);
@@ -346,53 +459,43 @@ async function main() {
     },
     async 'portal options: off by default, warning without rollback'(page) {
       dev.status.hw_rollback = false;
-      dev.routes['POST /api/config'] = (send, { body }) => { Object.assign(dev.config, JSON.parse(body)); send(200, { message: 'ok' }); };
-      await page.goto(base);
-      await page.waitForFunction(() => _last && document.getElementById('api_host').value !== '');
-      await page.click('nav >> text=Onderhoud');
-      assert.equal(await page.isChecked('#portal_updates_enabled'), false);
+      await page.goto(`${base}#instellingen/server`);
+      await page.waitForSelector('#s-server');
+      await page.waitForFunction(() => _last);
+      const boxes = ['health_enabled', 'portal_config_enabled', 'portal_updates_enabled'];
+      for (const id of boxes) assert.equal(await page.isChecked(`#${id}`), false, id);
       assert.equal(await page.isVisible('#portalUpdRisk'), true);
-      await page.check('#portal_updates_enabled');
-      await page.click('#tab-maint >> text=Instellingen opslaan');
-      await page.waitForSelector('#msg.ok:not(.hide)');
-      assert.equal(dev.config.portal_updates_enabled, true);
-      Object.assign(dev.status, { hw_rollback: true });
-      await page.evaluate(async () => { await loadStatus(); });
+      for (const id of boxes) await page.check(`#${id}`);
+      await page.click('#s-server [type=submit]');
+      await page.waitForSelector('#msg.ok');
+      assert.deepEqual(dev.saved, [{ health_enabled: true, portal_config_enabled: true, portal_updates_enabled: true }]);
+      dev.status.hw_rollback = true;
+      await page.evaluate(() => loadStatus());
       assert.equal(await page.isVisible('#portalUpdRisk'), false);
       dev.status.ota_supported = false;
-      await page.evaluate(async () => { await loadStatus(); });
+      await page.evaluate(() => loadStatus());
       assert.equal(await page.isVisible('#portal_updates_enabled'), false);
-      await page.click('nav >> text=Sensor');
-      assert.equal(await page.isChecked('#health_enabled'), false);
-      await page.check('#health_enabled');
-      await page.click("text=Extra's opslaan");
-      await page.waitForFunction(() => !_busy.save);
-      assert.equal(dev.config.health_enabled, true);
     },
     async 'name on the network: only where supported'(page) {
-      await page.goto(base);
+      await page.goto(`${base}#instellingen/bordje`);
       await page.waitForFunction(() => _last);
-      await page.click('nav >> text=Netwerk');
-      assert.equal(await page.isVisible('#mdnsCard'), false);
+      assert.equal(await page.isVisible('#mdns_enabled'), false);
       Object.assign(dev.status, { mdns_supported: true, mdns_name: 'serre.local' });
       dev.config.mdns_enabled = true;
-      dev.routes['POST /api/config'] = (send, { body }) => { Object.assign(dev.config, JSON.parse(body)); send(200, { message: 'ok' }); };
       await page.evaluate(async () => { await loadStatus(); await loadCfg(); });
       assert.match(await page.innerText('#mdnsNow'), /http:\/\/serre\.local\//);
       await page.uncheck('#mdns_enabled');
-      await page.click('#mdnsCard button');
-      await page.waitForSelector('#msg.ok:not(.hide)');
+      await page.click('#s-bordje [type=submit]');
+      await page.waitForSelector('#msg.ok');
       assert.equal(dev.config.mdns_enabled, false);
-      assert.equal(await page.isChecked('#mdns_enabled'), false);
     },
     async 'update check waits while the device is busy'(page) {
       let n = 0;
       dev.routes['GET /api/ota/check'] = send => ++n < 2 ? send(409, { error: 'bezig' })
-        : send(200, { current_version: 'OTN-1.5.5', channel: 'stable', latest_version: 'OTN-1.5.5', message: 'Up-to-date' });
-      await page.goto(base);
-      await page.click('nav >> text=Onderhoud');
+        : send(200, { current_version: 'OTN-1.5.5', channel: 'stable', latest_version: 'OTN-1.5.5', message: 'Up-to-date' }, Object.assign(dev.status, { ota_message: 'Up-to-date' }));
+      await page.goto(`${base}#onderhoud`);
       await page.click('text=Nu controleren');
-      await page.waitForSelector('#updOut:has-text("Up-to-date")', { timeout: 15000 });
+      await page.waitForSelector('#mOta:has-text("Up-to-date")', { timeout: 15000 });
     },
     async 'upload: refused, lost and successful'(page) {
       const file = { name: 'opentempnode-esp32dev.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(100000, 1) };
@@ -406,8 +509,9 @@ async function main() {
         return undefined;
       };
       await page.goto(base);
+      await page.waitForFunction(() => _last);
       await page.click('nav >> text=Onderhoud');
-      await page.waitForFunction(() => window._admSet === true);
+      await page.click('text=Zelf een bestand installeren');
       await page.setInputFiles('#otaFile', file);
       await page.click('#btnUploadOta');
       await page.waitForSelector('#msg.bad:has-text("handtekening ongeldig")');
@@ -418,13 +522,13 @@ async function main() {
       await page.click('#btnUploadOta');
       await page.waitForSelector('#offline:has-text("herstart")');
       await page.waitForSelector('#msg.ok:has-text("naar OTN-1.5.6")', { timeout: 20000 });
-      assert.equal(await page.isVisible('#tab-maint'), true);
+      assert.equal(await page.isVisible('#p-onderhoud'), true);
     },
     async 'diagnostics contain no private data'(page) {
       Object.assign(dev.status, { nieuw_veld: 'geheim' });
       await page.goto(base);
-      await page.click('nav >> text=Systeem');
-      await page.waitForFunction(() => document.getElementById('api_host').value !== '');
+      await page.waitForFunction(() => _last);
+      await page.click('nav >> text=Onderhoud');
       const [download] = await Promise.all([page.waitForEvent('download'), page.click('text=Diagnose downloaden')]);
       const text = fs.readFileSync(await download.path(), 'utf8');
       for (const secret of ['Serre', '10.0.0.7', '192.168', '123456', '00:11:22', 'geheim', 'Thuis', 'example.org']) {

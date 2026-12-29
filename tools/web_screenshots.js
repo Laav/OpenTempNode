@@ -13,13 +13,14 @@ const version = read('platformio.ini').match(/^fw_version\s*=\s*(\S+)/m)[1];
 const now = 1798455600;  // 28-12-2026 12:00 in Amsterdam
 
 const status = {
-  device_name: 'OpenTempNode-Demo', device_id: '12345678', chip_id: '12345678', mac: 'AA:BB:CC:DD:EE:FF',
+  device_name: 'AED Dorpshuis', device_id: '12345678', chip_id: '12345678', mac: 'AA:BB:CC:DD:EE:FF',
   hardware_type: 'esp8266-nodemcu', firmware_version: version, partition: 'esp8266-single-ota', hw_rollback: false,
   ip: '192.168.1.42', ip_ok: true, server_epoch: now, uptime_sec: 94235, reset_reason: 'Software/System restart',
   free_heap: 27264, min_free_heap: 25400, max_alloc: 21232, min_max_alloc: 17776, heap_frag: 20,
   has_reading: true, temp_c: 20, raw_temp_c: 20.4, temp_offset_c: -0.4, temp_min: 17.2, temp_max: 21.5,
   valid_reads: 142, temp_errors: 0, sensor_ok: true, sensor_status: 'OK', sensor_type: 'ds18b20',
-  sensor_addr: '28FF1234567890AB', onewire_pin: 13, last_read_epoch: now - 240, last_send_epoch: now - 238,
+  sensor_addr: '28FF1234567890AB', sensors_found: '28FF1234567890AB 28FF1234567890CD',
+  sensor2_status: 'OK', temp2_c: 6.8, onewire_pin: 13, last_read_epoch: now - 240, last_send_epoch: now - 238,
   next_measurement_sec: 660, missed_measurements: 0, last_http_status: 200, last_tls: true, last_mfln: true,
   api_reachability: 'reachable', tls_status: 'ok', tx_ok: 142, tx_fail: 0, last_tx_error: '',
   wifi_connected: true, wifi_status: 'Verbonden', wifi_phase: 'connected', wifi_mode: 'sta', wifi_dhcp: 'ok',
@@ -42,7 +43,8 @@ const config = {
   ota_check_enabled: true, ota_check_days: 21, ota_channel: 'stable', ntp_server_1: 'pool.ntp.org',
   ntp_server_2: 'time.cloudflare.com', dns_external: false, dns_server_1: '9.9.9.9', dns_server_2: '149.112.112.112',
   limits_enabled: true, limit_min_c: 5, limit_max_c: 40, reading_api_enabled: false,
-  wifi2_enabled: false, health_enabled: true, portal_updates_enabled: false,
+  sensor2_id: '28FF1234567890CD', led_enabled: true, led_pin: 2, buffer_enabled: true, portal_config_enabled: true,
+  wifi2_enabled: false, wifi2_ssid: '', health_enabled: true, portal_updates_enabled: false,
 };
 
 // A day in a living room: cool night, heating at seven and at five, a window open for a while
@@ -54,8 +56,9 @@ function demoTemp(hour) {
   return t0 + (t1 - t0) * x * x * (3 - 2 * x) + 0.04 * Math.sin(hour * 9) * Math.sin(hour * 2.3);
 }
 const history = {
-  slot_sec: 900, capacity: 96, interval_sec: 900, current_slot_age_sec: 235, second: '', second_deci: [],
+  slot_sec: 900, capacity: 96, interval_sec: 900, current_slot_age_sec: 235, second: 'temperature_2',
   temp_centi: Array.from({ length: 96 }, (_, i) => Math.round(demoTemp((((12 - (95 - i) / 4) % 24) + 24) % 24) * 100)),
+  second_deci: Array.from({ length: 96 }, (_, i) => Math.round(68 + 14 * Math.sin((i - 20) / 15.3))),
 };
 
 async function main() {
@@ -74,8 +77,11 @@ async function main() {
         '/api/setup/status': {
           needs_admin_password: setup, needs_wifi: setup, device_name: status.device_name,
           hardware_type: status.hardware_type, firmware_version: version,
+          ...(setup && { sensor_type: 'ds18b20', sensor_ok: true, temp_c: 19.6, device_name: 'OpenTempNode-12345678' }),
         },
         '/api/wifi/scan': { status: 'done', networks: [] },
+        '/api/sensor/read': { message: 'ok' }, '/api/test-send': { message: 'ok' },
+        '/api/test-send/status': { pending: false, done: true, ok: true, message: 'ok' },
       };
       if (url.hostname !== 'otn.test') return route.abort();
       if (url.pathname === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
@@ -86,24 +92,27 @@ async function main() {
   }
   const save = (page, name) => page.screenshot({ path: path.join(out, name) });
 
-  for (const [name, height, tab, theme] of [
-    ['01-status', 1330, 'status', 'light'], ['02-netwerk', 1230, 'wifi', 'light'], ['03-api-auth', 1850, 'api', 'light'],
-    ['04-systeem', 1100, 'sys', 'light'], ['05-onderhoud', 1180, 'maint', 'light'], ['07-hulp', 1040, 'help', 'light'],
-    ['09-status-donker', 1330, 'status', 'dark'],
+  const ready = page => page.waitForFunction(() => document.querySelector('#hdrMeta.ok') && document.querySelector('#hPlot path'));
+  for (const [name, height, hash, theme] of [
+    ['01-overzicht', 880, 'overzicht', 'light'], ['02-instellingen', 760, 'instellingen/bordje', 'light'],
+    ['03-sensor', 1080, 'instellingen/sensor', 'light'], ['04-server', 1040, 'instellingen/server', 'light'],
+    ['05-onderhoud', 1360, 'onderhoud', 'light'], ['07-controle', 480, 'controle', 'light'],
+    ['09-overzicht-donker', 880, 'overzicht', 'dark'],
   ]) {
     const page = await open(1080, height, { theme });
     await page.goto('http://otn.test/');
-    await page.waitForFunction(() => document.getElementById('hdrBadge').textContent === 'OK' && document.querySelector('#hPlot path'));
-    await page.click(`#tabs [data-t=${tab}]`);
+    await ready(page);
+    await page.evaluate(h => { location.hash = h; }, hash);
+    if (hash === 'controle') await page.waitForSelector('#checkEnd:not(.hide)');
     await page.mouse.move(0, 0);
     await page.waitForTimeout(400);
     await save(page, `${name}.png`);
     await page.context().close();
   }
 
-  const setup = await open(1080, 720, { setup: true });
+  const setup = await open(1080, 1010, { setup: true });
   await setup.goto('http://otn.test/');
-  await setup.waitForSelector('#tab-setup:not(.hide)');
+  await setup.waitForSelector('#p-setup:not(.hide)');
   await save(setup, '08-eerste-setup.png');
 
   const flasher = await open(960, 1340);
@@ -116,11 +125,11 @@ async function main() {
   for (const theme of ['light', 'dark']) {
     const page = await open(390, 844, { theme });
     await page.goto('http://otn.test/');
-    await page.waitForFunction(() => document.getElementById('hdrBadge').textContent === 'OK' && document.querySelector('#hPlot path'));
+    await ready(page);
     shots.push(`data:image/png;base64,${(await page.screenshot()).toString('base64')}`);
   }
   const frame = await open(860, 900);
-  await frame.setContent(`<body style="margin:0;height:900px;display:flex;gap:32px;align-items:center;justify-content:center;background:#dfe6ee">
+  await frame.setContent(`<body style="margin:0;height:900px;display:flex;gap:32px;align-items:center;justify-content:center;background:#e4e6e1">
     ${shots.map(src => `<img src="${src}" width="380" style="border-radius:22px;box-shadow:0 10px 30px rgba(16,24,40,.18)">`).join('')}`);
   await frame.waitForFunction(() => [...document.images].every(i => i.complete));
   await save(frame, '10-mobiel.png');

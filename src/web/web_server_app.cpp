@@ -842,7 +842,7 @@ void WebServerApp::handlePostConfig() {
 
   // Require an existing admin password before changing the OTA manifest URL (prevents hijacking pull-OTA).
   if (candidate.otaManifestUrl != prevManifestUrl && configStore_.config().adminPassword.empty()) {
-    sendMessage(403, false, OTN_STR("Stel eerst een admin-wachtwoord in onder Onderhoud voordat je de OTA manifest-URL wijzigt"));
+    sendMessage(403, false, OTN_STR("Stel eerst een admin-wachtwoord in onder Instellingen, Toegang voordat je de OTA manifest-URL wijzigt"));
     return;
   }
 
@@ -1077,7 +1077,7 @@ void WebServerApp::handleOtaInstall() {
     return;
   }
   if (configStore_.config().adminPassword.empty()) {
-    sendMessage(403, false, OTN_STR("Stel eerst een admin-wachtwoord in onder Onderhoud voordat je firmware installeert"));
+    sendMessage(403, false, OTN_STR("Stel eerst een admin-wachtwoord in onder Instellingen, Toegang voordat je firmware installeert"));
     return;
   }
   if (!requireIdleNetwork()) return;
@@ -1135,7 +1135,7 @@ void WebServerApp::handleOtaUploadChunk() {
     }
     // Require admin password unconditionally (even during AP+STA fallback reachable on LAN).
     if (configStore_.config().adminPassword.empty()) {
-      otaError_ = OTN_STR("Stel eerst een admin-wachtwoord in onder Onderhoud voordat je firmware uploadt");
+      otaError_ = OTN_STR("Stel eerst een admin-wachtwoord in onder Instellingen, Toegang voordat je firmware uploadt");
       return;
     }
     otaSplitter_.reset(new ota::FirmwareTrailerSplitter());
