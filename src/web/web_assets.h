@@ -115,7 +115,7 @@ code{font:.92em ui-monospace,Consolas,monospace}
 footer{padding-bottom:28px;font-size:.82rem;color:var(--mut)}
 @media(max-width:720px){
 header,main,footer{padding-left:16px;padding-right:16px}
-nav{width:calc(100% - 32px)}
+nav{width:calc(100% - 32px);gap:0 18px;flex-wrap:wrap}
 .box{padding:16px}
 .set{display:block}
 .set .menu a{border-left:0;border-top:1px solid var(--bdr-s);padding:13px 4px;background:none}
