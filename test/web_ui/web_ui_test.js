@@ -223,6 +223,7 @@ async function main() {
       await page.click('#s-bordje [type=submit]');
       await page.waitForFunction(() => _cfg.led_enabled);
       assert.deepEqual(dev.saved, [{ led_enabled: true, led_pin: 5 }]);
+      await page.click('#s-bordje summary');
       await page.click('#s-bordje >> text=Zoek dit bordje');
       await page.waitForSelector('#msg.ok:has-text("knippert")');
       await page.evaluate(() => { location.hash = 'instellingen/sensor'; });
@@ -445,26 +446,60 @@ async function main() {
       assert.equal(text.includes('BuurmanGast'), false);
       assert.equal(JSON.parse(text).wifi_spare, true);
     },
-    async 'portal options: off by default, warning without rollback'(page) {
+    async 'portal options: updates only on a board that can go back'(page) {
       dev.status.hw_rollback = false;
+      delete dev.config.portal_updates_enabled;
       await page.goto(`${base}#instellingen/server`);
       await page.waitForSelector('#s-server');
       await page.waitForFunction(() => _last);
-      const boxes = ['health_enabled', 'portal_config_enabled', 'portal_updates_enabled'];
-      for (const id of boxes) assert.equal(await page.isChecked(`#${id}`), false, id);
-      assert.equal(await page.isVisible('#portalUpdRisk'), true);
-      for (const id of boxes) await page.check(`#${id}`);
+      assert.equal(await page.isVisible('#portal_updates_enabled'), false);
+      for (const id of ['health_enabled', 'portal_config_enabled']) await page.check(`#${id}`);
       await page.click('#s-server [type=submit]');
       await page.waitForSelector('#msg.ok');
-      assert.deepEqual(dev.saved, [{ health_enabled: true, portal_config_enabled: true, portal_updates_enabled: true }]);
+      assert.deepEqual(dev.saved, [{ health_enabled: true, portal_config_enabled: true }]);
       assert.match(await page.innerText('[data-acc="1"]'), /wacht tot je server/);
       Object.assign(dev.status, { hw_rollback: true, server_accepts: 3 });
-      await page.evaluate(() => loadStatus());
-      assert.equal(await page.isVisible('#portalUpdRisk'), false);
+      dev.config.portal_updates_enabled = true;
+      await page.evaluate(async () => { await loadStatus(); await loadCfg(); });
+      assert.equal(await page.isChecked('#portal_updates_enabled'), true);
       assert.match(await page.innerText('[data-acc="2"]'), /verwerkt dit/);
-      dev.status.ota_supported = false;
-      await page.evaluate(() => loadStatus());
-      assert.equal(await page.isVisible('#portal_updates_enabled'), false);
+      assert.match(await page.innerText('[data-acc="4"]'), /wacht tot je server/);
+    },
+    async 'wifi: one search serves both networks'(page) {
+      dev.routes['GET /api/wifi/scan'] = send => send(200, { status: 'done', networks: [
+        { ssid: 'Net "1"', rssi: -50, encrypted: true, security: 'WPA2', channel: 6 }, { ssid: 'Buren', rssi: -85, encrypted: true, security: 'WPA2', channel: 1 }] });
+      await page.goto(`${base}#instellingen/wifi`);
+      await page.waitForFunction(() => document.getElementById('wifi_ssid').value === 'Thuis');
+      await page.click('#s-wifi >> text=Netwerken zoeken');
+      await page.click('#nets button:has-text("Buren (zwak)")');
+      assert.match(await page.innerText('#netPick'), /"Buren" gebruiken als:/);
+      await page.click('#netPick >> text=Reserve');
+      assert.equal(await page.isVisible('#netPick'), false);
+      assert.deepEqual(await page.evaluate(() => [wifi_ssid.value, wifi2_ssid.value, wifi2_enabled.checked, document.activeElement.id]),
+        ['Thuis', 'Buren', true, 'wifi2_password']);
+      await page.fill('#wifi2_password', ' reserve geheim ');
+      // Showing the password changes nothing about what is saved, and it is hidden again afterwards
+      await page.check('[data-show=wifi2_password]');
+      assert.equal(await page.getAttribute('#wifi2_password', 'type'), 'text');
+      assert.equal(await page.getAttribute('#wifi_password', 'type'), 'password');
+      await page.click('#s-wifi [type=submit]');
+      await page.waitForSelector('#msg.ok');
+      assert.deepEqual(dev.saved, [{ wifi2_enabled: true, wifi2_ssid: 'Buren', wifi2_password: ' reserve geheim ' }]);
+      await page.waitForFunction(() => wifi2_password.type === 'password' && !wifi2_password.value);
+      await page.click('#nets button:has-text("Net")');
+      await page.click('#netPick >> text=Gewone WiFi');
+      assert.deepEqual(await page.evaluate(() => [wifi_ssid.value, wifi2_ssid.value, document.activeElement.id]), ['Net "1"', 'Buren', 'wifi_password']);
+    },
+    async 'overview: next measurement and signal in plain words'(page) {
+      Object.assign(dev.status, { next_measurement_sec: 425, rssi: -84 });
+      await page.goto(base);
+      await page.waitForSelector('#hdrMeta.warn');
+      assert.equal(await page.innerText('#sNext'), 'Volgende meting over 7 min');
+      assert.match(await page.innerText('#chain'), /Zwak signaal, 192\.168\.1\.50\. Hang het bordje dichter bij de router\./);
+      assert.equal(/dBm/.test(await page.innerText('#p-overzicht')), false);
+      assert.equal(await page.getAttribute('#chain abbr', 'title'), '-84 dBm, 32%');
+      assert.match(await page.evaluate(() => facts.name && document.getElementById('facts').textContent), /WiFi-signaal-84 dBm, 32%/);
+      assert.equal(await page.isVisible('#p-overzicht >> text=Zoek dit bordje'), false);
     },
     async 'name on the network: only where supported'(page) {
       await page.goto(`${base}#instellingen/bordje`);

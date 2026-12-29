@@ -114,12 +114,14 @@ void AppController::begin() {
   if (otaPendingVerify_) {
     diag_.add(LogLevel::Warn, OTN_STR("OTA pending verify actief; wacht op health check"));
   }
-#if !defined(OTN_DISABLE_OTA)
+#if OTN_PORTAL_UPDATES
   std::string savedUpdate;
   if (hal::storageReadFile(defaults::kPortalUpdatePath, savedUpdate, 512)) {
     portalUpdate_.restore(savedUpdate, kFirmwareVersion, otaPendingVerify_);
     if (portalUpdate_.serialize() != savedUpdate) storePortalUpdate();
   }
+#else
+  if (hal::storageExists(defaults::kPortalUpdatePath)) hal::storageRemove(defaults::kPortalUpdatePath);
 #endif
   std::string savedConfig;
   if (hal::storageReadFile(defaults::kPortalConfigPath, savedConfig, 512)) portalConfig_.restore(savedConfig);
@@ -195,7 +197,7 @@ void AppController::begin() {
     info.bufferCapacity = static_cast<uint32_t>(buffer_.capacity());
     info.bufferDropped = buffer_.droppedCount();
     info.bufferWithoutTime = static_cast<uint32_t>(buffer_.countWithoutTime());
-    info.serverAccepts = portalConfig_.acceptBits();
+    info.serverAccepts = serverAccepts();
     info.otaPendingVerify = otaPendingVerify_;
     info.otaRolledBack = otaRolledBack_;
     return info;
@@ -280,6 +282,12 @@ void AppController::applyRuntimeConfig() {
     apiFingerprint_ = fingerprint;
     telemetry_.onApiSettingsChanged();
     if (portalConfig_.forgetAccepts()) storePortalConfig();
+#if OTN_PORTAL_UPDATES
+    if (!portalUpdate_.version().empty()) {  // Not a matter for another server
+      portalUpdate_ = ota::PortalUpdate();
+      hal::storageRemove(defaults::kPortalUpdatePath);
+    }
+#endif
     txSettingsObsolete_ = http_.busy();
   }
   applyBufferConfig();
@@ -287,7 +295,9 @@ void AppController::applyRuntimeConfig() {
   livePending_ = false;  // Measured again within 5 s with the new settings
   statusPending_ = false;
   statusQueued_ = false;
+#if OTN_PORTAL_UPDATES
   portalUpdate_.cancel();
+#endif
   portalRestartDue_ = false;
   nextLiveMs_ = millis();
   schedule_.start(millis(), 5000UL, cfg.intervalSec * 1000UL);
@@ -427,13 +437,13 @@ bool AppController::installUpdate(const OtaUpdateInfo& info, std::string& outErr
   return false;
 }
 
+#if OTN_PORTAL_UPDATES
 bool AppController::storePortalUpdate() {
   return hal::storageWriteFileAtomic(defaults::kPortalUpdatePath, nullptr, portalUpdate_.serialize());
 }
 
 // The server only names a version; the signed manifest of the configured channel must offer it.
 void AppController::maybeInstallPortalUpdate() {
-#if !defined(OTN_DISABLE_OTA)
   if (!portalUpdate_.due()) return;
   if (http_.busy() || livePending_ || pendingTestSend_ || radioReserved() || otaPendingVerify_ ||
       web_.restartPending() || network_.wifi().sessionActive(millis()) || !network_.isConnected() ||
@@ -471,8 +481,8 @@ void AppController::maybeInstallPortalUpdate() {
   portalUpdate_.written();
   storePortalUpdate();
   restartControlled(OTN_STR("Herstart naar ") + portalUpdate_.version(), LogLevel::Info);
-#endif
 }
+#endif  // OTN_PORTAL_UPDATES
 
 void AppController::maybeCheckForUpdate() {
   const auto& cfg = configStore_.config();
@@ -694,6 +704,15 @@ void AppController::sendNext() {
   if (buffer_.front(sample, txBufferSeq_)) startRequest(TxKind::Backlog, sample);
 }
 
+// A server that asked for an update before knows the field, whatever it says in "accepts".
+uint8_t AppController::serverAccepts() const {
+  uint8_t bits = portalConfig_.acceptBits();
+#if OTN_PORTAL_UPDATES
+  if (!portalUpdate_.version().empty()) bits |= PortalConfig::kUpdate;
+#endif
+  return bits;
+}
+
 // Describes the present, so it does not go along with older measurements. A server that did not say
 // that it knows these fields keeps getting the payload of 1.5.
 void AppController::addReports(CompatMeasurement& m) const {
@@ -713,8 +732,8 @@ void AppController::addReports(CompatMeasurement& m) const {
     h.spareWifi = network_.wifi().onSpare();
     h.sendFailures = telemetry_.status().failureCount;
   }
-#if !defined(OTN_DISABLE_OTA)
-  if (cfg.portalUpdatesEnabled) {
+#if OTN_PORTAL_UPDATES
+  if (cfg.portalUpdatesEnabled && (serverAccepts() & PortalConfig::kUpdate) != 0) {
     UpdateReport& u = m.update;
     u.enabled = true;
     u.channel = cfg.otaChannel;
@@ -814,7 +833,7 @@ void AppController::pollTransfer() {
     return;
   }
   telemetry_.completeRequest(*res, txKind_ == TxKind::Test || txKind_ == TxKind::Status);
-#if !defined(OTN_DISABLE_OTA)
+#if OTN_PORTAL_UPDATES
   if (configStore_.config().portalUpdatesEnabled && res->ok &&
       (txKind_ == TxKind::Live || txKind_ == TxKind::Status)) {
     portalUpdate_.onAnswer(res->body, res->tlsUsed, kFirmwareVersion, uptime::nowSeconds32());
@@ -868,7 +887,7 @@ void AppController::handlePortalAnswer(const HttpResponse& res) {
 void AppController::maybeRestartForPortal() {
   if (!portalRestartDue_) return;
   if (http_.busy() || livePending_ || pendingTestSend_ || radioReserved() || otaPendingVerify_ ||
-      web_.restartPending() || portalUpdate_.due() || network_.wifi().sessionActive(millis())) {
+      web_.restartPending() || portalUpdateDue() || network_.wifi().sessionActive(millis())) {
     return;
   }
   portalRestartDue_ = false;
@@ -1106,7 +1125,7 @@ void AppController::checkEsp32OtaHealth() {
   }
   if (hal::confirmOtaValid()) {
     otaPendingVerify_ = false;
-#if !defined(OTN_DISABLE_OTA)
+#if OTN_PORTAL_UPDATES
     if (portalUpdate_.state() == ota::PortalUpdate::State::Installing) {
       portalUpdate_.confirmed();
       storePortalUpdate();
@@ -1170,7 +1189,9 @@ void AppController::loop() {
   sendNext();
 
   updateLed();
+#if OTN_PORTAL_UPDATES
   maybeInstallPortalUpdate();
+#endif
   maybeRestartForPortal();
   maybeCheckForUpdate();
   checkEsp32OtaHealth();

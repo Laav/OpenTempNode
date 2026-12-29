@@ -95,7 +95,7 @@ Met de meetbuffer uit (standaard) is de payload gelijk aan die van `OTN-1.5.2`. 
 
 ## Gezondheid en updateverzoeken (`OTN-2.0.0`)
 
-Met twee vinkjes op het bordje (standaard uit) komen de velden `health` en `update` erbij, en kan de server in zijn antwoord om een update vragen. Zie [portal-koppeling.md](portal-koppeling.md).
+Meldt de server in zijn antwoord dat hij ze kent, dan komen de velden `health`, `config` en (alleen ESP32) `update` erbij. Zonder die melding verandert er niets. Zie [portal-koppeling.md](portal-koppeling.md).
 
 ## HTTP-headers
 

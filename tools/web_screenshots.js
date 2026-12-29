@@ -78,7 +78,9 @@ async function main() {
           hardware_type: status.hardware_type, firmware_version: version,
           ...(setup && { sensor_type: 'ds18b20', sensor_ok: true, temp_c: 19.6, device_name: 'OpenTempNode-12345678' }),
         },
-        '/api/wifi/scan': { status: 'done', networks: [] },
+        '/api/wifi/scan': { status: 'done', networks: [
+          { ssid: 'MijnWiFi', rssi: -64, encrypted: true, security: 'WPA2', channel: 6 },
+          { ssid: 'Gasten', rssi: -71, encrypted: true, security: 'WPA2', channel: 11 }] },
         '/api/sensor/read': { message: 'ok' }, '/api/test-send': { message: 'ok' },
         '/api/test-send/status': { pending: false, done: true, ok: true, message: 'ok' },
       };
@@ -94,7 +96,8 @@ async function main() {
   const ready = page => page.waitForFunction(() => document.querySelector('#hdrMeta.ok') && document.querySelector('#hPlot path'));
   for (const [name, height, hash, theme] of [
     ['01-overzicht', 880, 'overzicht', 'light'], ['02-instellingen', 760, 'instellingen/bordje', 'light'],
-    ['03-sensor', 1080, 'instellingen/sensor', 'light'], ['04-server', 1240, 'instellingen/server', 'light'],
+    ['03-sensor', 1080, 'instellingen/sensor', 'light'], ['04-server', 1040, 'instellingen/server', 'light'],
+    ['11-wifi', 900, 'instellingen/wifi', 'light'],
     ['05-onderhoud', 1360, 'onderhoud', 'light'], ['07-controle', 480, 'controle', 'light'],
     ['09-overzicht-donker', 880, 'overzicht', 'dark'],
   ]) {
@@ -103,6 +106,10 @@ async function main() {
     await ready(page);
     await page.evaluate(h => { location.hash = h; }, hash);
     if (hash === 'controle') await page.waitForSelector('#checkEnd:not(.hide)');
+    if (hash === 'instellingen/wifi') {
+      await page.click('#nets button, #s-wifi >> text=Netwerken zoeken');
+      await page.click('#nets button:has-text("Gasten")');
+    }
     await page.mouse.move(0, 0);
     await page.waitForTimeout(400);
     await save(page, `${name}.png`);

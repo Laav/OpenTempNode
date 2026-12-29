@@ -98,6 +98,16 @@ constexpr size_t kHistoryCapacity = 96;              // 24 hours; ESP8266 needs 
 #endif
 constexpr const char* kHistoryPath = "/history.dat";
 
+// Updates that the server lines up need a device that returns to the previous version by itself when
+// the new one does not start. The ESP8266 cannot: there it is left out completely.
+#if !defined(OTN_PORTAL_UPDATES)
+#if defined(OTN_TARGET_ESP8266) || defined(OTN_DISABLE_OTA)
+#define OTN_PORTAL_UPDATES 0
+#else
+#define OTN_PORTAL_UPDATES 1
+#endif
+#endif
+
 // Largest free block that still fits a TLS session (ESP32 update health check)
 constexpr uint32_t kOtaHealthMinMaxAlloc = 32768;
 

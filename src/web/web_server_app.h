@@ -64,7 +64,7 @@ struct RuntimeInfo {
   uint32_t bufferCapacity = 0;
   uint32_t bufferDropped = 0;
   uint32_t bufferWithoutTime = 0;
-  uint8_t serverAccepts = 0;  // PortalConfig::kHealth, kConfig
+  uint8_t serverAccepts = 0;  // PortalConfig::kHealth, kConfig, kUpdate
   bool otaPendingVerify = false;
   bool otaRolledBack = false;
 };

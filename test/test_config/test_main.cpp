@@ -517,7 +517,14 @@ void test_spare_wifi_and_portal_options() {
   TEST_ASSERT_TRUE(deserializeConfigJson("{\"device_name\":\"x\",\"wifi_ssid\":\"Thuis\"}", cfg, false, err, false));
   TEST_ASSERT_FALSE(cfg.wifi2Enabled);
   TEST_ASSERT_TRUE(cfg.healthEnabled);  // Only used once the server says it knows the field
-  TEST_ASSERT_FALSE(cfg.portalUpdatesEnabled);
+#if OTN_PORTAL_UPDATES
+  TEST_ASSERT_TRUE(cfg.portalUpdatesEnabled);
+  // A device that stored its choice keeps it
+  DeviceConfig stored;
+  initDefaultConfig(stored, "1");
+  TEST_ASSERT_TRUE(deserializeConfigJson("{\"device_name\":\"x\",\"portal_updates_enabled\":false}", stored, false, err, false));
+  TEST_ASSERT_FALSE(stored.portalUpdatesEnabled);
+#endif
 
   TEST_ASSERT_FALSE(deserializeConfigJson("{\"wifi2_enabled\":true}", cfg, true, err));
   TEST_ASSERT_FALSE(deserializeConfigJson("{\"wifi2_ssid\":\"R\",\"wifi2_password\":\"kort\"}", cfg, true, err));
@@ -548,7 +555,12 @@ void test_spare_wifi_and_portal_options() {
   TEST_ASSERT_TRUE(copy.wifi2Enabled);
   TEST_ASSERT_TRUE(copy.wifi2Password.empty());
   TEST_ASSERT_TRUE(copy.healthEnabled);
+#if OTN_PORTAL_UPDATES
   TEST_ASSERT_TRUE(copy.portalUpdatesEnabled);
+#else
+  // Ignored in a backup and in old settings, and gone after the next save
+  TEST_ASSERT_TRUE(json.find("portal_updates") == std::string::npos);
+#endif
 
   // Storage keeps everything
   TEST_ASSERT_TRUE(serializeConfigJson(cfg, json, true));

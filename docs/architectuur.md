@@ -2,7 +2,7 @@
 
 Clean-room C++ implementatie (MIT) zonder code uit `opendata-stuttgart/sensors-software`.
 
-## Structuur (bijgewerkt t/m `OTN-2.0.0`)
+## Structuur (bijgewerkt t/m `OTN-2.0.1`)
 
 - `src/app/`: Niet-blokkerende `millis()`-state machine, overflow-safe monotone `UptimeClock` (`uptime_clock.h`), lichtgewicht heap-watermark diagnostiek (`min_free_heap` / `min_max_alloc`), vast meetschema (`interval_scheduler.h`), asynchrone `Test API-verzending` (uitgevoerd vanuit `loop()`), watchdog, `serial_cmd.*` (`OTN?AP` → `OTN:AP {...}` alleen over USB-serieel; op `esp32s3` op zowel `Serial` als `Serial0`), loopstatistieken (`samples`, `min_micro`, `max_micro`), epoch-gebaseerde updatecontrole (`1–93` dagen met chip-id jitter, 6 uur retry bij fout, nooit automatisch installeren) en ESP32 OTA health-check.
   - Zie [Meten en verzenden](#meten-en-verzenden-otn-153) voor het meetschema en de meetbuffer.
@@ -116,7 +116,7 @@ Velden en regels staan in [portal-koppeling.md](portal-koppeling.md).
 - **Eerst weten of de server het kent:** `PortalConfig` onthoudt in `/portal.json` welke velden de server in `accepts` heeft genoemd. Zonder die melding is de payload gelijk aan die van `OTN-1.5`, ook met de vinkjes aan. Andere servergegevens wissen dit weer.
 - **Omvang** op de ESP8266: `health` voegt ongeveer 230 bytes toe aan een bericht van ruim 430 bytes, `config` ongeveer 45. Het geheugen daarvoor is alleen tijdens het opstellen en verzenden in gebruik.
 - **Gezondheid** (`health_enabled`): gaat mee met actuele metingen. Bij een sensorfout gaat er hooguit één bericht zonder meting per meetinterval uit. Dat telt niet mee voor de foutentellers of de geplande herstart.
-- **Updates** (`portal_updates_enabled`): `PortalUpdate` leest het verzoek uit het antwoord en bewaart de toestand in `/update.json`, vóór elke poging en vóór de herstart. Zo leidt firmware die vastloopt niet tot een eindeloze reeks pogingen. De installatie zelf gebruikt dezelfde controle van manifest, handtekening, SHA-256 en grootte als de knop *Installeer update*. Schrijven naar flash gebeurt alleen rond een verzoek. **Fabrieksinstellingen** wissen ook `/update.json`.
+- **Updates** (`portal_updates_enabled`, alleen ESP32 en ESP32-S3; `OTN_PORTAL_UPDATES` laat de functie op de ESP8266 weg): `PortalUpdate` leest het verzoek uit het antwoord en bewaart de toestand in `/update.json`, vóór elke poging en vóór de herstart. Zo leidt firmware die vastloopt niet tot een eindeloze reeks pogingen. De installatie zelf gebruikt dezelfde controle van manifest, handtekening, SHA-256 en grootte als de knop *Installeer update*. Schrijven naar flash gebeurt alleen rond een verzoek. **Fabrieksinstellingen** wissen ook `/update.json`.
 
 **mDNS** draait alleen op ESP32 en ESP32-S3. Op ESP8266 zou de responder geheugen kosten dat TLS nodig heeft.
 

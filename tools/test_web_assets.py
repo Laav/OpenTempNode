@@ -37,7 +37,7 @@ REQUIRED_SETTINGS = [
 REQUIRED_FUNCTIONS = [
     "loadStatus", "loadCfg", "saveCfg", "saveForm", "exportConfig", "importConfig", "runCheck",
     "sendTest", "testSend", "checkUpdate", "installOta", "uploadOta", "submitSetup", "wiring",
-    "scanInto", "exportDiag", "waitForRestart",
+    "scanInto", "pickNet", "exportDiag", "waitForRestart",
 ]
 
 

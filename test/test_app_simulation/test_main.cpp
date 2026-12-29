@@ -1078,9 +1078,14 @@ void startUpdateWorld(bool async, bool enabled) {
     lastUpdate.id = doc["update"]["id"] | "";
     return storeMeasurement(req);
   };
+#if OTN_PORTAL_UPDATES
   w.edit = [enabled](DeviceConfig& c) { c.portalUpdatesEnabled = enabled; };
+#else
+  (void)enabled;
+#endif
 }
 
+#if OTN_PORTAL_UPDATES
 void test_requested_update_is_installed_once_and_reported() {
   for (bool async : {false, true}) {
     startUpdateWorld(async, true);
@@ -1096,7 +1101,7 @@ void test_requested_update_is_installed_once_and_reported() {
   }
 }
 
-void test_update_request_is_ignored_by_default() {
+void test_update_request_is_ignored_when_off() {
   startUpdateWorld(true, false);
   runUntil(3 * kHour);
   TEST_ASSERT_EQUAL_UINT32(0, w.gets + w.pulls + w.restarts);
@@ -1149,6 +1154,31 @@ void test_server_cannot_get_around_the_signature() {
   TEST_ASSERT_EQUAL_UINT32(0, w.gets + w.pulls);
   TEST_ASSERT_EQUAL_STRING("https_required", lastUpdate.error.c_str());
 }
+
+// A server that does not know the field never sees it; one that asked for an update does.
+void test_update_report_waits_for_the_server() {
+  startUpdateWorld(true, true);
+  w.answer = "{\"ok\":true,\"accepts\":[\"health\",\"config\"]}";
+  runUntil(3 * kHour);
+  TEST_ASSERT_EQUAL_STRING("", lastUpdate.status.c_str());
+  w.answer = "{\"ok\":true,\"accepts\":[\"health\",\"config\",\"update\"]}";
+  runUntil(4 * kHour);
+  TEST_ASSERT_EQUAL_STRING("ready", lastUpdate.status.c_str());
+  TEST_ASSERT_EQUAL_UINT32(0, w.gets + w.pulls + w.restarts);
+}
+#else
+void test_update_request_does_nothing_on_this_device() {
+  startUpdateWorld(true, true);
+  w.answer = "{\"ok\":true,\"accepts\":[\"health\",\"config\",\"update\"],\"update\":{\"version\":\"OTN-9.8.7\",\"id\":\"17\"}}";
+  w.files[defaults::kPortalUpdatePath] = "{\"version\":\"OTN-9.8.7\",\"id\":\"17\",\"state\":1,\"attempts\":1}";
+  w.pressRestart = true;  // Left behind by 2.0.0
+  runUntil(kDay);
+  TEST_ASSERT_EQUAL_UINT32(0, w.gets + w.pulls);
+  TEST_ASSERT_EQUAL_UINT32(1, w.restarts);
+  TEST_ASSERT_EQUAL_STRING("", lastUpdate.status.c_str());
+  TEST_ASSERT_EQUAL_UINT32(0, w.files.count(defaults::kPortalUpdatePath));
+}
+#endif
 
 // Answers every measurement with the same request and remembers the last report.
 static std::string lastConfigReport;
@@ -1335,11 +1365,16 @@ int main() {
   RUN_TEST(test_other_sensor_type_starts_a_new_history);
   RUN_TEST(test_spare_wifi_keeps_measurements_coming);
   RUN_TEST(test_failing_sensor_is_reported_with_health_only);
+#if OTN_PORTAL_UPDATES
   RUN_TEST(test_requested_update_is_installed_once_and_reported);
-  RUN_TEST(test_update_request_is_ignored_by_default);
+  RUN_TEST(test_update_request_is_ignored_when_off);
   RUN_TEST(test_update_that_does_not_start_is_not_repeated);
   RUN_TEST(test_failed_downloads_stop_after_three_attempts);
   RUN_TEST(test_server_cannot_get_around_the_signature);
+  RUN_TEST(test_update_report_waits_for_the_server);
+#else
+  RUN_TEST(test_update_request_does_nothing_on_this_device);
+#endif
   RUN_TEST(test_server_settings_are_applied_once);
   RUN_TEST(test_server_settings_and_restart_are_ignored_when_off);
   RUN_TEST(test_unknown_server_keeps_getting_the_old_payload);

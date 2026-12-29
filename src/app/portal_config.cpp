@@ -79,6 +79,7 @@ bool PortalConfig::learnAccepts(const std::string& body) {
   for (const JsonVariantConst v : doc["accepts"].as<JsonArrayConst>()) {
     if (v == "health") accepts_ |= kHealth;
     if (v == "config") accepts_ |= kConfig;
+    if (v == "update") accepts_ |= kUpdate;
   }
   return accepts_ != before;
 }
