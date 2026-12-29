@@ -20,7 +20,6 @@ using PlatformWebServer = WebServer;
 #include "ota/ota_signature.h"
 #include "security/http_auth.h"
 #include "security/login_guard.h"
-#include "sensors/limit_guard.h"
 #include "sensors/temp_service.h"
 #include "telemetry/telemetry_client.h"
 
@@ -65,7 +64,7 @@ struct RuntimeInfo {
   uint32_t bufferCapacity = 0;
   uint32_t bufferDropped = 0;
   uint32_t bufferWithoutTime = 0;
-  LimitGuard::State limitState = LimitGuard::State::Ok;
+  uint8_t serverAccepts = 0;  // PortalConfig::kHealth, kConfig
   bool otaPendingVerify = false;
   bool otaRolledBack = false;
 };
@@ -144,7 +143,6 @@ class WebServerApp {
   void handleGetSetupStatus();
   void handlePostSetup();
   void handleGetStatus();
-  void handleGetReading();
   void handleGetHistory();
   void addWifiDetails(JsonDocument& doc);
   void handleGetConfig();

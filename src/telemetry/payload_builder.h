@@ -36,9 +36,6 @@ struct UpdateReport {
 struct ConfigReport {
   bool enabled = false;
   uint32_t intervalSec = 0;
-  bool limitsEnabled = false;
-  float limitMinC = 0.0f;
-  float limitMaxC = 0.0f;
   const char* status = "";
   std::string id;
   std::string error;

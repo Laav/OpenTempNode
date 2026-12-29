@@ -20,7 +20,7 @@ const status = {
   has_reading: true, temp_c: 20, raw_temp_c: 20.4, temp_offset_c: -0.4, temp_min: 17.2, temp_max: 21.5,
   valid_reads: 142, temp_errors: 0, sensor_ok: true, sensor_status: 'OK', sensor_type: 'ds18b20',
   sensor_addr: '28FF1234567890AB', sensors_found: '28FF1234567890AB 28FF1234567890CD',
-  sensor2_status: 'OK', temp2_c: 6.8, onewire_pin: 13, last_read_epoch: now - 240, last_send_epoch: now - 238,
+  server_accepts: 3, sensor2_status: 'OK', temp2_c: 6.8, onewire_pin: 13, last_read_epoch: now - 240, last_send_epoch: now - 238,
   next_measurement_sec: 660, missed_measurements: 0, last_http_status: 200, last_tls: true, last_mfln: true,
   api_reachability: 'reachable', tls_status: 'ok', tx_ok: 142, tx_fail: 0, last_tx_error: '',
   wifi_connected: true, wifi_status: 'Verbonden', wifi_phase: 'connected', wifi_mode: 'sta', wifi_dhcp: 'ok',
@@ -42,7 +42,6 @@ const config = {
   admin_user: 'admin', admin_password_set: true, ota_manifest_url: 'https://laav.github.io/OpenTempNode/ota',
   ota_check_enabled: true, ota_check_days: 21, ota_channel: 'stable', ntp_server_1: 'pool.ntp.org',
   ntp_server_2: 'time.cloudflare.com', dns_external: false, dns_server_1: '9.9.9.9', dns_server_2: '149.112.112.112',
-  limits_enabled: true, limit_min_c: 5, limit_max_c: 40, reading_api_enabled: false,
   sensor2_id: '28FF1234567890CD', led_enabled: true, led_pin: 2, buffer_enabled: true, portal_config_enabled: true,
   wifi2_enabled: false, wifi2_ssid: '', health_enabled: true, portal_updates_enabled: false,
 };
@@ -95,7 +94,7 @@ async function main() {
   const ready = page => page.waitForFunction(() => document.querySelector('#hdrMeta.ok') && document.querySelector('#hPlot path'));
   for (const [name, height, hash, theme] of [
     ['01-overzicht', 880, 'overzicht', 'light'], ['02-instellingen', 760, 'instellingen/bordje', 'light'],
-    ['03-sensor', 1080, 'instellingen/sensor', 'light'], ['04-server', 1040, 'instellingen/server', 'light'],
+    ['03-sensor', 1080, 'instellingen/sensor', 'light'], ['04-server', 1240, 'instellingen/server', 'light'],
     ['05-onderhoud', 1360, 'onderhoud', 'light'], ['07-controle', 480, 'controle', 'light'],
     ['09-overzicht-donker', 880, 'overzicht', 'dark'],
   ]) {

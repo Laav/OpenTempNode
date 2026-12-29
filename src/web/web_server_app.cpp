@@ -150,10 +150,10 @@ bool WebServerApp::isViaHotspot() {
 
 bool WebServerApp::authenticateRequest() {
   using security::HttpAuthResult;
-  // The status page and home automation poll by themselves; only a request that a person caused
+  // The status page polls by itself; only a request that a person caused
   // keeps the hotspot free of connection attempts. The page adds active=1 while it is being used.
   const String uri = server_.uri();
-  const bool polled = uri == "/api/status" || uri == "/api/reading" || uri == "/api/history";
+  const bool polled = uri == "/api/status" || uri == "/api/history";
   const bool byUser = !polled || server_.arg("active") == "1";
   const auto& cfg = configStore_.config();
   if (!cfg.adminPassword.empty()) {
@@ -344,7 +344,6 @@ void WebServerApp::registerRoutes() {
   server_.on("/api/setup/status", HTTP_GET, [this]() { handleGetSetupStatus(); });
   server_.on("/api/setup", HTTP_POST, [this]() { handlePostSetup(); });
   server_.on("/api/status", HTTP_GET, [this]() { handleGetStatus(); });
-  server_.on("/api/reading", HTTP_GET, [this]() { handleGetReading(); });
   server_.on("/api/history", HTTP_GET, [this]() { handleGetHistory(); });
   server_.on("/api/config", HTTP_GET, [this]() { handleGetConfig(); });
   server_.on("/api/config", HTTP_POST, [this]() { handlePostConfig(); });
@@ -720,7 +719,7 @@ void WebServerApp::handleGetStatus() {
     doc[F("missed_measurements")] = rt.missedMeasurements;
     doc[F("tx_busy")] = rt.sending;
     doc[F("buffer_enabled")] = cfg.bufferEnabled;
-    if (cfg.limitsEnabled) doc[F("limit_state")] = limitStateName(rt.limitState);
+    doc[F("server_accepts")] = rt.serverAccepts;
     doc[F("buffer_count")] = rt.bufferCount;
     doc[F("buffer_capacity")] = rt.bufferCapacity;
     doc[F("buffer_dropped")] = rt.bufferDropped;
@@ -766,37 +765,6 @@ void WebServerApp::handleGetStatus() {
     Serial.println(hal::getFreeContStack());
   }
 #endif
-}
-
-// The current measurement only: small and stable, for Home Assistant and scripts.
-void WebServerApp::handleGetReading() {
-  if (!requireConfiguredAndAuth()) return;
-  const auto& cfg = configStore_.config();
-  if (!cfg.readingApiEnabled) {
-    sendMessage(403, false, OTN_STR("Uitlezen staat uit; zet het aan onder Instellingen, Toegang"));
-    return;
-  }
-  const TempStats& ts = tempService_.stats();
-  const uint32_t now = uptime::nowSeconds32();
-  const bool stale = isReadingStale(ts, now, cfg.intervalSec);
-  JsonDocument doc;
-  doc[F("device_id")] = cfg.deviceId.empty() ? hal::getChipIdString() : cfg.deviceId;
-  doc[F("device_name")] = cfg.deviceName;
-  doc[F("sensor_type")] = sensorTypeToString(tempService_.sensorType());
-  // False when the last measurement is missing or too old to act on
-  doc[F("valid")] = ts.hasValidReading && !stale;
-  if (ts.hasValidReading) {
-    const auto rounded = [](float v) { return std::lround(v * 100.0f) / 100.0; };
-    doc[F("temperature_c")] = rounded(ts.currentC);
-    if (ts.hasSecond) doc[F("temperature_2_c")] = rounded(ts.secondC);
-    if (ts.hasHumidity) doc[F("humidity_pct")] = rounded(ts.humidityPct);
-    if (ts.hasPressure) doc[F("pressure_hpa")] = rounded(ts.pressurePa / 100.0f);
-    doc[F("age_sec")] = now - ts.lastValidUptimeSec;
-    if (ts.lastValidEpoch > 0) doc[F("measured_at")] = ts.lastValidEpoch;
-  }
-  std::string out;
-  serializeJson(doc, out);
-  sendJson(200, out);
 }
 
 void WebServerApp::handleGetHistory() {

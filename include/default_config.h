@@ -44,13 +44,6 @@ constexpr float kMinPresOffsetHpa = -50.0f;
 constexpr float kMaxPresOffsetHpa = 50.0f;
 constexpr uint16_t kConfigExportVersion = 1;
 constexpr bool kDefaultMdnsEnabled = true;     // http://<name>.local on the local network (ESP32 only)
-constexpr float kDefaultLimitMinC = 5.0f;  // Limits are off by default
-constexpr float kDefaultLimitMaxC = 40.0f;
-constexpr float kMinLimitC = -40.0f;
-constexpr float kMaxLimitC = 85.0f;
-constexpr float kMinLimitSpanC = 2.0f;               // Must stay wider than the hysteresis
-constexpr uint32_t kLimitCheckMs = 60000;            // Extra readings while the limits are on
-constexpr uint32_t kMinLimitReportGapMs = 300000;    // At most one extra report per 5 minutes
 // Onboard LED: GPIO2 on nearly all ESP8266 and ESP32 boards, the RGB LED on the ESP32-S3 DevKitC-1
 #if defined(OTN_TARGET_ESP32S3)
 constexpr uint8_t kDefaultLedPin = 48;

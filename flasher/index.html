@@ -97,7 +97,7 @@
       <ol style="margin-top:16px">
         <li>Verbind op je telefoon of laptop met het WiFi-netwerk <strong id="stepSsid">-</strong> met het wachtwoord hierboven.</li>
         <li>Open <code id="stepUrl">http://192.168.4.1/</code> in Microsoft Edge.</li>
-        <li>Kies onder <strong>Netwerk</strong> jouw eigen WiFi-netwerk, vul je wachtwoord in en sla op.</li>
+        <li>Vul de naam van het bordje, je eigen WiFi-netwerk en een beheerwachtwoord in, en sla op. Is het bordje al ingesteld? Dan staat de WiFi onder <strong>Instellingen, WiFi</strong>.</li>
       </ol>
       <p class="mut no-print" style="font-size:.86rem;margin-top:12px;margin-bottom:0">
         Het wachtwoord wordt alleen rechtstreeks via USB gelezen en nergens opgeslagen of verzonden.
@@ -111,8 +111,8 @@
         <li><strong>Aansluiten:</strong> Verbind het bordje met een echte <strong>USB-datakabel</strong> met je computer (een simpele oplaadkabel werkt niet).</li>
         <li><strong>Installeren:</strong> Klik op <em>Verbind sensor &amp; installeer firmware</em> en kies in Microsoft Edge de juiste poort. De website herkent jouw bordje vanzelf en installeert de juiste firmware (ca. 30&ndash;60 seconden).</li>
         <li><strong>Tijdelijk WiFi-wachtwoord ophalen:</strong> Laat <strong>dit Microsoft Edge-tabblad open</strong> en laat de <strong>USB-kabel aangesloten</strong>. Zodra je in het kleine pop-upvenster <em>&ldquo;Installation complete!&rdquo;</em> ziet, klik je <strong>alleen dat pop-upvenster dicht</strong> (op <em>Close</em> / <em>Next</em> of het kruisje <strong>&times;</strong> &mdash; sluit <em>niet</em> je browser!). Je hoeft het bordje niet zelf opnieuw op te starten; deze pagina toont de netwerknaam en het unieke wachtwoord daarna automatisch (tot 30 seconden wachten bij de eerste opstart). Zie je na 30 seconden nog niets? Klik dan op <strong>Toon WiFi-wachtwoord</strong> (en probeer bij een bordje met twee USB-poorten eventueel de andere poort).</li>
-        <li><strong>Eerste keer instellen:</strong> Verbind met het tijdelijke WiFi-netwerk en open <code>http://192.168.4.1/</code> in Microsoft Edge. Kies op het startscherm meteen een <strong>eigen beheerwachtwoord</strong> (min. 8 tekens) en jouw <strong>eigen WiFi-netwerk</strong>, en klik op <em>Opslaan &amp; starten</em>.</li>
-        <li><strong>Server koppelen:</strong> Zoek het nieuwe IP-adres van de sensor op in je router (of met een IP-scanner) en open het in Microsoft Edge. Log in met gebruikersnaam <code>admin</code> en jouw gekozen wachtwoord. Vul onder <strong>Sensor &amp; API</strong> het serveradres (bijv. <code>domein.nl</code>) en eventueel een API-key in.</li>
+        <li><strong>Eerste keer instellen:</strong> Verbind met het tijdelijke WiFi-netwerk en open <code>http://192.168.4.1/</code> in Microsoft Edge. Geef het bordje een <strong>naam</strong>, kies jouw <strong>eigen WiFi-netwerk</strong> en een <strong>beheerwachtwoord</strong> (min. 8 tekens), en klik op <em>Opslaan</em> en daarna op <em>Inloggen en controleren</em>.</li>
+        <li><strong>Server koppelen:</strong> Zoek het nieuwe IP-adres van de sensor op in je router (of met een IP-scanner) en open het in Microsoft Edge. Log in met gebruikersnaam <code>admin</code> en jouw gekozen wachtwoord. Vul onder <strong>Instellingen, Server</strong> het serveradres (bijv. <code>domein.nl</code>) en eventueel een API-key in.</li>
       </ol>
       <div class="note">
         <strong>Goed om te weten:</strong><br>
@@ -121,7 +121,7 @@
         &bull; Bordje met 1 MB flash (ESP-01S, Sonoff Basic)? Deze pagina installeert de versie voor 4 MB. Gebruik daarvoor <code>opentempnode-esp8266-1m.bin</code> van de <a href="https://github.com/Laav/OpenTempNode/releases" target="_blank" rel="noopener">releasepagina</a>.<br>
         &bull; Wachtwoord vergeten? Sluit de sensor aan via USB en vink bij het opnieuw installeren <em>Erase device</em> aan.<br>
         &bull; <strong>Windows + NodeMCU v3 (CH340) foutmelding <em>&ldquo;Failed to open serial port&rdquo;</em>?</strong> De nieuwste CH340-driver (<code>3.8</code>/<code>3.9</code>) geeft soms problemen met oudere bordjes. Verwijder die driver en installeer versie <code>3.5.2019.1</code>: <a href="https://raw.githubusercontent.com/githubtx/CH341SER-3.5.2019.1/main/CH341SER.zip" target="_blank" rel="noopener">direct downloaden (CH341SER.zip)</a> (<a href="https://github.com/githubtx/CH341SER-3.5.2019.1" target="_blank" rel="noopener">bron op GitHub</a>). We hosten dit bestand niet zelf; controleer voor de zekerheid de digitale handtekening van <em>wch.cn</em>.<br>
-        &bull; Hulp bij het aansluiten van een <code>DS18B20</code>, <code>DHT22</code> of <code>BMP280</code> vind je met tekeningen op het tabblad <strong>Hulp</strong>.
+        &bull; Hulp bij het aansluiten van een <code>DS18B20</code>, <code>DHT22</code> of <code>BMP280</code> vind je op het bordje onder <strong>Instellingen, Sensor</strong>.
       </div>
     </div>
   </main>

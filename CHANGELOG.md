@@ -2,6 +2,35 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-2.0.0`
+
+**Een nieuwe webpagina, en bordjes op afstand beheren vanuit je portal.** Deze versie bundelt de keuzes uit de vier testversies, en vervangt `OTN-1.5.5`.
+
+> **Gebruik je een eigen portal?** Werk eerst de portal bij en daarna de bordjes. Zonder nieuwe portal blijven alle metingen gewoon aankomen, maar werken gezondheid, meetinterval en herstart op afstand niet. Bouw je zelf een server, zie dan [`docs/portal-koppeling.md`](docs/portal-koppeling.md).
+
+### Nieuw ten opzichte van `OTN-1.5.5`
+- **Nieuwe webpagina** met *Overzicht*, *Instellingen* en *Onderhoud*. Bij een probleem zie je of het aan de sensor, de WiFi of de server ligt, met een link naar de juiste instelling.
+- **Grafiek van de temperatuur** met trend: 24 uur op de ESP8266, 7 dagen op de ESP32 en ESP32-S3.
+- **Eerste installatie** met naam van het bordje en een controle van sensor, WiFi en server. Die controle is altijd opnieuw te starten.
+- **Bereikbaar op naam** (ESP32 en ESP32-S3): `http://<naam>.local`, uit te zetten onder *Instellingen → Bordje*. Een nieuwe naam is zonder herstart zichtbaar in de router.
+- **Gezondheid naar de portal**, standaard aan: geheugen, reden van de laatste herstart en storingen. Ook een bericht als de sensor stuk is.
+- **Meetinterval en herstart vanuit de portal**, standaard aan. Alleen via HTTPS; WiFi, serveradres, wachtwoorden en sleutels kan de portal niet wijzigen of opvragen.
+- **Updates klaarzetten vanuit de portal**, standaard uit. Bij het vinkje staat nu wat er gebeurt als je het aanzet. Het bordje accepteert alleen een nieuwere, ondertekende versie uit zijn eigen kanaal.
+- **Reserve-WiFi**, standaard uit: het bordje gaat naar een tweede netwerk als het gewone wegvalt, en later weer terug.
+- **Statuslampje**, standaard uit: toont of alles werkt en brandt één seconde bij elke meting. *Zoek dit bordje* laat het een minuut snel knipperen.
+- **Tweede DS18B20** op dezelfde draden, standaard uit. Bij de keuze staat ook het adres van sensor 1, zodat je niet twee keer dezelfde kiest.
+
+### Goed om te weten
+- Gezondheid en instellingen gaan pas mee als je server meldt dat hij ze verwerkt. Elke andere server krijgt hetzelfde bericht als van `OTN-1.5.5`.
+- Kom je van een **testversie**? Je eigen keuzes blijven staan. Stonden *Gezondheid meesturen* en *Instellingen en herstart vanuit de server toestaan* uit, dan zet je ze zelf aan onder *Instellingen → Server*.
+- **Vervallen uit de testversies:** de CSV-download, uitlezen door Home Assistant (`/api/reading`) en direct melden bij te koud of te warm. In `OTN-1.5.5` zaten die niet.
+- Je instellingen blijven bij de update bewaard.
+
+### Getest
+- Alle automatische tests zijn geslaagd, ook in een nagebootst bordje en in een echte browser.
+- **Op echte bordjes:** testversie 4 draait op één ESP32, met meten en verzenden via HTTPS. **Niet getest op een echt bordje:** de ESP8266 en ESP32-S3 met deze versie, de reserve-WiFi, updates en instellingen vanuit de portal, het lampje en de tweede sensor. Zie [`docs/hardwaretestplan.md`](docs/hardwaretestplan.md).
+- Een **ESP8266** kan na een update niet vanzelf terug naar de vorige versie. Werk er eerst één bij, met een USB-kabel bij de hand. Bordjes met 1 MB werk je alleen via USB bij.
+
 ## `OTN-2.0.0-beta.4` (testversie)
 
 **Een nieuwe webpagina, en zien of het werkt zonder computer.** De pagina is vanaf nul opnieuw opgebouwd. Een lampje, een tweede sensor en instellingen vanuit je portal zijn erbij gekomen en staan standaard uit.
@@ -79,7 +108,7 @@ Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De r
 - **Grafiek op de statuspagina:** gemiddelden per kwartier over de laatste 24 uur (ESP8266) of 7 dagen (ESP32 en ESP32-S3), met laagste, gemiddelde en hoogste waarde. Met een DHT22 of BMP280 is er ook een grafiek van de luchtvochtigheid of luchtdruk. Een storing van de sensor blijft zichtbaar als gat.
 - **Trend** naast de actuele temperatuur, bijvoorbeeld *↗ 0,4 °C per uur*.
 - **Downloaden als CSV**, direct te openen in een Nederlandstalig rekenprogramma.
-- **`GET /api/reading`:** de laatste meting als kleine JSON, bijvoorbeeld voor Home Assistant. Zie [`docs/home-assistant.md`](docs/home-assistant.md).
+- **`GET /api/reading`:** de laatste meting als kleine JSON, bijvoorbeeld voor Home Assistant.
 - **Bereikbaar op naam** (alleen ESP32 en ESP32-S3): `http://<apparaatnaam>.local`. Uit te zetten onder *Netwerk*.
 
 ### Gewijzigd

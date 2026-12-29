@@ -195,7 +195,7 @@ void AppController::begin() {
     info.bufferCapacity = static_cast<uint32_t>(buffer_.capacity());
     info.bufferDropped = buffer_.droppedCount();
     info.bufferWithoutTime = static_cast<uint32_t>(buffer_.countWithoutTime());
-    info.limitState = limits_.state();
+    info.serverAccepts = portalConfig_.acceptBits();
     info.otaPendingVerify = otaPendingVerify_;
     info.otaRolledBack = otaRolledBack_;
     return info;
@@ -279,9 +279,9 @@ void AppController::applyRuntimeConfig() {
   if (fingerprint != apiFingerprint_) {
     apiFingerprint_ = fingerprint;
     telemetry_.onApiSettingsChanged();
+    if (portalConfig_.forgetAccepts()) storePortalConfig();
     txSettingsObsolete_ = http_.busy();
   }
-  limits_.reset();
   applyBufferConfig();
   if (livePending_ && !deviceChanged) keepForLater(live_);
   livePending_ = false;  // Measured again within 5 s with the new settings
@@ -571,8 +571,6 @@ bool AppController::readSensor() {
   led_.measured(millis());
   if (!ok) return false;
   history_.add(uptime::nowSeconds32(), tempService_.stats());
-  const auto& cfg = configStore_.config();
-  if (cfg.limitsEnabled) limits_.update(tempService_.stats().currentC, cfg.limitMinC, cfg.limitMaxC);
   return true;
 }
 
@@ -604,7 +602,7 @@ void AppController::runScheduledMeasurement() {
     schedule_.retryIn(millis(), defaults::kSensorRetryMs);
     // Without this the server only notices that nothing arrives
     const auto& cfg = configStore_.config();
-    if (cfg.healthEnabled && cfg.apiEnabled &&
+    if (cfg.healthEnabled && cfg.apiEnabled && portalConfig_.accepts(PortalConfig::kHealth) &&
         (!statusQueued_ || static_cast<uint32_t>(millis() - lastStatusMs_) >= cfg.intervalSec * 1000UL)) {
       statusPending_ = statusQueued_ = true;
       lastStatusMs_ = millis();
@@ -615,31 +613,7 @@ void AppController::runScheduledMeasurement() {
   queueLiveSample();
 }
 
-// Between the scheduled measurements: a crossed limit should not have to wait for the next one.
-void AppController::checkLimits() {
-  const uint32_t now = millis();
-  if (!configStore_.config().limitsEnabled ||
-      static_cast<uint32_t>(now - lastLimitCheckMs_) < defaults::kLimitCheckMs) {
-    return;
-  }
-  lastLimitCheckMs_ = now;
-  // A failing sensor is reported by the scheduled measurement
-  if (!readSensor() || !limits_.needsReport()) return;
-  if (limitReported_ && static_cast<uint32_t>(now - lastLimitReportMs_) < defaults::kMinLimitReportGapMs) return;
-  limitReported_ = true;
-  lastLimitReportMs_ = now;
-  queueLiveSample();
-}
-
 void AppController::queueLiveSample() {
-  if (limits_.needsReport()) {
-    limits_.markReported();
-    const bool ok = limits_.state() == LimitGuard::State::Ok;
-    diag_.add(ok ? LogLevel::Info : LogLevel::Warn,
-              ok ? OTN_STR("Temperatuur weer binnen de grenzen")
-                 : (limits_.state() == LimitGuard::State::Low ? OTN_STR("Temperatuur onder de ondergrens")
-                                                              : OTN_STR("Temperatuur boven de bovengrens")));
-  }
   if (!configStore_.config().apiEnabled) {
     livePending_ = false;
     resetLoopStats();
@@ -720,10 +694,11 @@ void AppController::sendNext() {
   if (buffer_.front(sample, txBufferSeq_)) startRequest(TxKind::Backlog, sample);
 }
 
-// Describes the present, so it does not go along with older measurements.
+// Describes the present, so it does not go along with older measurements. A server that did not say
+// that it knows these fields keeps getting the payload of 1.5.
 void AppController::addReports(CompatMeasurement& m) const {
   const auto& cfg = configStore_.config();
-  if (cfg.healthEnabled) {
+  if (cfg.healthEnabled && portalConfig_.accepts(PortalConfig::kHealth)) {
     HealthReport& h = m.health;
     h.enabled = true;
     h.freeHeap = hal::getFreeHeap();
@@ -750,13 +725,10 @@ void AppController::addReports(CompatMeasurement& m) const {
     u.detail = portalUpdate_.detail();
   }
 #endif
-  if (cfg.portalConfigEnabled) {
+  if (cfg.portalConfigEnabled && portalConfig_.accepts(PortalConfig::kConfig)) {
     ConfigReport& c = m.config;
     c.enabled = true;
     c.intervalSec = cfg.intervalSec;
-    c.limitsEnabled = cfg.limitsEnabled;
-    c.limitMinC = cfg.limitMinC;
-    c.limitMaxC = cfg.limitMaxC;
     c.status = portalConfig_.status();
     c.id = portalConfig_.id();
     c.error = portalConfig_.error();
@@ -848,6 +820,7 @@ void AppController::pollTransfer() {
     portalUpdate_.onAnswer(res->body, res->tlsUsed, kFirmwareVersion, uptime::nowSeconds32());
   }
 #endif
+  if (res->ok && txKind_ != TxKind::Backlog && portalConfig_.learnAccepts(res->body)) storePortalConfig();
   const bool fresh = res->ok && (txKind_ == TxKind::Live || txKind_ == TxKind::Status);
   finishTransfer(*res);
   if (fresh) handlePortalAnswer(*res);
@@ -864,9 +837,6 @@ void AppController::handlePortalAnswer(const HttpResponse& res) {
   if (!active.portalConfigEnabled || web_.restartPending()) return;
   PortalSettings s;
   s.intervalSec = active.intervalSec;
-  s.limitsEnabled = active.limitsEnabled;
-  s.limitMinC = active.limitMinC;
-  s.limitMaxC = active.limitMaxC;
   const std::string previousId = portalConfig_.id();
   const PortalConfig::Action action =
       portalConfig_.onAnswer(res.body, res.tlsUsed, uptime::nowSeconds32(), s);
@@ -882,11 +852,7 @@ void AppController::handlePortalAnswer(const HttpResponse& res) {
   }
   std::unique_ptr<DeviceConfig> next(new DeviceConfig(active));
   next->intervalSec = s.intervalSec;
-  next->limitsEnabled = s.limitsEnabled;
-  next->limitMinC = s.limitMinC;
-  next->limitMaxC = s.limitMaxC;
-  const bool changed = next->intervalSec != active.intervalSec || next->limitsEnabled != active.limitsEnabled ||
-                       next->limitMinC != active.limitMinC || next->limitMaxC != active.limitMaxC;
+  const bool changed = next->intervalSec != active.intervalSec;
   portalConfig_.applied(uptime::nowSeconds32());
   std::string err;
   // The id first: without it a repeated request could undo a later change on the device itself
@@ -1201,7 +1167,6 @@ void AppController::loop() {
   // Sending runs directly from loop() (clean cont-stack), never inside handleClient().
   pollTransfer();
   if (schedule_.due(millis())) runScheduledMeasurement();
-  checkLimits();
   sendNext();
 
   updateLed();

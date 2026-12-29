@@ -207,8 +207,6 @@ void test_second_sensor_and_settings_report() {
   m.health.sensor2Status = "ok";
   m.config.enabled = true;
   m.config.intervalSec = 600;
-  m.config.limitMinC = 5.1f;
-  m.config.limitMaxC = 40.0f;
   m.config.status = "applied";
   m.config.id = "23";
   TEST_ASSERT_TRUE(buildCompatV1Payload(m, json));
@@ -219,7 +217,7 @@ void test_second_sensor_and_settings_report() {
   TEST_ASSERT_EQUAL_STRING("temperature_2", doc["sensordatavalues"][1]["value_type"].as<const char*>());
   TEST_ASSERT_EQUAL_STRING("-4.50", doc["sensordatavalues"][1]["value"].as<const char*>());
   TEST_ASSERT_EQUAL_STRING("ok", doc["health"]["sensor2_status"].as<const char*>());
-  TEST_ASSERT_TRUE(json.find("\"limit_min\":5.1,") != std::string::npos);
+  TEST_ASSERT_TRUE(json.find("limit") == std::string::npos);
   TEST_ASSERT_TRUE(doc["config"]["error"].isNull());
   TEST_ASSERT_TRUE(doc["restart"].isNull());
   m.config.restartId = "24";

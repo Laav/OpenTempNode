@@ -80,20 +80,12 @@ struct DeviceConfig {
   // Answer to http://<device name>.local (ESP32 only)
   bool mdnsEnabled = defaults::kDefaultMdnsEnabled;
 
-  // GET /api/reading for home automation (login required)
-  bool readingApiEnabled = false;
-
-  // Send a measurement right away when the temperature leaves or re-enters this range
-  bool limitsEnabled = false;
-  float limitMinC = defaults::kDefaultLimitMinC;
-  float limitMaxC = defaults::kDefaultLimitMaxC;
-
-  // Add memory, reset reason and sensor state to the measurements (server must support it)
-  bool healthEnabled = false;
+  // Add memory, reset reason and sensor state to the measurements, once the server says it knows them
+  bool healthEnabled = true;
   // Carry out a signed update that the server asks for in its answer to a measurement
   bool portalUpdatesEnabled = false;
-  // Accept a measuring interval, temperature limits and a restart from the server
-  bool portalConfigEnabled = false;
+  // Accept a measuring interval and a restart from the server
+  bool portalConfigEnabled = true;
 };
 
 void initDefaultConfig(DeviceConfig& cfg, const std::string& chipId);
@@ -131,9 +123,6 @@ bool isValidGpioPin(uint8_t pin, PinProfile profile = currentPinProfile(), bool 
 
 // Helper: validates hostname or IPv4 string (no scheme/path/whitespace).
 bool isValidHost(const std::string& host);
-
-// Range and distance of the temperature limits
-bool areValidLimits(float minC, float maxC);
 
 // The LED cannot share a pin with the sensor in use
 bool isLedPinFree(const DeviceConfig& cfg);

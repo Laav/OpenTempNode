@@ -78,18 +78,18 @@ De **installatiecontrole** meet één keer, bekijkt de WiFi en stuurt een testme
 
 ### Waar vind je wat
 
-De indeling hieronder geldt vanaf `OTN-2.0.0-beta.4`.
+De indeling hieronder geldt vanaf `OTN-2.0.0`.
 
 - **Overzicht:** de temperatuur, of sensor, WiFi en server werken, en het verloop over de laatste 24 uur (ESP8266) of 7 dagen (ESP32). *Zoek dit bordje* laat het lampje een minuut snel knipperen.
   ![Overzicht](screenshots/01-overzicht.png)
 - **Instellingen → Bordje:** naam, bereikbaar op naam (ESP32) en het statuslampje.
   ![Instellingen van het bordje](screenshots/02-instellingen.png)
-- **Instellingen → Sensor:** soort, meetinterval, aansluitschema, tweede sensor, temperatuurgrenzen en bijstellen.
+- **Instellingen → Sensor:** soort, meetinterval, aansluitschema, tweede sensor en bijstellen.
   ![Instellingen van de sensor](screenshots/03-sensor.png)
 - **Instellingen → WiFi:** netwerk, reservenetwerk, eigen DNS-servers en zendvermogen. Een ander netwerk wordt eerst geprobeerd; werkt het niet, dan komt het vorige terug.
 - **Instellingen → Server:** adres, sleutel en wat je [portal](portal-koppeling.md) mag. Je kunt het volledige webadres in één keer plakken.
   ![Instellingen van de server](screenshots/04-server.png)
-- **Instellingen → Toegang:** beheerwachtwoord en uitlezen door [Home Assistant](home-assistant.md).
+- **Instellingen → Toegang:** gebruikersnaam en beheerwachtwoord.
 - **Onderhoud:** updates, meldingen, technische gegevens, diagnosebestand, reservekopie, herstarten en wissen.
   ![Onderhoud](screenshots/05-onderhoud.png)
 
