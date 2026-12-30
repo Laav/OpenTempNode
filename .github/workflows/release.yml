@@ -254,6 +254,12 @@ jobs:
                   curl -fsSL "${BASE_PAGES_URL}/beta/${b}" -o "pages/beta/${b}"
                 done
                 fetch_if_exists "${BASE_PAGES_URL}/ota/beta-v2.json" pages/ota/beta-v2.json || true
+                # The test version on the flasher page
+                if fetch_if_exists "${BASE_PAGES_URL}/beta/manifest.json" pages/beta/manifest.json; then
+                  for b in opentempnode-esp32dev-merged.bin opentempnode-esp32s3-merged.bin; do
+                    curl -fsSL "${BASE_PAGES_URL}/beta/${b}" -o "pages/beta/${b}"
+                  done
+                fi
               fi
             else
               echo "No existing beta channel found; seeding beta.json with stable ${RELEASE_TAG}."
@@ -280,9 +286,9 @@ jobs:
           EOF
             fi
           else
-            # Keep existing stable root flasher + stable OTA channel intact
-            if fetch_if_exists "${BASE_PAGES_URL}/index.html" pages/index.html; then
-              curl -fsSL "${BASE_PAGES_URL}/manifest.json" -o pages/manifest.json
+            # Keep the stable firmware of the flasher + stable OTA channel intact; only the page itself is new
+            cp flasher/index.html pages/index.html
+            if fetch_if_exists "${BASE_PAGES_URL}/manifest.json" pages/manifest.json; then
               fetch_if_exists "${BASE_PAGES_URL}/SHA256SUMS.txt" pages/SHA256SUMS.txt || true
               fetch_if_exists "${BASE_PAGES_URL}/SHA256SUMS.txt.sig" pages/SHA256SUMS.txt.sig || true
               # All files of SHA256SUMS.txt: a later deployment copies them from this one
@@ -290,7 +296,6 @@ jobs:
                 curl -fsSL "${BASE_PAGES_URL}/${b}" -o "pages/${b}"
               done
             else
-              cp flasher/index.html pages/index.html
               cp dist/manifest.json pages/manifest.json
             fi
 
@@ -301,8 +306,10 @@ jobs:
               fetch_if_exists "${BASE_PAGES_URL}/ota/stable-v2.json" pages/ota/stable-v2.json || true
             fi
 
-            cp dist/opentempnode-esp8266-nodemcu.bin dist/opentempnode-esp32dev.bin \
-               dist/opentempnode-esp32s3.bin pages/beta/
+            # The flasher page offers beta/manifest.json as the test version
+            cp dist/manifest.json dist/opentempnode-esp8266-nodemcu.bin dist/opentempnode-esp32dev.bin \
+               dist/opentempnode-esp32s3.bin dist/opentempnode-esp32dev-merged.bin \
+               dist/opentempnode-esp32s3-merged.bin pages/beta/
           fi
       - name: Verify everything that will be published
         run: |

@@ -103,6 +103,11 @@ bool isSet(const IPAddress& ip) { return static_cast<uint32_t>(ip) != 0UL; }
 void ArduinoWifiRadio::begin(const std::string& apSsid, const std::string& apPassword) {
   apSsid_ = apSsid;
   apPassword_ = apPassword;
+#if defined(OTN_TARGET_ESP32)
+  // Without stored WiFi nothing has switched the radio on yet. The web server opens its socket
+  // before the hotspot starts, and lwIP asserts when that happens before it is initialized.
+  if (!Network.begin()) Serial.println(F("Netwerk starten mislukt"));
+#endif
   WiFi.persistent(false);
   // WifiMachine decides when to reconnect; two owners would fight over the radio.
   WiFi.setAutoReconnect(false);

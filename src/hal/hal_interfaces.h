@@ -44,6 +44,9 @@ namespace hal {
 
 // System & diagnostics
 void initWatchdog();
+#if defined(OTN_TARGET_ESP32S3)
+void resumeUsbSerialReceive();  // Call right after Serial.begin()
+#endif
 void feedWatchdog();
 std::string getChipIdString();
 std::string getMacString();
