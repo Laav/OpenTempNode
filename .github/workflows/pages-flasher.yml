@@ -66,6 +66,12 @@ jobs:
               curl -fsSL "${BASE_PAGES_URL}/beta/${b}" -o "pages/beta/${b}"
             done
           fi
+          # The test version on the flasher page
+          if fetch_if_exists "${BASE_PAGES_URL}/beta/manifest.json" pages/beta/manifest.json; then
+            for b in opentempnode-esp32dev-merged.bin opentempnode-esp32s3-merged.bin; do
+              curl -fsSL "${BASE_PAGES_URL}/beta/${b}" -o "pages/beta/${b}"
+            done
+          fi
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:

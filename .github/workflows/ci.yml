@@ -168,6 +168,7 @@ jobs:
           npm install --no-save --no-audit --no-fund --prefix "${RUNNER_TEMP}/ui" playwright-core@1.56.1
           export NODE_PATH="${RUNNER_TEMP}/ui/node_modules" CHROME_PATH="$(command -v google-chrome)"
           timeout 300 node test/web_ui/web_ui_test.js
+          timeout 120 node test/web_ui/flasher_test.js
 
   build-firmware:
     runs-on: ubuntu-latest

@@ -2,6 +2,25 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-2.0.2-beta.1` (testversie)
+
+**Oplossing voor een ESP32 of ESP32-S3 die bij de eerste installatie blijft herstarten.**
+
+> **Dit is een testversie.** `OTN-2.0.1` blijft de stabiele versie. Deze versie is nog niet op echte bordjes getest.
+
+### Opgelost
+- **Herstartlus zonder ingestelde WiFi (ESP32 en ESP32-S3):** na de eerste installatie crashte het bordje bij elke volgende start, zolang er nog geen WiFi was ingesteld. Er kwam dan geen hotspot. Dit zat in alle versies vanaf `OTN-1.5.4`. Bordjes met ingestelde WiFi en de ESP8266 hadden er geen last van.
+- **WiFi-wachtwoord via de ingebouwde USB van de ESP32-S3:** het bordje kon stoppen met luisteren als de computer tijdens het opstarten al iets stuurde.
+
+### Flasherpagina
+- **Testversie (bèta) installeren** met een vinkje, standaard uit.
+- Zelfde stijl als de webpagina van het bordje, ook in donker.
+- Wacht bij een ESP32-S3 tot het bordje is opgestart en leest het WiFi-wachtwoord ook uit het logboek van het bordje.
+- Herkent een bordje dat nog in de downloadstand staat en zegt wat je moet doen.
+
+### Getest
+- De flasherpagina is getest in een echte browser met een nagebootst bordje. **De oplossingen in de firmware zijn nog niet op een echt bordje getest.** Zie test 99 tot en met 101 in [`docs/hardwaretestplan.md`](docs/hardwaretestplan.md).
+
 ## `OTN-2.0.1`
 
 **Kleine update: updates vanuit de portal alleen nog waar dat veilig kan, en een duidelijkere webpagina.**

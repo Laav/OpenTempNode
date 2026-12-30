@@ -63,6 +63,7 @@ void AppController::begin() {
 #if defined(OTN_TARGET_ESP32S3)
   // On ESP32-S3 with ARDUINO_USB_CDC_ON_BOOT=1, Serial is native USB and Serial0 is UART0.
   Serial0.begin(115200);
+  hal::resumeUsbSerialReceive();
 #endif
   delay(100);
   bootMs_ = millis();

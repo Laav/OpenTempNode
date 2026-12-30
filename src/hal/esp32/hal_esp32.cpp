@@ -17,6 +17,12 @@
 #include <algorithm>
 #include <cstring>
 #include <time.h>
+#if defined(OTN_TARGET_ESP32S3)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wvolatile"
+#include <hal/usb_serial_jtag_ll.h>
+#pragma GCC diagnostic pop
+#endif
 
 #include "app_version.h"
 #include "default_config.h"
@@ -160,6 +166,16 @@ bool readBoundedHttpBody(HTTPClient& http, size_t maxBytes, bool requireComplete
 }
 
 }  // namespace
+
+#if defined(OTN_TARGET_ESP32S3)
+// arduino-esp32 4.0.0: HWCDC::begin() clears the "data received" flag. Anything the computer sent
+// during boot then stays in the USB buffer, and the chip refuses all later data. Emptying the
+// buffer once makes it receive again; the computer repeats its question.
+void resumeUsbSerialReceive() {
+  uint8_t dropped[64];
+  usb_serial_jtag_ll_read_rxfifo(dropped, sizeof(dropped));
+}
+#endif
 
 void initWatchdog() {
   esp_task_wdt_config_t cfg = {
