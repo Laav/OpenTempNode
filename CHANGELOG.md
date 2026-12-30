@@ -14,6 +14,7 @@ Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De r
 
 ### Flasherpagina
 - **Testversie (bèta) installeren** met een vinkje, standaard uit.
+- Zelfde stijl als de webpagina van het bordje, ook in donker.
 - Wacht bij een ESP32-S3 tot het bordje is opgestart en leest het WiFi-wachtwoord ook uit het logboek van het bordje.
 - Herkent een bordje dat nog in de downloadstand staat en zegt wat je moet doen.
 

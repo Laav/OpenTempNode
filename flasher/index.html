@@ -6,60 +6,56 @@
   <title>OpenTempNode Firmware Flasher</title>
   <script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
   <style>
-    :root { --bg:#f4f6f8; --card:#fff; --fg:#1c2530; --mut:#5f6b7a; --pri:#0f62fe; --ok:#198754; --bad:#dc3545; --bdr:#dde2e7; }
-    @media(prefers-color-scheme:dark){ :root { --bg:#0f1419; --card:#182028; --fg:#e8edf2; --mut:#9aa7b5; --bdr:#2c3845; } }
-    * { box-sizing: border-box; }
-    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--fg); line-height:1.55; }
-    main { max-width:740px; margin:36px auto 16px; padding:0 16px; }
-    .card { background:var(--card); border:1px solid var(--bdr); border-radius:12px; padding:24px; margin-bottom:16px; }
-    h1 { margin:0 0 8px; font-size:1.5rem; }
-    h2 { margin:0 0 12px; font-size:1.2rem; }
-    .mut { color:var(--mut); margin-top:0; }
+    /* Same colors and shapes as the web page of the firmware (src/web/web_assets.h) */
+    :root { color-scheme:light dark; --bg:#f5f5f2; --card:#fff; --fg:#1c2220; --mut:#5c6763; --pri:#1c6758; --on:#fff; --ok:#1f6f43; --bad:#b0271d; --bdr:#cfd4cf; --bdr-s:#e3e6e1; }
+    @media(prefers-color-scheme:dark){ :root { --bg:#131615; --card:#1b1f1e; --fg:#e5e9e6; --mut:#9ba6a1; --pri:#7cc4b0; --on:#10201b; --ok:#79c795; --bad:#f0938a; --bdr:#3b4340; --bdr-s:#292f2d; } }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+    header, main, footer { max-width:760px; margin:0 auto; padding:0 20px; }
+    header { padding-top:24px; padding-bottom:18px; }
+    h1 { margin:0; font-size:1.3rem; font-weight:650; line-height:1.25; }
+    h2 { margin:0 0 12px; font-size:1.05rem; font-weight:650; }
+    a { color:var(--pri); text-underline-offset:2px; }
+    .card { background:var(--card); border:1px solid var(--bdr-s); border-radius:6px; padding:20px; margin-bottom:20px; }
+    .mut { color:var(--mut); }
+    p.mut { margin-top:0; }
     .btn-row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:12px; }
     button[slot="activate"], .btn {
-      background:var(--pri); color:#fff; border:0; border-radius:8px;
-      padding:12px 20px; font-size:1rem; font-weight:600; cursor:pointer;
+      background:var(--pri); color:var(--on); border:1px solid var(--pri); border-radius:5px;
+      padding:9px 15px; font:inherit; font-weight:550; cursor:pointer;
     }
-    .btn.sec { background:#475569; }
-    .btn.ok { background:var(--ok); }
+    .btn.sec { background:var(--card); color:var(--fg); border-color:var(--bdr); }
     .btn:disabled { opacity:.55; cursor:not-allowed; }
-    .note { background:rgba(15,98,254,.07); border-left:4px solid var(--pri); padding:10px 14px; border-radius:6px; margin-top:14px; font-size:.92rem; }
-    .status { padding:10px 14px; border-radius:8px; margin-top:14px; font-size:.94rem; }
-    .status.info { background:#cff4fc; color:#055160; }
-    .status.bad { background:#f8d7da; color:#842029; }
-    .status.ok { background:#d1e7dd; color:#0f5132; }
-    .beta { display:flex; gap:10px; align-items:flex-start; margin-top:14px; cursor:pointer; }
-    .beta input { margin-top:5px; }
+    button:focus-visible, input:focus-visible, a:focus-visible { outline:2px solid var(--pri); outline-offset:2px; }
+    .note { border-top:1px solid var(--bdr-s); padding-top:14px; margin-top:16px; font-size:.92rem; }
+    .status { border-left:3px solid var(--mut); padding:4px 0 4px 12px; margin-top:16px; }
+    .status.bad { border-color:var(--bad); color:var(--bad); }
+    .status.ok { border-color:var(--ok); color:var(--ok); }
+    .beta { display:flex; gap:10px; align-items:flex-start; margin-top:16px; cursor:pointer; }
+    .beta input { margin:4px 0 0; width:16px; height:16px; accent-color:var(--pri); }
     .hide { display:none; }
-    .cred-box {
-      border:2px solid var(--pri); border-radius:10px; padding:18px; margin-top:12px;
-      background:rgba(15,98,254,.04);
-    }
-    .cred-label { font-size:.85rem; color:var(--mut); font-weight:600; text-transform:uppercase; letter-spacing:.03em; }
+    .cred-label { font-size:.82rem; color:var(--mut); }
     .cred-val {
       font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
-      font-size:1.55rem; font-weight:700; letter-spacing:.04em;
-      margin:2px 0 14px; word-break:break-all; user-select:all;
+      font-size:1.45rem; font-weight:650; letter-spacing:.03em;
+      margin:0 0 12px; word-break:break-all; user-select:all;
     }
     ol { padding-left:20px; margin:0; }
     li { margin-bottom:8px; }
-    code { background:rgba(127,127,127,.15); padding:2px 5px; border-radius:4px; font-size:.92em; }
-    footer { max-width:740px; margin:0 auto 36px; padding:8px 16px; text-align:center; color:var(--mut); font-size:.88rem; }
-    footer a { color:var(--pri); text-decoration:none; }
-    footer a:hover { text-decoration:underline; }
+    code { background:rgba(127,127,127,.15); padding:1px 5px; border-radius:4px; font-size:.92em; overflow-wrap:anywhere; }
+    footer { padding-bottom:32px; color:var(--mut); font-size:.88rem; }
     @media print {
       body { background:#fff; color:#000; }
       main { margin:0; max-width:none; }
       .no-print, footer { display:none !important; }
       .card { border:0; padding:0; }
-      .cred-box { border:2px solid #000; background:#fff; }
     }
   </style>
 </head>
 <body>
+  <header class="no-print"><h1>OpenTempNode installeren</h1></header>
   <main>
     <div class="card no-print">
-      <h1>OpenTempNode Firmware Flasher</h1>
       <p class="mut">
         Met deze pagina zet je de nieuwste firmware rechtstreeks via USB op jouw sensorbordje —
         zonder extra software te installeren. Je hoeft <strong>zelf geen bestand te downloaden</strong>:
@@ -98,7 +94,7 @@
         <div id="apUrl" class="cred-val" style="font-size:1.15rem;margin-bottom:0">http://192.168.4.1/</div>
       </div>
       <div class="btn-row no-print">
-        <button id="btnCopyPwd" class="btn ok" type="button">Kopieer wachtwoord</button>
+        <button id="btnCopyPwd" class="btn" type="button">Kopieer wachtwoord</button>
         <button id="btnPrintLabel" class="btn sec" type="button">Afdrukbaar label</button>
       </div>
       <ol style="margin-top:16px">
