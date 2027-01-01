@@ -1,6 +1,7 @@
 #include <cmath>
 #include <unity.h>
 
+#include "sensors/bme280_humidity.h"
 #include "sensors/temp_filter.h"
 
 using namespace otn;
@@ -95,6 +96,51 @@ void test_dht22_validation_and_humidity_tracking() {
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 62.5f, s.humidityMaxPct);
 }
 
+// Bosch's own 32-bit integer version of the formula (BME280 datasheet, section 4.2.3)
+float boschHumidity(const Bme280HumidityCalibration& c, int32_t adcH, int32_t tFine) {
+  int32_t v = tFine - 76800;
+  v = (((adcH << 14) - (static_cast<int32_t>(c.h4) * 1048576) - (static_cast<int32_t>(c.h5) * v) + 16384) >> 15) *
+      (((((((v * static_cast<int32_t>(c.h6)) >> 10) * (((v * static_cast<int32_t>(c.h3)) >> 11) + 32768)) >> 10) +
+         2097152) * static_cast<int32_t>(c.h2) + 8192) >> 14);
+  v = v - (((((v >> 15) * (v >> 15)) >> 7) * static_cast<int32_t>(c.h1)) >> 4);
+  v = v < 0 ? 0 : v > 419430400 ? 419430400 : v;
+  return static_cast<float>(v >> 12) / 1024.0f;
+}
+
+void test_bme280_humidity() {
+  // H2=362, H3=0, H4=315, H5=50, H6=30, as they are packed in 0xE1 to 0xE7
+  const uint8_t packed[7] = {0x6A, 0x01, 0x00, 0x13, 0x2B, 0x03, 0x1E};
+  const Bme280HumidityCalibration c = parseBme280HumidityCalibration(75, packed);
+  TEST_ASSERT_EQUAL_INT(75, c.h1);
+  TEST_ASSERT_EQUAL_INT(362, c.h2);
+  TEST_ASSERT_EQUAL_INT(0, c.h3);
+  TEST_ASSERT_EQUAL_INT(315, c.h4);
+  TEST_ASSERT_EQUAL_INT(50, c.h5);
+  TEST_ASSERT_EQUAL_INT(30, c.h6);
+  const uint8_t negative[7] = {0x6A, 0x01, 0x00, 0xFF, 0x2F, 0xFE, 0xE2};
+  TEST_ASSERT_EQUAL_INT(-1, parseBme280HumidityCalibration(0, negative).h4);
+  TEST_ASSERT_EQUAL_INT(-30, parseBme280HumidityCalibration(0, negative).h5);
+  TEST_ASSERT_EQUAL_INT(-30, parseBme280HumidityCalibration(0, negative).h6);
+
+  bool between = false;
+  for (int32_t tFine = -50000; tFine <= 300000; tFine += 25000) {  // about -10 to 59 C
+    for (int32_t adc = 18000; adc <= 45000; adc += 500) {
+      const float h = compensateBme280Humidity(c, adc, tFine);
+      TEST_ASSERT_FLOAT_WITHIN(0.1f, boschHumidity(c, adc, tFine), h);
+      between = between || (h > 40.0f && h < 60.0f);
+    }
+  }
+  TEST_ASSERT_TRUE(between);
+
+  TempStats s;
+  recordBmp280Result(s, TempSensorStatus::Ok, 20.0f, 101300.0f, 10, 0, 0.0f, 0.0f, 48.0f, 2.0f);
+  TEST_ASSERT_TRUE(s.hasHumidity && s.hasPressure);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 50.0f, s.humidityPct);
+  recordBmp280Result(s, TempSensorStatus::Ok, 20.0f, 101300.0f, 20, 0);
+  TEST_ASSERT_FALSE(s.hasHumidity);  // Never an old value next to a new temperature
+  TEST_ASSERT_TRUE(s.hasPressure);
+}
+
 void test_bmp280_validation_and_pressure_tracking() {
   TEST_ASSERT_EQUAL_INT(static_cast<int>(TempSensorStatus::Ok),
                         static_cast<int>(validateBmp280(19.4f, 101325.0f)));
@@ -150,6 +196,7 @@ int main() {
   RUN_TEST(test_recalculate_calibrated_stats_and_stale_detection);
   RUN_TEST(test_stats_tracking_min_max_and_errors);
   RUN_TEST(test_dht22_validation_and_humidity_tracking);
+  RUN_TEST(test_bme280_humidity);
   RUN_TEST(test_bmp280_validation_and_pressure_tracking);
   RUN_TEST(test_calibration_offsets_and_invalid_values_never_calibrated);
   return UNITY_END();

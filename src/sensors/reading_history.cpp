@@ -77,8 +77,9 @@ void ReadingHistory::add(uint32_t uptimeSec, const TempStats& stats) {
   p.temperatureCenti = static_cast<int16_t>(std::lround(static_cast<float>(temperatureSum_) / samples_));
   if (stats.hasHumidity || stats.hasPressure || stats.hasSecond) {
     // 0.1 % and 0.1 hPa (= 10 Pa) both fit in 16 bits
-    const float tenths = stats.hasHumidity  ? stats.humidityPct * 10.0f
-                         : stats.hasPressure ? stats.pressurePa / 10.0f
+    // A BME280 has both; the course shows the pressure, as for a BMP280
+    const float tenths = stats.hasPressure   ? stats.pressurePa / 10.0f
+                         : stats.hasHumidity ? stats.humidityPct * 10.0f
                                              : stats.secondC * 10.0f + kSecondOffset;
     secondSum_ += static_cast<uint32_t>(std::lround(std::min(std::max(tenths, 0.0f), 65534.0f)));
     ++secondSamples_;

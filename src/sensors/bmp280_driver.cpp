@@ -8,6 +8,9 @@ namespace otn {
 namespace {
 constexpr uint8_t kRegChipId = 0xD0;
 constexpr uint8_t kRegCalibStart = 0x88;
+constexpr uint8_t kRegCalibH1 = 0xA1;
+constexpr uint8_t kRegCalibH2 = 0xE1;
+constexpr uint8_t kRegCtrlHum = 0xF2;
 constexpr uint8_t kRegCtrlMeas = 0xF4;
 constexpr uint8_t kRegConfig = 0xF5;
 constexpr uint8_t kRegDataStart = 0xF7;
@@ -54,6 +57,17 @@ bool Bmp280Driver::readCalibration() {
   dig_P7_ = s16(18);
   dig_P8_ = s16(20);
   dig_P9_ = s16(22);
+
+  // Without it, a BME280 still gives temperature and pressure
+  humidityReady_ = false;
+  if (isBme280_) {
+    uint8_t h1 = 0;
+    uint8_t h[7];
+    if (readBytes(kRegCalibH1, &h1, 1) && readBytes(kRegCalibH2, h, sizeof(h))) {
+      humCal_ = parseBme280HumidityCalibration(h1, h);
+      humidityReady_ = humCal_.h2 != 0;
+    }
+  }
   return (dig_T1_ != 0 && dig_P1_ != 0);
 }
 
@@ -108,14 +122,17 @@ Bmp280Reading Bmp280Driver::measure() {
   out.isBme280 = isBme280_;
   if (!initialized_) return out;
 
+  // Humidity oversampling x1; only takes effect with the write to ctrl_meas below
+  const bool humidity = humidityReady_ && writeByte(kRegCtrlHum, 0x01);
   // Trigger single forced measurement: oversampling x2 temp (010), x16 pressure (101), forced (01).
   if (!writeByte(kRegCtrlMeas, static_cast<uint8_t>((0x02 << 5) | (0x05 << 2) | 0x01))) {
     return out;
   }
-  delay(45);  // Max conversion time for osrs_t=x2, osrs_p=x16 is ~43.2 ms
+  // Max conversion time for osrs_t=x2, osrs_p=x16 is ~43.2 ms, with humidity x1 ~46.1 ms
+  delay(humidity ? 49 : 45);
 
-  uint8_t d[6];
-  if (!readBytes(kRegDataStart, d, sizeof(d))) return out;
+  uint8_t d[8];
+  if (!readBytes(kRegDataStart, d, humidity ? 8 : 6)) return out;
 
   const int32_t adc_P = (static_cast<int32_t>(d[0]) << 12) |
                         (static_cast<int32_t>(d[1]) << 4) |
@@ -151,6 +168,12 @@ Bmp280Reading Bmp280Driver::measure() {
   p2 = (static_cast<int64_t>(dig_P8_) * p) >> 19;
   p = ((p + p1 + p2) >> 8) + (static_cast<int64_t>(dig_P7_) << 4);
   out.pressurePa = static_cast<float>(p) / 256.0f;
+
+  if (humidity) {
+    const int32_t adcH = (static_cast<int32_t>(d[6]) << 8) | d[7];
+    out.hasHumidity = adcH != 0x8000;  // Value of a skipped measurement
+    if (out.hasHumidity) out.humidityPct = compensateBme280Humidity(humCal_, adcH, t_fine);
+  }
 
   out.ok = true;
   return out;

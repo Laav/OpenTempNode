@@ -125,6 +125,13 @@ bool buildCompatV1Payload(const CompatMeasurement& m, std::string& outJson) {
     obj["value"] = val;
   };
 
+  auto addHumidity = [&]() {
+    if (!m.hasHumidity) return;
+    char humBuf[24];
+    std::snprintf(humBuf, sizeof(humBuf), "%.1f", static_cast<double>(m.humidityPct));
+    addValue("humidity", humBuf);
+  };
+
   char tempBuf[24];
   std::snprintf(tempBuf, sizeof(tempBuf), "%.2f", static_cast<double>(m.temperatureC));
 
@@ -132,11 +139,7 @@ bool buildCompatV1Payload(const CompatMeasurement& m, std::string& outJson) {
     // No made-up value: the server must not store a measurement
   } else if (m.sensorType == "dht22") {
     addValue("temperature", tempBuf);
-    if (m.hasHumidity) {
-      char humBuf[24];
-      std::snprintf(humBuf, sizeof(humBuf), "%.1f", static_cast<double>(m.humidityPct));
-      addValue("humidity", humBuf);
-    }
+    addHumidity();
   } else if (m.sensorType == "bmp280") {
     addValue("BMP280_temperature", tempBuf);
     addValue("temperature", tempBuf);  // Direct compatibility with legacy PHP checks
@@ -145,6 +148,7 @@ bool buildCompatV1Payload(const CompatMeasurement& m, std::string& outJson) {
       std::snprintf(presBuf, sizeof(presBuf), "%.0f", static_cast<double>(m.pressurePa));
       addValue("BMP280_pressure", presBuf);
     }
+    addHumidity();
   } else {
     addValue("DS18B20_temperature", tempBuf);
     if (m.hasTemperature2) {

@@ -121,6 +121,17 @@ void test_bmp280_payload_includes_compat_temperature_and_pressure() {
   TEST_ASSERT_EQUAL_STRING("temperature", arr[1]["value_type"].as<const char*>());
   TEST_ASSERT_EQUAL_STRING("BMP280_pressure", arr[2]["value_type"].as<const char*>());
   TEST_ASSERT_EQUAL_STRING("101325", arr[2]["value"].as<const char*>());
+
+  // BME280: the humidity is added, the rest stays the same
+  m.hasHumidity = true;
+  m.humidityPct = 48.2f;
+  TEST_ASSERT_TRUE(buildCompatV1Payload(m, json));
+  TEST_ASSERT_FALSE(deserializeJson(doc, json));
+  arr = doc["sensordatavalues"].as<JsonArray>();
+  TEST_ASSERT_EQUAL_INT(9, arr.size());
+  TEST_ASSERT_EQUAL_STRING("BMP280_pressure", arr[2]["value_type"].as<const char*>());
+  TEST_ASSERT_EQUAL_STRING("humidity", arr[3]["value_type"].as<const char*>());
+  TEST_ASSERT_EQUAL_STRING("48.2", arr[3]["value"].as<const char*>());
 }
 
 void test_measured_at_only_with_offline_buffer() {

@@ -130,15 +130,7 @@ void recordTempResult(TempStats& stats, TempSensorStatus status, long tempMilliC
   recordCommonTemp(stats, static_cast<float>(tempMilliC) / 1000.0f, tempOffsetC, uptimeSec, epochSec);
 }
 
-void recordDht22Result(TempStats& stats, TempSensorStatus status, float tempC, float humidityPct,
-                       uint32_t uptimeSec, uint32_t epochSec,
-                       float tempOffsetC, float humOffsetPct) {
-  stats.status = status;
-  if (status != TempSensorStatus::Ok) {
-    ++stats.errorCount;
-    return;
-  }
-  recordCommonTemp(stats, tempC, tempOffsetC, uptimeSec, epochSec);
+static void recordHumidity(TempStats& stats, float humidityPct, float humOffsetPct) {
   const float corrHum = clampHumidity(humidityPct + humOffsetPct);
   stats.rawHumidityPct = humidityPct;
   stats.humidityPct = corrHum;
@@ -156,15 +148,32 @@ void recordDht22Result(TempStats& stats, TempSensorStatus status, float tempC, f
   }
 }
 
-void recordBmp280Result(TempStats& stats, TempSensorStatus status, float tempC, float pressurePa,
-                        uint32_t uptimeSec, uint32_t epochSec,
-                        float tempOffsetC, float presOffsetHpa) {
+void recordDht22Result(TempStats& stats, TempSensorStatus status, float tempC, float humidityPct,
+                       uint32_t uptimeSec, uint32_t epochSec,
+                       float tempOffsetC, float humOffsetPct) {
   stats.status = status;
   if (status != TempSensorStatus::Ok) {
     ++stats.errorCount;
     return;
   }
   recordCommonTemp(stats, tempC, tempOffsetC, uptimeSec, epochSec);
+  recordHumidity(stats, humidityPct, humOffsetPct);
+}
+
+void recordBmp280Result(TempStats& stats, TempSensorStatus status, float tempC, float pressurePa,
+                        uint32_t uptimeSec, uint32_t epochSec,
+                        float tempOffsetC, float presOffsetHpa, float humidityPct, float humOffsetPct) {
+  stats.status = status;
+  if (status != TempSensorStatus::Ok) {
+    ++stats.errorCount;
+    return;
+  }
+  recordCommonTemp(stats, tempC, tempOffsetC, uptimeSec, epochSec);
+  if (std::isnan(humidityPct)) {
+    stats.hasHumidity = false;
+  } else {
+    recordHumidity(stats, humidityPct, humOffsetPct);
+  }
   const float corrPa = clampPressurePa(pressurePa + (presOffsetHpa * 100.0f));
   stats.rawPressurePa = pressurePa;
   stats.pressurePa = corrPa;

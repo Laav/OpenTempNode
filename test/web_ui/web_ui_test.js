@@ -385,6 +385,16 @@ async function main() {
       await page.waitForFunction(() => +document.querySelector('#hPlot svg').getAttribute('viewBox').split(' ')[2] < 320);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     },
+    async 'BME280: humidity and pressure on the overview'(page) {
+      Object.assign(dev.status, { sensor_type: 'bmp280', has_humidity: true, humidity_pct: 48.2, has_pressure: true, pressure_hpa: 1013.2 });
+      dev.config.sensor_type = 'bmp280';
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.goto(base);
+      await page.waitForFunction(() => document.querySelector('#sSecond').textContent);
+      assert.equal(await page.innerText('#sSecondLbl'), 'Vocht en luchtdruk');
+      assert.match(await page.innerText('#sSecond'), /^48 %, 1\.?013 hPa$/);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    },
     async 'course: a week, second value'(page) {
       const temps = Array.from({ length: 672 }, (_, i) => (i < 560 ? 1500 : 2000));
       dev.history = courseOf(temps, { capacity: 672, second: 'humidity', second_deci: temps.map((_, i) => (i === 671 ? null : 455)) });

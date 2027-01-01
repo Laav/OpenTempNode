@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "sensors/bme280_humidity.h"
+
 namespace otn {
 
 struct Bmp280Reading {
@@ -10,10 +12,12 @@ struct Bmp280Reading {
   uint8_t address = 0;
   float temperatureC = 0.0f;
   float pressurePa = 0.0f;
+  bool hasHumidity = false;  // BME280 only
+  float humidityPct = 0.0f;
 };
 
 // Minimal zero-dependency Bosch BMP280 I2C driver (forced mode, auto 0x76/0x77).
-// Also recognizes BME280 chip ID (0x60) for basic temperature + pressure readout.
+// A BME280 (chip ID 0x60) also gives the humidity.
 class Bmp280Driver {
  public:
   bool begin(uint8_t sdaPin, uint8_t sclPin);
@@ -46,6 +50,9 @@ class Bmp280Driver {
   int16_t dig_P7_ = 0;
   int16_t dig_P8_ = 0;
   int16_t dig_P9_ = 0;
+
+  Bme280HumidityCalibration humCal_;
+  bool humidityReady_ = false;
 };
 
 }  // namespace otn

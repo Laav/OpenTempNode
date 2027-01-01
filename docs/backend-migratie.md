@@ -61,7 +61,7 @@ OpenTempNode sluit generiek aan op het **Sensor Portal** (en overige Sensor.Comm
 
 ### BMP280 (`X-PIN: 3`)
 
-Stuurt zowel `BMP280_temperature`, `temperature` als `BMP280_pressure` (in Pa) mee:
+Stuurt zowel `BMP280_temperature`, `temperature` als `BMP280_pressure` (in Pa) mee. Een BME280 gebruikt dezelfde namen en stuurt vanaf `OTN-2.0.2` ook `humidity` (in %), net als een DHT22:
 
 ```json
 {

@@ -10,7 +10,7 @@ Clean-room C++ implementatie (MIT) zonder code uit `opendata-stuttgart/sensors-s
 - `src/sensors/`:
   - `temp_filter.*`: Pure C++ validatie & min/max-statistieken voor DS18B20, DHT22 en BMP280.
   - `reading_history.*`: het verloop als gemiddelden per kwartier. Zie [Verloop](#verloop-otn-200).
-  - `bmp280_driver.*`: Compacte zero-dependency Bosch I2C-driver (auto `0x76`/`0x77`, herkent ook `BME280` `0x60`).
+  - `bmp280_driver.*`: Compacte zero-dependency Bosch I2C-driver (auto `0x76`/`0x77`, leest bij een `BME280` (`0x60`) ook de luchtvochtigheid).
   - `temp_service.*`: Geïntegreerde uitlezing via `OneWireNg` / `DSTherm` (DS18B20), `DHTesp` (DHT22) en `Bmp280Driver` (BMP280).
 - `src/telemetry/`: `api_response.*` (pure C++ classificatie van HTTP `200/201/204/400/401/403/404/408/429/500/502/503` + DNS/connect/TLS/time-out, bereikbaarheid en retry-backoff `5→15→30→60→300s` met jitter), `payload_builder.*` (Sensor.Community v1 JSON voor DS18B20, DHT22 en BMP280 + `formatCompatSensorHeader`) + `telemetry_client.*` (`bearer` en `hmac_only`-modus; `hmac_only` vereist apart `hmac_secret`).
 - `src/telemetry/` (vanaf `OTN-1.5.3`): `telemetry_buffer.*` (optionele RAM-ringbuffer) en `http_worker.*` (één verzoek tegelijk; op ESP32 in een eigen FreeRTOS-taak).
