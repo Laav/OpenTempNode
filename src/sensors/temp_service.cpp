@@ -384,6 +384,10 @@ bool TempService::readBmp280() {
   snprintf(diagBuf, sizeof(diagBuf), "%s SDA=%u SCL=%u ok=%d t=%.2f p=%.0f",
            sensorAddrHex_.c_str(), sdaPin_, sclPin_, r.ok ? 1 : 0, r.temperatureC, r.pressurePa);
   lastDiag_ = diagBuf;
+  if (r.hasHumidity) {
+    snprintf(diagBuf, sizeof(diagBuf), " h=%.0f", r.humidityPct);
+    lastDiag_ += diagBuf;
+  }
 
   if (!r.ok) {
     recordBmp280Result(stats_, TempSensorStatus::CrcError, 0.0f, 0.0f, uptimeSec, epochSec);
@@ -392,7 +396,7 @@ bool TempService::readBmp280() {
 
   const TempSensorStatus status = validateBmp280(r.temperatureC, r.pressurePa);
   recordBmp280Result(stats_, status, r.temperatureC, r.pressurePa, uptimeSec, epochSec,
-                     tempOffsetC_, presOffsetHpa_);
+                     tempOffsetC_, presOffsetHpa_, r.hasHumidity ? r.humidityPct : NAN, humOffsetPct_);
   return status == TempSensorStatus::Ok;
 }
 

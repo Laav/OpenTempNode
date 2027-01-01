@@ -2,6 +2,26 @@
 
 Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De release-workflow gebruikt deze secties automatisch als release-notes op GitHub.
 
+## `OTN-2.0.2`
+
+**Oplossing voor een ESP32 of ESP32-S3 die bij de eerste installatie blijft herstarten.** Aanbevolen voor elke nieuwe ESP32 en ESP32-S3.
+
+### Opgelost
+- **Herstartlus zonder ingestelde WiFi (ESP32 en ESP32-S3):** na de eerste installatie crashte het bordje bij elke volgende start, zolang er nog geen WiFi was ingesteld. Er kwam dan geen hotspot. Dit zat in alle versies vanaf `OTN-1.5.4`. Bordjes met ingestelde WiFi en de ESP8266 hadden er geen last van.
+- **WiFi-wachtwoord via de ingebouwde USB van de ESP32-S3:** het bordje kon stoppen met luisteren als de computer tijdens het opstarten al iets stuurde.
+
+### Nieuw
+- **Luchtvochtigheid van een BME280.** Je ziet hem op het overzicht en hij gaat als `humidity` mee naar de server, net als bij een DHT22. De grafiek toont bij deze sensor de luchtdruk. Voor de DS18B20, DHT22 en BMP280 verandert er niets.
+
+### Flasherpagina
+- Nieuwe stijl, gelijk aan de webpagina van het bordje, ook in donker.
+- **Testversie (bèta) installeren** met een vinkje. Het staat er alleen als er een testversie is die nieuwer is dan de stabiele versie.
+- Haalt het WiFi-wachtwoord van een ESP32-S3 betrouwbaarder op, en zegt het als een bordje nog in de downloadstand staat.
+
+### Getest
+- De testversie `OTN-2.0.2-beta.1` is op een echte ESP32-S3 geïnstalleerd en gaf een etmaal lang geen problemen.
+- **Niet getest op een echt bordje:** de luchtvochtigheid van de BME280. De berekening is wel vergeleken met de formule van Bosch. Zie test 102 in [`docs/hardwaretestplan.md`](docs/hardwaretestplan.md).
+
 ## `OTN-2.0.2-beta.1` (testversie)
 
 **Oplossing voor een ESP32 of ESP32-S3 die bij de eerste installatie blijft herstarten.**

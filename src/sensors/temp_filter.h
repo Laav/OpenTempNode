@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 
@@ -32,7 +33,7 @@ struct TempStats {
   float minC = 0.0f;
   float maxC = 0.0f;
 
-  // Humidity metrics (DHT22)
+  // Humidity metrics (DHT22 and BME280)
   bool hasHumidity = false;
   float rawHumidityPct = 0.0f;
   float rawHumidityMinPct = 0.0f;
@@ -98,7 +99,8 @@ void recordDht22Result(TempStats& stats, TempSensorStatus status, float tempC, f
                        float tempOffsetC = 0.0f, float humOffsetPct = 0.0f);
 void recordBmp280Result(TempStats& stats, TempSensorStatus status, float tempC, float pressurePa,
                         uint32_t uptimeSec, uint32_t epochSec,
-                        float tempOffsetC = 0.0f, float presOffsetHpa = 0.0f);
+                        float tempOffsetC = 0.0f, float presOffsetHpa = 0.0f,
+                        float humidityPct = NAN, float humOffsetPct = 0.0f);  // NAN: no humidity (BMP280)
 
 const char* tempStatusToString(TempSensorStatus status);
 

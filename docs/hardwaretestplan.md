@@ -64,9 +64,11 @@ Markeer per kolom: `[ ]` nog niet uitgevoerd, `[x]` geslaagd, `[!]` gefaald.
 
 ## Vrijgave van `OTN-1.5.5` en `OTN-2.0.x`
 
-De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden ook voor deze versies. 60 tot en met 95 zijn nieuw in `OTN-2.0.0`, 96 tot en met 98 in `OTN-2.0.1`, 99 tot en met 101 in `OTN-2.0.2-beta.1`; 66, 69 en 70 zijn vervallen met de functies waar ze bij hoorden. Minimaal nodig: één `esp8266_nodemcu` en één ESP32 of ESP32-S3.
+De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden ook voor deze versies. 60 tot en met 95 zijn nieuw in `OTN-2.0.0`, 96 tot en met 98 in `OTN-2.0.1`, 99 tot en met 102 in `OTN-2.0.2`; 66, 69 en 70 zijn vervallen met de functies waar ze bij hoorden. Minimaal nodig: één `esp8266_nodemcu` en één ESP32 of ESP32-S3.
 
 **Stand bij de vrijgave van `OTN-2.0.0`:** de testversie `OTN-2.0.0-beta.4` draait op één ESP32: starten, bevestigen na een update, meten en verzenden via HTTPS werken daar. De overige tests, en alle tests op een ESP8266 en ESP32-S3, staan open.
+
+**Stand bij de vrijgave van `OTN-2.0.2`:** `OTN-2.0.2-beta.1` is op een ESP32-S3-N16R8 geïnstalleerd en gaf de eigenaar een etmaal lang geen problemen. Welke tests uit de tabel daarbij zijn gedaan, is niet vastgelegd. Test 102 (BME280) staat open.
 
 **Noteer vooraf en achteraf** uit *Technische gegevens* (bij *Onderhoud*): vrij geheugen (min), max blok (min), uptime en reset-reden. Download bij elke afwijking het diagnosebestand.
 
@@ -134,6 +136,7 @@ De tests van `OTN-1.5.4` (40 tot en met 56) zijn nog niet uitgevoerd en gelden o
 | 99 | Eerste installatie, WiFi nog niet instellen, daarna twee keer herstarten (kabel los en vast) | Geen herstartlus; de hotspot komt elke keer terug met hetzelfde wachtwoord | n.v.t. | n.v.t. | [ ] | [ ] |
 | 100 | **Toon WiFi-wachtwoord** via de ingebouwde USB van een ESP32-S3, drie keer achter elkaar | Elke keer verschijnen netwerknaam en wachtwoord | n.v.t. | n.v.t. | n.v.t. | [ ] |
 | 101 | ESP32-S3 met BOOT ingedrukt aansluiten en dan **Toon WiFi-wachtwoord** kiezen | De pagina meldt de downloadstand; na RST en opnieuw klikken verschijnt het wachtwoord | n.v.t. | n.v.t. | n.v.t. | [ ] |
+| 102 | BME280 aansluiten en 10 metingen vergelijken met een andere vochtmeter; daarna een BMP280 | BME280: temperatuur, luchtdruk en vocht kloppen en komen op de server aan. BMP280: geen vocht | [ ] | [ ] | [ ] | [ ] |
 
 ### 72-uurstest (doorlopend)
 

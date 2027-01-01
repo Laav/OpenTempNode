@@ -247,7 +247,7 @@ window.toggleTheme=()=>{t=document.documentElement.dataset.theme==='dark'?'light
 <h2>Sensor</h2>
 <p class="hint">Welke sensor eraan zit en hoe vaak hij meet.</p>
 <label class="f" for="sensor_type">Soort</label>
-<select id="sensor_type" data-c><option value="ds18b20">DS18B20 (temperatuur)</option><option value="dht22">DHT22 / AM2302 (temperatuur en vocht)</option><option value="bmp280">BMP280 (temperatuur en luchtdruk)</option></select>
+<select id="sensor_type" data-c><option value="ds18b20">DS18B20 (temperatuur)</option><option value="dht22">DHT22 / AM2302 (temperatuur en vocht)</option><option value="bmp280">BMP280 / BME280 (temperatuur en luchtdruk, BME280 ook vocht)</option></select>
 <label class="f" for="interval_sec">Meten elke (minuten)</label>
 <input id="interval_sec" data-c data-mul="60" type="number" min="0.5" max="1440" step="any" required>
 <div class="part">
@@ -268,7 +268,7 @@ window.toggleTheme=()=>{t=document.documentElement.dataset.theme==='dark'?'light
 <details><summary>Metingen bijstellen</summary>
 <p class="hint">Wordt bij elke meting opgeteld. <span id="calNow"></span></p>
 <div class="row"><div><label class="f" for="temp_offset_c">Temperatuur (&deg;C)</label><input id="temp_offset_c" data-c type="number" min="-10" max="10" step="0.1" required></div>
-<div data-if="sensor_type=dht22"><label class="f" for="hum_offset_pct">Vocht (%)</label><input id="hum_offset_pct" data-c type="number" min="-20" max="20" step="0.1" required></div>
+<div data-if="sensor_type!ds18b20"><label class="f" for="hum_offset_pct">Vocht (%)</label><input id="hum_offset_pct" data-c type="number" min="-20" max="20" step="0.1" required></div>
 <div data-if="sensor_type=bmp280"><label class="f" for="pres_offset_hpa">Luchtdruk (hPa)</label><input id="pres_offset_hpa" data-c type="number" min="-50" max="50" step="0.1" required></div></div>
 </details>
 <div class="save"><button class="btn pri" type="submit">Opslaan</button></div>
@@ -726,7 +726,7 @@ function renderStatus(d){
   $('sTemp').textContent=d.has_reading?nl(d.temp_c,1)+' °C':'-';
   $('sWhen').textContent=d.has_reading?[ago(d.last_read_epoch,d.last_read_uptime).replace(/^net$/,'net gemeten'),$('sWhen').dataset.trend].filter(Boolean).join(', '):'';
   $('sNext').textContent=d.next_measurement_sec?`Volgende meting over ${fmtUp(d.next_measurement_sec)}`:'';
-  const two=d.temp2_c!==undefined?['Tweede sensor',nl(d.temp2_c,1)+' °C']:d.has_humidity?['Vocht',nl(d.humidity_pct,0)+' %']:d.has_pressure?['Luchtdruk',nl(d.pressure_hpa,0)+' hPa']:['',''];
+  const two=d.temp2_c!==undefined?['Tweede sensor',nl(d.temp2_c,1)+' °C']:d.has_humidity?d.has_pressure?['Vocht en luchtdruk',nl(d.humidity_pct,0)+' %, '+nl(d.pressure_hpa,0)+' hPa']:['Vocht',nl(d.humidity_pct,0)+' %']:d.has_pressure?['Luchtdruk',nl(d.pressure_hpa,0)+' hPa']:['',''];
   $('sSecondLbl').textContent=two[0];$('sSecond').textContent=two[1];
   const off=Number(d.temp_offset_c||0);
   $('calNow').textContent=d.has_reading?`Nu gemeten: ${nl(d.raw_temp_c??d.temp_c,2)} °C${off?`, getoond als ${nl(d.temp_c,2)} °C`:''}.`:'';

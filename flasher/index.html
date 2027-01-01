@@ -169,11 +169,21 @@
       const applyChannel = () => installButton.setAttribute('manifest', chkBeta.checked ? 'beta/manifest.json' : 'manifest.json');
       chkBeta.checked = false;  // Browsers may restore the previous state on reload
       chkBeta.addEventListener('change', applyChannel);
-      fetch('beta/manifest.json', { cache: 'no-store' })
+      const readVersion = (url) => fetch(url, { cache: 'no-store' })
         .then((res) => (res.ok ? res.json() : null))
-        .then((beta) => {
-          if (!beta || !beta.version) return;
-          document.getElementById('betaVersion').textContent = beta.version;
+        .then((data) => String((data && data.version) || ''));
+      // A stable version is newer than every test version with the same number, so the numbers decide
+      const isNewer = (beta, stable) => {
+        const numbers = (version) => (version.match(/(\d+)\.(\d+)\.(\d+)/) || []).slice(1).map(Number);
+        const b = numbers(beta), s = numbers(stable);
+        if (b.length !== 3 || s.length !== 3) return false;
+        const i = b.findIndex((n, k) => n !== s[k]);
+        return i >= 0 && b[i] > s[i];
+      };
+      Promise.all([readVersion('beta/manifest.json'), readVersion('manifest.json')])
+        .then(([beta, stable]) => {
+          if (!isNewer(beta, stable)) return;
+          document.getElementById('betaVersion').textContent = beta;
           document.getElementById('betaRow').classList.remove('hide');
         })
         .catch(() => {});

@@ -16,7 +16,7 @@ De webinterface en de eerste installatie staan met schermafbeeldingen in de **[h
 ## Wat zit erin
 
 - **Multi-target:** één codebase voor `esp8266_nodemcu` (4 MB), `esp8266_1m` *(zonder OTA)*, `esp32dev` en `esp32s3`.
-- **Sensoren:** ondersteuning voor DS18B20, DHT22/AM2302 en BMP280 met optionele calibratie en GPIO-pinbeveiliging.
+- **Sensoren:** ondersteuning voor DS18B20, DHT22/AM2302 en BMP280/BME280 met optionele calibratie en GPIO-pinbeveiliging.
 - **Temperatuurverloop:** grafiek van de laatste 24 uur (ESP8266) of 7 dagen (ESP32) en de trend, zonder server of cloud.
 - **Samenwerken met je portal:** gezondheid van het bordje, meetinterval, herstart en (op de ESP32) updates, zodra je server meldt dat hij dit [verwerkt](docs/portal-koppeling.md).
 - **Optionele extra's:** een reserve-WiFi, een statuslampje met *Zoek dit bordje* en een tweede DS18B20.

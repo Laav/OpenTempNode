@@ -108,7 +108,7 @@ void test_json() {
   ReadingHistory h;
   h.begin(8);
   h.setSensorType(SensorType::Bmp280);
-  h.add(100, reading(21.37f, -1.0f, 101325.0f));
+  h.add(100, reading(21.37f, 55.0f, 101325.0f));  // BME280: the pressure counts, not the humidity
   h.add(2 * kSlot + 100, reading(-0.5f, -1.0f, 99870.0f));
   JsonDocument doc;
   TEST_ASSERT_TRUE(deserializeJson(doc, h.toJson(2 * kSlot + 130, 600)) == DeserializationError::Ok);
