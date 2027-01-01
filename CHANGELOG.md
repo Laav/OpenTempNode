@@ -15,7 +15,7 @@ Alle relevante wijzigingen aan **OpenTempNode** worden hier gedocumenteerd. De r
 
 ### Flasherpagina
 - Nieuwe stijl, gelijk aan de webpagina van het bordje, ook in donker.
-- **Testversie (bèta) installeren** met een vinkje. Het staat er alleen als er een testversie is.
+- **Testversie (bèta) installeren** met een vinkje. Het staat er alleen als er een testversie is die nieuwer is dan de stabiele versie.
 - Haalt het WiFi-wachtwoord van een ESP32-S3 betrouwbaarder op, en zegt het als een bordje nog in de downloadstand staat.
 
 ### Getest

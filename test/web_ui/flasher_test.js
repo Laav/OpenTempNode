@@ -64,20 +64,31 @@ async function main() {
     return result;
   }
 
-  // The test version: hidden when there is none, off by default, and only installed with the box ticked
-  for (const version of [null, 'OTN-9.9.9-beta.1']) {
+  // The test version: hidden unless it is newer than the stable version, off by default, and only installed with the box ticked
+  for (const [version, stable, offered] of [
+    [null, 'OTN-2.0.2', false],
+    ['OTN-2.0.2-beta.1', 'OTN-2.0.1', true],
+    ['OTN-2.0.10-beta.1', 'OTN-2.0.9', true],
+    ['OTN-2.0.2-beta.1', 'OTN-2.0.2', false],
+    ['OTN-2.0.2-beta.1', 'OTN-2.1.0', false],
+    ['OTN-2.0.2-beta.1', null, false],
+  ]) {
     const page = await browser.newPage();
     await page.route('**/*', r => {
       const url = new URL(r.request().url());
       if (url.hostname !== 'localhost') return r.abort();
-      if (url.pathname === '/beta/manifest.json') return version ? r.fulfill({ json: { version } }) : r.fulfill({ status: 404 });
+      const served = { '/beta/manifest.json': version, '/manifest.json': stable };
+      if (url.pathname in served) {
+        const value = served[url.pathname];
+        return value ? r.fulfill({ json: { version: value } }) : r.fulfill({ status: 404 });
+      }
       return r.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
     });
-    const answered = page.waitForResponse('**/beta/manifest.json');
+    const answered = Promise.all(['/beta/manifest.json', '/manifest.json'].map(p => page.waitForResponse(res => new URL(res.url()).pathname === p)));
     await page.goto('http://localhost/');
     await answered;
     const manifest = () => page.getAttribute('esp-web-install-button', 'manifest');
-    if (version) {
+    if (offered) {
       await page.waitForSelector('#betaRow', { state: 'visible' });
       assert.strictEqual(await page.textContent('#betaVersion'), version);
       assert.strictEqual(await manifest(), 'manifest.json');
@@ -89,7 +100,7 @@ async function main() {
       assert(!(await page.isVisible('#betaRow')));
     }
     assert.strictEqual(await manifest(), 'manifest.json');
-    if (version && process.env.SHOT) await page.screenshot({ path: process.env.SHOT, clip: { x: 0, y: 0, width: 1000, height: 420 } });
+    if (offered && process.env.SHOT) await page.screenshot({ path: process.env.SHOT, clip: { x: 0, y: 0, width: 1000, height: 420 } });
     await page.close();
   }
 
